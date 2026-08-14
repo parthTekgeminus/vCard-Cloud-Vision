@@ -1,0 +1,396 @@
+/* ================================================================
+   Processing View — Animated Pipeline Visualization
+   ================================================================ */
+
+.processing-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px;
+  min-height: 70vh;
+  animation: fadeIn 0.4s ease;
+}
+
+.processing-header {
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.processing-header h1 {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 0 0 6px;
+}
+
+.processing-header p {
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+/* ── Card Preview Container ── */
+.processing-card-container {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto 32px;
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+}
+
+.processing-card-wrapper {
+  position: relative;
+  flex: 1;
+  max-width: 230px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--card);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.processing-card-wrapper img {
+  width: 100%;
+  display: block;
+  border-radius: var(--radius);
+}
+
+.processing-card-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ── Scan Line Animation ── */
+.scan-line-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+
+.scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    var(--accent) 20%,
+    var(--accent-light) 50%,
+    var(--accent) 80%,
+    transparent 100%
+  );
+  box-shadow: 0 0 20px var(--accent), 0 0 60px rgba(76, 81, 191, 0.3);
+  animation: scanSweep 2s ease-in-out infinite;
+}
+
+@keyframes scanSweep {
+  0%   { top: -3px; opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { top: calc(100% + 3px); opacity: 0; }
+}
+
+/* ── Crop Frame Animation ── */
+.crop-frame-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.crop-frame {
+  border: 2.5px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 0 0 3000px rgba(0, 0, 0, 0.35);
+  animation: cropPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes cropPulse {
+  0%   { transform: scale(1); border-color: var(--accent); }
+  50%  { transform: scale(0.97); border-color: var(--accent-light); }
+  100% { transform: scale(1); border-color: var(--accent); }
+}
+
+/* ── Field Highlight Dots ── */
+.field-highlights-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+
+.field-highlight-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-secondary);
+  box-shadow: 0 0 12px var(--accent-secondary), 0 0 24px rgba(0, 188, 212, 0.3);
+}
+
+/* ── Step Timeline ── */
+.processing-timeline {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.timeline-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  position: relative;
+  padding-bottom: 4px;
+}
+
+.timeline-step:last-child .timeline-connector {
+  display: none;
+}
+
+.timeline-icon-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.timeline-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  transition: all 0.4s ease;
+  position: relative;
+  z-index: 1;
+}
+
+.timeline-icon.pending {
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  border: 2px solid var(--border);
+}
+
+.timeline-icon.active {
+  background: var(--accent);
+  color: #fff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 16px var(--accent-glow), 0 0 32px rgba(76, 81, 191, 0.2);
+  animation: iconPulse 1.2s ease-in-out infinite;
+}
+
+.timeline-icon.complete {
+  background: var(--success);
+  color: #fff;
+  border: 2px solid var(--success);
+}
+
+.timeline-icon.error {
+  background: var(--danger);
+  color: #fff;
+  border: 2px solid var(--danger);
+}
+
+@keyframes iconPulse {
+  0%   { box-shadow: 0 0 0 0 rgba(76, 81, 191, 0.4); }
+  50%  { box-shadow: 0 0 0 10px rgba(76, 81, 191, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(76, 81, 191, 0); }
+}
+
+.timeline-connector {
+  width: 2px;
+  height: 20px;
+  background: var(--border);
+  margin: 4px 0;
+  transition: background 0.4s ease;
+}
+
+.timeline-connector.filled {
+  background: var(--success);
+}
+
+.timeline-content {
+  padding-top: 6px;
+  flex: 1;
+}
+
+.timeline-step-label {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  transition: color 0.3s ease;
+}
+
+.timeline-step-label.pending {
+  color: var(--text-tertiary);
+}
+
+.timeline-step-label.active {
+  color: var(--text-primary);
+}
+
+.timeline-step-label.complete {
+  color: var(--success);
+}
+
+.timeline-step-label.error {
+  color: var(--danger);
+}
+
+.timeline-step-desc {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+/* ── Not-a-Card Error ── */
+.not-a-card-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 40px 24px;
+  animation: fadeIn 0.4s ease;
+}
+
+.not-a-card-icon {
+  font-size: 3.5rem;
+  margin-bottom: 16px;
+  color: var(--warning);
+}
+
+.not-a-card-error h2 {
+  font-size: 1.3rem;
+  font-weight: 800;
+  margin: 0 0 10px;
+}
+
+.not-a-card-error p {
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  max-width: 340px;
+  line-height: 1.5;
+  margin: 0 0 24px;
+}
+
+/* ── Single-card view (no back side) ── */
+.processing-card-container.single-card .processing-card-wrapper {
+  max-width: 320px;
+}
+
+/* ── Responsive ── */
+@media (max-width: 480px) {
+  .processing-card-container {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .processing-card-wrapper {
+    max-width: 280px;
+  }
+}
+
+/* -- OpenCV Scanner Animation -- */
+.opencv-scanner-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  margin: 20px 0;
+}
+
+.opencv-scanner-wrapper {
+  position: relative;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 20px rgba(0, 255, 200, 0.2);
+}
+
+.opencv-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.opencv-laser {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #0ff;
+  box-shadow: 0 0 10px #0ff, 0 0 20px #0ff;
+  z-index: 10;
+}
+
+.opencv-crosshair {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-color: #0ff;
+  border-style: solid;
+  z-index: 5;
+}
+
+.opencv-crosshair.top-left {
+  top: 10px;
+  left: 10px;
+  border-width: 2px 0 0 2px;
+}
+
+.opencv-crosshair.top-right {
+  top: 10px;
+  right: 10px;
+  border-width: 2px 2px 0 0;
+}
+
+.opencv-crosshair.bottom-left {
+  bottom: 10px;
+  left: 10px;
+  border-width: 0 0 2px 2px;
+}
+
+.opencv-crosshair.bottom-right {
+  bottom: 10px;
+  right: 10px;
+  border-width: 0 2px 2px 0;
+}
+
+.opencv-status-text {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #0ff;
+  font-family: monospace;
+  font-size: 0.8rem;
+  letter-spacing: 2px;
+  text-shadow: 0 0 5px #0ff;
+  z-index: 10;
+  background: rgba(0, 0, 0, 0.5);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+

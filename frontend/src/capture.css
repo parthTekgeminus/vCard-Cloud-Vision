@@ -1,0 +1,108 @@
+/* ================================================================
+   Capture Page / Card Sides — iOS Style
+   ================================================================ */
+.card-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.card-side {
+  background: var(--card);
+  border: 2px dashed rgba(142, 142, 147, 0.2);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  transition: all 0.25s ease;
+  box-shadow: var(--shadow-card);
+}
+
+.card-side.has-image {
+  border-style: solid;
+  border-color: transparent;
+}
+
+.card-side-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  margin-bottom: 16px;
+  font-size: 0.95rem;
+}
+
+.required-badge {
+  font-size: 0.65rem;
+  padding: 3px 8px;
+  background: rgba(76, 81, 191, 0.1);
+  color: var(--accent);
+  border-radius: var(--radius-full);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.optional-badge {
+  font-size: 0.65rem;
+  padding: 3px 8px;
+  background: var(--bg);
+  color: var(--text-secondary);
+  border-radius: var(--radius-full);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.card-side-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.upload-zone {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.upload-icon {
+  font-size: 2.5rem;
+  margin-bottom: 12px;
+  color: var(--text-tertiary);
+}
+
+.upload-text {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin: 0 0 16px;
+}
+
+.card-side-preview {
+  display: flex;
+  flex-direction: column;
+}
+
+.card-side-preview .preview-img {
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+}
+
+.capture-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+@media (max-width: 768px) {
+  .card-sides {
+    grid-template-columns: 1fr;
+  }
+}

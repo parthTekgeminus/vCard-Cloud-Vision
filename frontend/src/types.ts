@@ -1,0 +1,142 @@
+// Mirrors backend/app/models.py — keep these in sync by hand for now.
+// (Once the API stabilizes, generate this from the FastAPI OpenAPI schema instead.)
+
+export type ConfidenceLevel = "high" | "medium" | "low";
+
+export interface FieldMeta {
+  confidence: number;
+  level: ConfidenceLevel;
+  evidence_ids: string[];
+  source: "deterministic" | "llm" | "user";
+}
+
+export interface Person extends FieldMeta {
+  display_name: string | null;
+  given_name: string | null;
+  middle_name: string | null;
+  family_name: string | null;
+  honorific: string | null;
+  suffix: string | null;
+}
+
+export interface Organization extends FieldMeta {
+  name: string | null;
+  department: string | null;
+  job_title: string | null;
+}
+
+export interface Phone extends FieldMeta {
+  raw: string;
+  normalized: string | null;
+  label: string | null;
+}
+
+export interface Email extends FieldMeta {
+  value: string;
+  label: string | null;
+}
+
+export interface Website extends FieldMeta {
+  raw: string;
+  normalized: string | null;
+}
+
+export interface Address extends FieldMeta {
+  label: string | null;
+  display_lines: string[];
+  locality: string | null;
+  region: string | null;
+  postal_code: string | null;
+  country: string | null;
+}
+
+export interface ExtraField extends FieldMeta {
+  value: string;
+}
+
+export interface DraftContact {
+  person: Person;
+  organization: Organization;
+  phones: Phone[];
+  emails: Email[];
+  websites: Website[];
+  addresses: Address[];
+  extra_fields: Record<string, ExtraField>;
+  logo_base64?: string;
+  source: { raw_ocr_text?: string };
+  processing: Record<string, unknown>;
+}
+
+export type JobStatus =
+  | "uploaded"
+  | "quality_check"
+  | "cropping"
+  | "ocr_processing"
+  | "extracting"
+  | "review_required"
+  | "completed"
+  | "failed";
+
+export interface Warning {
+  code: string;
+  field: string;
+  message?: string;
+}
+
+export interface CardJob {
+  job_id: string;
+  status: JobStatus;
+  draft_contact: DraftContact | null;
+  warnings: Warning[];
+  error: string | null;
+}
+
+// New types for contacts & dashboard
+
+export interface Contact extends DraftContact {
+  contact_id: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ContactUpdate {
+  person?: Person;
+  organization?: Organization;
+  phones?: Phone[];
+  emails?: Email[];
+  websites?: Website[];
+  addresses?: Address[];
+  extra_fields?: Record<string, ExtraField>;
+}
+
+export interface DashboardStats {
+  total_contacts: number;
+  total_scans: number;
+  scans_today: number;
+  recent_contacts: Contact[];
+}
+
+export interface ContactsListResponse {
+  contacts: Contact[];
+  total: number;
+  skip: number;
+  limit: number;
+}
+
+
+
+export interface User {
+  id: string;
+  email: string;
+  full_name?: string;
+}
+export interface LoginCredentials {
+  email: string;
+  password: string;
+}
+export interface SignupCredentials {
+  email: string;
+  password: string;
+  full_name?: string;
+}
+
