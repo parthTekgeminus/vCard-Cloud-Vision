@@ -40,6 +40,9 @@ export default function Review() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [imgSize, setImgSize] = useState({ width: 0, height: 0 });
+
 
   useEffect(() => {
     if (!jobId) return;
@@ -102,8 +105,75 @@ export default function Review() {
     );
   }
 
+  if (!showForm && contact.source?.front_image_base64) {
+    return (
+      <div className="review">
+        <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em' }}>Review Detected Details</h1>
+        <p className="subtle">Verify the extracted fields and logos below.</p>
+
+        <div style={{ position: 'relative', display: 'inline-block', width: '100%', maxWidth: '600px', margin: '0 auto', overflow: 'hidden', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+          <img
+            src={`data:image/jpeg;base64,${contact.source.front_image_base64}`}
+            style={{ width: '100%', height: 'auto', display: 'block' }}
+            alt="Card with bounding boxes"
+            onLoad={(e) => {
+              setImgSize({
+                width: e.currentTarget.naturalWidth,
+                height: e.currentTarget.naturalHeight
+              });
+            }}
+          />
+          {imgSize.width > 0 && (
+            <svg
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: '100%',
+                pointerEvents: 'none',
+                overflow: 'visible'
+              }}
+              viewBox={`0 0 ${imgSize.width} ${imgSize.height}`}
+              preserveAspectRatio="none"
+            >
+              {contact.source.bounding_boxes?.map((box, idx) => {
+                let color = '#FF3B30'; // red (low)
+                if (box.confidence >= 0.85) color = '#34C759'; // green (high)
+                else if (box.confidence >= 0.55) color = '#FFCC00'; // yellow (medium)
+
+                if (box.type === 'logo') {
+                  color = '#007AFF'; // blue for logo
+                }
+
+                // Map vertices into the SVG polygon points format: "x1,y1 x2,y2 ..."
+                const points = box.vertices.map(v => `${v[0]},${v[1]}`).join(' ');
+
+                return (
+                  <polygon
+                    key={idx}
+                    points={points}
+                    fill={`${color}33`}
+                    stroke={color}
+                    strokeWidth={Math.max(2, imgSize.width / 400)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+            </svg>
+          )}
+        </div>
+
+        <button className="btn btn-primary btn-wide" style={{ marginTop: '24px' }} onClick={() => setShowForm(true)}>
+          Approve details
+        </button>
+      </div>
+    );
+  }
+
   const extraFieldKeys = Object.keys(contact.extra_fields || {});
   const hasExtraFields = extraFieldKeys.length > 0;
+
 
   return (
     <div className="review">
@@ -113,9 +183,9 @@ export default function Review() {
       {contact.logo_base64 && (
         <div className="flex justify-center mb-6 mt-4">
           <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg bg-gray-50 flex items-center justify-center">
-            <img 
-              src={`data:image/jpeg;base64,${contact.logo_base64}`} 
-              alt="Extracted Logo" 
+            <img
+              src={`data:image/jpeg;base64,${contact.logo_base64}`}
+              alt="Extracted Logo"
               className="w-full h-full object-contain"
             />
           </div>

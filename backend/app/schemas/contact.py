@@ -87,6 +87,8 @@ class Source(BaseModel):
     original_image_uri: Optional[str] = None
     processed_image_uri: Optional[str] = None
     raw_ocr_text: Optional[str] = None
+    front_image_base64: Optional[str] = None
+    bounding_boxes: List[dict] = Field(default_factory=list)
 
 
 class ProcessingMeta(BaseModel):

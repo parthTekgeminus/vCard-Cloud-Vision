@@ -39,7 +39,7 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
           <img 
             src={imageUrl} 
             alt="Scanning" 
-            className="absolute inset-0 w-full h-full object-cover opacity-70"
+            className="absolute inset-0 w-full h-full object-contain opacity-70"
           />
         ) : (
           <div className="absolute inset-0 w-full h-full bg-gray-900" />

@@ -316,13 +316,67 @@ def _candidate_box(candidate: LogoCandidate, image: np.ndarray) -> dict[str, Any
     }
 
 
+def _text_logo_candidate(
+    text_boxes: list[dict],
+    company_name: Optional[str],
+) -> Optional[LogoCandidate]:
+    if not text_boxes or not company_name:
+        return None
+
+    company_words = [w.strip().lower() for w in company_name.split() if w.strip()]
+    if not company_words:
+        return None
+
+    matching_boxes = []
+    for box in text_boxes:
+        text = box.get("text", "").strip().lower()
+        if not text:
+            continue
+        # If the extracted text word is part of the company name, or vice versa
+        if any(cw in text for cw in company_words) or any(text in cw for cw in company_words):
+            matching_boxes.append(box)
+
+    if not matching_boxes:
+        return None
+
+    all_xs = []
+    all_ys = []
+    for box in matching_boxes:
+        for v in box.get("vertices", []):
+            all_xs.append(v[0])
+            all_ys.append(v[1])
+
+    if not all_xs or not all_ys:
+        return None
+
+    x = min(all_xs)
+    y = min(all_ys)
+    width = max(all_xs) - x
+    height = max(all_ys) - y
+    
+    if width <= 0 or height <= 0:
+        return None
+
+    # Text logos should have a high confidence if they matched the company name directly
+    return LogoCandidate(
+        x=x,
+        y=y,
+        width=width,
+        height=height,
+        confidence=0.85,
+        provider="text_match",
+        shape="text_logo",
+    )
+
+
 def extract_logo_from_image(
     image_bytes: bytes,
     *,
     storage_uri: Optional[str] = None,
     use_cloud_vision: bool = True,
     minimum_confidence: float = 0.48,
-    text_boxes: Optional[list[list[tuple[int, int]]]] = None,
+    text_boxes: Optional[list[dict]] = None,
+    company_name: Optional[str] = None,
 ) -> dict[str, Any]:
     """Extract the best logo candidate and return API-ready structured data.
 
@@ -338,10 +392,14 @@ def extract_logo_from_image(
 
     cloud_candidate = _cloud_vision_candidate(
         image_bytes, image.shape) if use_cloud_vision else None
-    contour_candidate = _contour_candidate(image, text_boxes=text_boxes)
+
+    # For contour_candidate, we just need the vertices
+    vertices_only = [box["vertices"] for box in text_boxes] if text_boxes else None
+    contour_candidate = _contour_candidate(image, text_boxes=vertices_only)
+    text_candidate = _text_logo_candidate(text_boxes or [], company_name)
 
     candidates = [candidate for candidate in (
-        cloud_candidate, contour_candidate) if candidate]
+        cloud_candidate, contour_candidate, text_candidate) if candidate]
     if not candidates:
         return result
 
@@ -377,6 +435,14 @@ def extract_logo_from_image(
     return result
 
 
-def extract_logo_base64(image_bytes: bytes, text_boxes: Optional[list[list[tuple[int, int]]]] = None) -> Optional[str]:
+def extract_logo_base64(
+    image_bytes: bytes, 
+    text_boxes: Optional[list[dict]] = None, 
+    company_name: Optional[str] = None
+) -> Optional[str]:
     """Compatibility helper for callers that only need the Base64 crop."""
-    return extract_logo_from_image(image_bytes, text_boxes=text_boxes).get("logo_base64")
+    return extract_logo_from_image(
+        image_bytes, 
+        text_boxes=text_boxes, 
+        company_name=company_name
+    ).get("logo_base64")

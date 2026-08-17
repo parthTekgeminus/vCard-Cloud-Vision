@@ -3,6 +3,12 @@
 
 export type ConfidenceLevel = "high" | "medium" | "low";
 
+export interface BoundingBox {
+  vertices: [number, number][];
+  confidence: number;
+  type: "text" | "logo";
+}
+
 export interface FieldMeta {
   confidence: number;
   level: ConfidenceLevel;
@@ -63,9 +69,14 @@ export interface DraftContact {
   addresses: Address[];
   extra_fields: Record<string, ExtraField>;
   logo_base64?: string;
-  source: { raw_ocr_text?: string };
+  source: {
+    raw_ocr_text?: string;
+    front_image_base64?: string;
+    bounding_boxes?: BoundingBox[];
+  };
   processing: Record<string, unknown>;
 }
+
 
 export type JobStatus =
   | "uploaded"
