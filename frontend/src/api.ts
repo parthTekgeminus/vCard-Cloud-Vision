@@ -3,8 +3,8 @@ import type { CardJob, DraftContact, Contact, ContactUpdate, ContactsListRespons
 let API_URL = import.meta.env.VITE_API_URL;
 if (!API_URL) {
   const host = window.location.hostname;
-  if (host === 'jsgbiznetwork.com' || host === 'www.jsgbiznetwork.com') {
-    API_URL = 'https://api.jsgbiznetwork.com';
+  if (host === 'vcard.jsgbiznetwork.com') {
+    API_URL = 'https://vcard-api.jsgbiznetwork.com';
   } else if (host === 'test.jsgbiznetwork.com') {
     API_URL = 'https://api-test.jsgbiznetwork.com';
   } else {

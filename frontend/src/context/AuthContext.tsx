@@ -1,5 +1,6 @@
 import { createContext, useState, useEffect, ReactNode, useContext } from "react";
-import { User, LoginCredentials, SignupCredentials, updatePassword, deleteAccount as apiDeleteAccount, login as apiLogin, signup as apiSignup, getCurrentUser } from "../api";
+import { updatePassword, deleteAccount as apiDeleteAccount, login as apiLogin, signup as apiSignup, getCurrentUser } from "../api";
+import { User, LoginCredentials, SignupCredentials } from "../types";
 
 interface AuthContextType {
   user: User | null;

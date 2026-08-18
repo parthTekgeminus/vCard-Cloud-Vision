@@ -7,9 +7,9 @@ cd frontend
 npm run build -- --mode test
 
 echo "Syncing to S3 bucket community-genai-test..."
-aws s3 sync dist/ s3://community-genai-test/public/vcard/ --delete --exclude "business-logos/*"
+aws s3 sync dist/ s3://vcard-jsgbiznetwork/ --delete
 
-echo "Invalidating CloudFront distribution E19GCRSWKDVVVS..."
-aws cloudfront create-invalidation --distribution-id E19GCRSWKDVVVS --paths "/public/vcard/*"
+echo "Invalidating CloudFront distribution EHWSX911XH2UH..."
+aws cloudfront create-invalidation --distribution-id EHWSX911XH2UH --paths "/*"
 
 echo "Test deployment complete!"
