@@ -39,12 +39,17 @@ async def get_all_contacts(
             {"emails.value": {"$regex": search, "$options": "i"}},
             {"phones.raw": {"$regex": search, "$options": "i"}},
         ]
-    cursor = (
-        db.contacts.find(query, {"_id": 0})
-        .sort("updated_at", -1)
-        .skip(skip)
-        .limit(limit)
+    pipeline = [
+        {"$match": query},
+        {"$sort": {"updated_at": -1}},
+        {"$skip": skip},
+        {"$limit": limit},
+        {"$project": {"_id": 0}}
+    ]
+    await db.contacts.create_index(
+        [("user_id", 1),("updated_at", -1)]
     )
+    cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
     return await cursor.to_list(length=limit)
 
 
@@ -113,11 +118,13 @@ async def get_dashboard_stats(user_id: str) -> dict:
         {"user_id": user_id, "created_at": {"$gte": today_start}}
     )
 
-    recent_cursor = (
-        db.contacts.find({"user_id": user_id}, {"_id": 0})
-        .sort("created_at", -1)
-        .limit(5)
-    )
+    recent_pipeline = [
+        {"$match": {"user_id": user_id}},
+        {"$sort": {"created_at": -1}},
+        {"$limit": 5},
+        {"$project": {"_id": 0}}
+    ]
+    recent_cursor = db.contacts.aggregate(recent_pipeline, allowDiskUse=True)
     recent_contacts = await recent_cursor.to_list(length=5)
 
     return {

@@ -44,9 +44,9 @@ export default function App() {
             <i className="fa-solid fa-bolt"></i>
             vCard
           </div>
-          <img src="/tekgeminus-logo.svg" alt="Tekgeminus" className="nav-logo-image tek-logo" />
+          <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="nav-logo-image tek-logo" />
           <div className="logo-divider"></div>
-          <img src="/lmia-logo.png" alt="LMIA" className="nav-logo-image lmia-logo" />
+          <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="nav-logo-image lmia-logo" />
         </div>
         <div className="top-bar-right">
           <div

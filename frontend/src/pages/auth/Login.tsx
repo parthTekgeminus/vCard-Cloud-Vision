@@ -25,9 +25,9 @@ export function Login() {
       
       {/* Logos */}
       <div className="w-full max-w-sm flex items-center justify-center gap-6 mb-10 pt-4">
-        <img src="/tekgeminus-logo.svg" alt="Tekgeminus" className="h-10 object-contain" />
+        <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="h-10 object-contain" />
         <div className="w-px h-8 bg-gray-300"></div>
-        <img src="/lmia-logo.png" alt="LMIA" className="h-10 object-contain" />
+        <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="h-10 object-contain" />
       </div>
 
       <div className="w-full max-w-sm flex flex-col">

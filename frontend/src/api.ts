@@ -1,5 +1,18 @@
 import type { CardJob, DraftContact, Contact, ContactUpdate, ContactsListResponse, DashboardStats } from "./types";
-const BASE = `http://${window.location.hostname}:8000/api/v1`;
+// Determine API URL based on environment variables or current hostname for maximum flexibility
+let API_URL = import.meta.env.VITE_API_URL;
+if (!API_URL) {
+  const host = window.location.hostname;
+  if (host === 'jsgbiznetwork.com' || host === 'www.jsgbiznetwork.com') {
+    API_URL = 'https://api.jsgbiznetwork.com';
+  } else if (host === 'test.jsgbiznetwork.com') {
+    API_URL = 'https://api-test.jsgbiznetwork.com';
+  } else {
+    // Local development fallback
+    API_URL = `http://${host}:8000`;
+  }
+}
+const BASE = `${API_URL}/api/v1`;
 
 async function fetchWithAuth(url: string, options: RequestInit = {}) {
   const token = localStorage.getItem('token');
@@ -172,7 +185,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 }
 // ---------------------------------------------------------------------------
 // Authentication
-const AUTH_BASE = `http://${window.location.hostname}:8000/api/auth`;
+const AUTH_BASE = `${API_URL}/api/auth`;
 
 export async function login(credentials: any): Promise<any> {
   const form = new URLSearchParams();
