@@ -1,0 +1,15 @@
+[Unit]
+Description=vCard Cloud Vision FastAPI Application
+After=network.target
+
+[Service]
+User=ubuntu
+Group=www-data
+WorkingDirectory=/var/www/vcard-backend
+Environment="PATH=/var/www/vcard-backend/venv/bin"
+# Ensure the .env file is loaded correctly by Gunicorn/Uvicorn, or point to an env file:
+# EnvironmentFile=/var/www/vcard-backend/.env
+ExecStart=/var/www/vcard-backend/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
+
+[Install]
+WantedBy=multi-user.target
