@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 
 # Candidate limits relative to the full card image.
 MIN_AREA_RATIO = 0.002
-MAX_AREA_RATIO = 0.42
-MAX_BORDER_AREA_RATIO = 0.18
+MAX_AREA_RATIO = 0.25
+MAX_BORDER_AREA_RATIO = 0.10
 MIN_SIDE_PX = 18
 DEFAULT_PADDING_RATIO = 0.08
 
@@ -207,9 +207,9 @@ def _contour_score(
     placement_score = max(0.0, 1.0 - nearest_edge / 0.5)
 
     # Favor visible but not card-sized regions.
-    size_score = min(1.0, area_ratio / 0.08)
-    if area_ratio > 0.25:
-        size_score *= 0.65
+    size_score = min(1.0, area_ratio / 0.05)
+    if area_ratio > 0.15:
+        size_score *= 0.40
 
     score = (
         0.25 * compactness

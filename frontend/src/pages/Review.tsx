@@ -153,10 +153,9 @@ export default function Review() {
                   <polygon
                     key={idx}
                     points={points}
-                    fill={`${color}33`}
+                    fill={`${color}1A`}
                     stroke={color}
-                    strokeWidth={Math.max(2, imgSize.width / 400)}
-                    vectorEffect="non-scaling-stroke"
+                    strokeWidth={Math.max(1, imgSize.width / 800)}
                   />
                 );
               })}

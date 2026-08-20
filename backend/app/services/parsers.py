@@ -19,7 +19,9 @@ URL_RE = re.compile(
 
 # Loose candidate matcher for phone-like sequences; phonenumbers library
 # does the real validation afterwards.
-PHONE_CANDIDATE_RE = re.compile(r"[+()\d][\d\s().-]{6,}\d")
+# NOTE: '#' is included because OCR frequently misreads '+' as '#'.
+# NOTE: Uses [ \t] instead of \s to avoid matching across newlines.
+PHONE_CANDIDATE_RE = re.compile(r"[+#()\d][\d \t().-]{6,}\d")
 
 
 def extract_emails(text: str) -> List[Email]:
@@ -62,15 +64,67 @@ def extract_websites(text: str, known_emails: List[str]) -> List[Website]:
     return found
 
 
+def _fix_ocr_digits(text: str) -> str:
+    """Fix common OCR misreads in digit-like sequences (e.g. 'O'→'0', 'l'→'1').
+
+    Only applies substitutions when the matched chunk is predominantly digits
+    (>60%) to avoid corrupting normal words like 'SPRINGBOARD'.
+    """
+    def _fix_chunk(m: re.Match) -> str:
+        s = m.group(0)
+        digit_count = sum(c.isdigit() or c in '+' for c in s)
+        total_alnum = sum(c.isalnum() or c in '+' for c in s)
+        if total_alnum > 0 and digit_count / total_alnum < 0.6:
+            return s  # mostly letters — don't corrupt
+        s = s.replace("O", "0").replace("o", "0")
+        s = s.replace("l", "1").replace("I", "1")
+        s = s.replace("S", "5").replace("B", "8")
+        return s
+    return re.sub(r"[\d+OoIlSB][\d \t().OoIlSB-]{5,}", _fix_chunk, text)
+
+
+# Common phone-line label prefixes that OCR concatenates with the number.
+_PHONE_LABEL_RE = re.compile(
+    r"\b(?:Tel(?:ephone)?|Ph(?:one)?|Mobile|Mob|Cell|Fax|[TMFC])\s*[:.]?\s*",
+    re.IGNORECASE,
+)
+
+
+def _try_parse_phone(raw: str, default_region: str, seen: set, found: list, confidence: float = 0.97) -> bool:
+    """Attempt to parse a single raw phone string. Returns True if valid."""
+    cleaned = re.sub(r"[()]", "", raw)
+    cleaned = re.sub(r"\+\s+", "+", cleaned)
+    try:
+        parsed = phonenumbers.parse(cleaned, default_region)
+        if phonenumbers.is_valid_number(parsed):
+            normalized = phonenumbers.format_number(
+                parsed, phonenumbers.PhoneNumberFormat.E164)
+            if normalized not in seen:
+                seen.add(normalized)
+                found.append(Phone(raw=raw.strip(), normalized=normalized,
+                                   confidence=confidence,
+                                   level=confidence_level(confidence),
+                                   source="deterministic"))
+                return True
+    except phonenumbers.NumberParseException:
+        pass
+    return False
+
+
 def extract_phones(text: str, default_region: str = "IN") -> List[Phone]:
     """
     Uses Google's libphonenumber (via the `phonenumbers` package) to strictly validate
     and normalize candidates. Only valid numbers are extracted.
     """
+    # Pre-clean: strip phone labels and fix OCR character misreads
+    cleaned_text = _PHONE_LABEL_RE.sub(" ", text)
+    cleaned_text = _fix_ocr_digits(cleaned_text)
+
     found, seen = [], set()
-    for m in PHONE_CANDIDATE_RE.finditer(text):
+    for m in PHONE_CANDIDATE_RE.finditer(cleaned_text):
         raw = m.group(0).strip()
-        # Clean up OCR artifacts and special chars the user requested to remove
+        # OCR frequently reads '+' as '#' on business cards
+        raw = re.sub(r"^#", "+", raw)
         raw = re.sub(r"[()]", "", raw)
         raw = re.sub(r"\+\s+", "+", raw)
         digits = re.sub(r"\D", "", raw)
@@ -78,7 +132,18 @@ def extract_phones(text: str, default_region: str = "IN") -> List[Phone]:
             continue
 
         if len(digits) > 15:
-            # Too long to be a single E.164 number. It's likely glued numbers.
+            # First try splitting on whitespace, slashes, or pipes within the raw match
+            sub_parts = re.split(r"[/|]+|\s{2,}", raw)
+            split_found = False
+            for part in sub_parts:
+                part = part.strip()
+                if len(re.sub(r"\D", "", part)) >= 7:
+                    if _try_parse_phone(part, default_region, seen, found, 0.90):
+                        split_found = True
+            if split_found:
+                continue
+
+            # Fallback: chunk the digit string
             chunk_size = 10
             if len(digits) % 10 == 0:
                 chunk_size = 10
@@ -99,34 +164,13 @@ def extract_phones(text: str, default_region: str = "IN") -> List[Phone]:
 
             valid_found = False
             for chunk in chunks:
-                try:
-                    parsed = phonenumbers.parse(chunk, default_region)
-                    if phonenumbers.is_valid_number(parsed):
-                        normalized = phonenumbers.format_number(
-                            parsed, phonenumbers.PhoneNumberFormat.E164)
-                        if normalized not in seen:
-                            seen.add(normalized)
-                            found.append(Phone(raw=chunk, normalized=normalized, confidence=0.85, level=confidence_level(
-                                0.85), source="deterministic"))
-                            valid_found = True
-                except phonenumbers.NumberParseException:
-                    pass
+                if _try_parse_phone(chunk, default_region, seen, found, 0.85):
+                    valid_found = True
 
             if valid_found:
                 continue
-        try:
-            parsed = phonenumbers.parse(raw, default_region)
-            if phonenumbers.is_valid_number(parsed):
-                normalized = phonenumbers.format_number(
-                    parsed, phonenumbers.PhoneNumberFormat.E164
-                )
-                if normalized in seen:
-                    continue
-                seen.add(normalized)
-                found.append(Phone(raw=raw, normalized=normalized, confidence=0.97,
-                                   level=confidence_level(0.97), source="deterministic"))
-        except phonenumbers.NumberParseException:
-            pass
+
+        _try_parse_phone(raw, default_region, seen, found, 0.97)
 
     return found
 
