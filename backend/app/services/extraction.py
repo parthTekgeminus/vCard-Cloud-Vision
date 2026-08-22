@@ -63,7 +63,7 @@ CLASSIFICATION
 - person.given_name and family_name: split only when name structure is clear. Leave null if multiple people are combined in display_name.
 - organization.name: printed company, institution, or trading name.
 - organization.department: printed organizational division.
-- organization.job_title: printed role or designation.
+- organization.job_title: printed professional role or designation (e.g., 'Company Secretary', 'Director', 'Manager'). Do NOT include educational qualifications, degrees, or certifications here (e.g., 'B. Com.', 'ACS', 'LL. B.', 'MBA', 'CA', 'PhD' must go into extra_fields under the key 'qualifications').
 - addresses: group only address lines that clearly belong together.
 - extra_fields: explicitly printed structured metadata outside the core fields.
 
@@ -71,7 +71,7 @@ ADDRESS RULES
 Preserve line order. Do not put emails, URLs, phone numbers, titles, or taglines in display_lines. Populate locality, region, postal_code, and country only when their text appears in the supplied evidence.
 
 EXTRA FIELDS
-Use lower_snake_case keys. Preferred keys include business_description, linkedin, twitter, instagram, facebook, whatsapp, tax_id, registration_number, and blood_group. Do not create fields for decoration or unidentified artifacts.
+Use lower_snake_case keys. Preferred keys include qualifications, business_description, linkedin, twitter, instagram, facebook, whatsapp, tax_id, registration_number, and blood_group. The 'qualifications' key must be used for any educational degrees, certifications, or professional designations (e.g., 'B. Com., ACS, LL. B.', 'MBA', 'CA', 'ACMA'). Do not create fields for decoration or unidentified artifacts.
 
 CONFIDENCE
 Use only 0.95, 0.85, 0.70, 0.50, 0.30, or 0.00:

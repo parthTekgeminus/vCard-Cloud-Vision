@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 
-BLUR_THRESHOLD = 25.0       # variance of Laplacian; below this = too blurry
+BLUR_THRESHOLD = 20.0       # variance of Laplacian; below this = too blurry
 MIN_WIDTH, MIN_HEIGHT = 400, 250
 BRIGHTNESS_LOW, BRIGHTNESS_HIGH = 40, 235  # mean pixel value bounds
 

@@ -1,6 +1,5 @@
 import re
 
-
 def normalize_ocr_text(text: str) -> str:
     if not text:
         return text

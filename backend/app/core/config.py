@@ -1,4 +1,5 @@
 import os
+from typing import Optional
 from pydantic import BaseModel
 
 
@@ -19,7 +20,9 @@ class Settings(BaseModel):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
 
     # Optional External APIs
-    GROQ_API_KEY: str = os.environ.get("GROQ_API_KEY", "")
+    GROQ_API_KEY: Optional[str] = os.environ.get("GROQ_API_KEY")
+    ROBOFLOW_API_KEY: Optional[str] = os.environ.get("ROBOFLOW_API_KEY")
+    GOOGLE_APPLICATION_CREDENTIALS: Optional[str] = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
 
 
 settings = Settings()
