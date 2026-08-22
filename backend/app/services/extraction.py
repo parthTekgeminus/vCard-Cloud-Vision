@@ -28,6 +28,7 @@ from app.schemas.contact import (
     Website,
     confidence_level,
 )
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -157,13 +158,10 @@ class _ExtractionPayload(_StrictModel):
 
 
 def _client() -> OpenAI:
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("GROQ_API_KEY is not set; see backend/.env.example")
     return OpenAI(
-        api_key=api_key,
-        base_url=os.environ.get("GROQ_BASE_URL", GROQ_BASE_URL),
-        timeout=LLM_TIMEOUT_SECONDS,
+        api_key=settings.GROQ_API_KEY,
+        base_url=settings.GROQ_BASE_URL,
+        timeout=settings.GROQ_TIMEOUT_SECONDS,
         max_retries=1,
     )
 

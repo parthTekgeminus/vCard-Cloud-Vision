@@ -125,7 +125,8 @@ class DraftContact(BaseModel):
     websites: List[Website] = Field(default_factory=list)
     addresses: List[Address] = Field(default_factory=list)
     extra_fields: dict[str, ExtraField] = Field(default_factory=dict)
-    logo_base64: Optional[str] = None
+    logo_url: Optional[str] = None
+    logo_storage_key: Optional[str] = None  # e.g. "logos/<contact_id>/logo_8f32a1.png"
     source: Source = Field(default_factory=Source)
     processing: ProcessingMeta = Field(default_factory=ProcessingMeta)
 
