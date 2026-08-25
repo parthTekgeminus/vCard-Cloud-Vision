@@ -13,6 +13,8 @@ export function Signup() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  const [success, setSuccess] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password !== confirmPassword) {
@@ -21,11 +23,36 @@ export function Signup() {
     }
     try {
       await signup({ email, password, full_name: fullName });
-      navigate("/");
+      setSuccess(true);
     } catch (err: any) {
       setError(err.message || "Registration failed. Please try again.");
     }
   };
+
+  if (success) {
+    return (
+      <div className="min-h-screen bg-white font-sans text-gray-900 flex flex-col items-center py-10 px-6">
+        <div className="w-full max-w-sm flex items-center justify-center gap-6 mb-10 pt-4">
+          <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="h-10 object-contain" />
+          <div className="w-px h-8 bg-gray-300"></div>
+          <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="h-10 object-contain" />
+        </div>
+        <div className="w-full max-w-sm flex flex-col items-center text-center">
+          <i className="fa-solid fa-envelope-circle-check text-[#00c875] text-5xl mb-4"></i>
+          <h1 className="text-2xl font-bold mb-2">Check Your Email</h1>
+          <p className="text-sm text-gray-500 mb-8">
+            We've sent a verification link to <strong>{email}</strong>. Please verify your email address to continue.
+          </p>
+          <button 
+            onClick={() => navigate("/login")}
+            className="w-full bg-[#00c875] hover:bg-[#00b067] text-white font-bold py-3.5 rounded-xl transition-all active:scale-[0.98]"
+          >
+            Go to Login
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white font-sans text-gray-900 flex flex-col items-center py-10 px-6">

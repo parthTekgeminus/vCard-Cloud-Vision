@@ -48,9 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signup = async (credentials: SignupCredentials) => {
     await apiSignup(credentials);
-    const loginRes = await apiLogin({ email: credentials.email, password: credentials.password });
-    setToken(loginRes.access_token);
-    localStorage.setItem("token", loginRes.access_token);
+    // Do not auto-login, the user needs to verify their email first.
   };
 
   const logout = () => {

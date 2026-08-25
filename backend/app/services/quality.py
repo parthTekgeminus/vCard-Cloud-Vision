@@ -1,18 +1,35 @@
 """
 Image quality gate (PRD 10.2, FR-IMG-001/002).
 Runs before OCR so we don't waste OCR/LLM cost+latency on unusable images.
+Now uses Gemini to intelligently assess image quality and content.
 """
-import cv2
-import numpy as np
+
+import json
+import logging
+from io import BytesIO
+import PIL.Image
+from google import genai
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+_genai_client = None
+
+def get_genai_client() -> genai.Client:
+    global _genai_client
+    if _genai_client is None:
+        _genai_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    return _genai_client
 
 
-BLUR_THRESHOLD = 20.0       # variance of Laplacian; below this = too blurry
-MIN_WIDTH, MIN_HEIGHT = 400, 250
-BRIGHTNESS_LOW, BRIGHTNESS_HIGH = 40, 235  # mean pixel value bounds
-
-
-def _blur_score(gray: np.ndarray) -> float:
-    return cv2.Laplacian(gray, cv2.CV_64F).var()
+def _decode_image(image_bytes: bytes) -> PIL.Image.Image | None:
+    if not image_bytes:
+        return None
+    try:
+        return PIL.Image.open(BytesIO(image_bytes))
+    except Exception as e:
+        logger.error(f"Error decoding image for quality check: {e}")
+        return None
 
 
 def assess_image_quality(image_bytes: bytes) -> dict:
@@ -20,62 +37,66 @@ def assess_image_quality(image_bytes: bytes) -> dict:
     Returns {"ok": bool, "issues": [str, ...]} with plain-language issues
     so the client can show a specific recapture instruction (FR-IMG-002).
     """
-    arr = np.frombuffer(image_bytes, dtype=np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    img = _decode_image(image_bytes)
     if img is None:
         return {"ok": False, "issues": ["unreadable_image"]}
 
-    h, w = img.shape[:2]
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    issues = []
+    try:
+        client = get_genai_client()
+    except Exception as e:
+        logger.error(f"Failed to initialize Gemini client: {e}")
+        # Fallback to true if we can't check
+        return {"ok": True, "issues": []}
 
-    if w < MIN_WIDTH or h < MIN_HEIGHT:
-        issues.append("resolution_too_low")
+    prompt = """
+    Analyze this image. First, determine if it contains a business card (or visiting card).
+    Then, evaluate its image quality.
+    
+    Respond with a JSON object containing the following boolean keys:
+    - "is_business_card": true if the image contains a business card, false otherwise.
+    - "is_blurry": true if the text on the card is too blurry to be readable.
+    - "is_too_dark": true if the image is too dark to read.
+    - "is_too_bright": true if the image has too much glare or is too bright.
 
-    blur = _blur_score(gray)
-    if blur < BLUR_THRESHOLD:
-        issues.append("image_too_blurry")
-
-    brightness = float(np.mean(gray))
-    if brightness < BRIGHTNESS_LOW:
-        issues.append("image_too_dark")
-    elif brightness > BRIGHTNESS_HIGH:
-        issues.append("image_too_bright_or_glare")
-
-    return {"ok": len(issues) == 0, "issues": issues, "blur_score": blur, "brightness": brightness}
-
-
-def preprocess_for_rapidocr(image: "bytes | np.ndarray"):
-    """Accepts either raw image bytes (a full photo) or an already-decoded
-    BGR ndarray (e.g. a field crop coming out of detection.py) so the same
-    preprocessing runs whether we're OCRing a whole card or one field box.
+    Return ONLY the JSON object, without markdown formatting.
     """
-    if isinstance(image, (bytes, bytearray)):
-        img = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
-    else:
-        img = image.copy()
 
-    if img is None:
-        raise ValueError("Failed to decode image for OCR.")
+    try:
+        response = client.models.generate_content(
+            model=settings.GEMINI_LOGO_MODEL,
+            contents=[img, prompt]
+        )
+        response_text = response.text.strip()
 
-    # Scale up small field crops to give the OCR CNN enough resolution
-    # RapidOCR struggles if text height drops below ~16-32 pixels.
-    h, w = img.shape[:2]
-    if h < 32 or w < 32:
-        scale = max(32.0 / max(1, h), 32.0 / max(1, w))
-        scale = min(scale, 4.0)  # cap scaling to prevent huge blowups
-        if scale > 1.0:
-            img = cv2.resize(img, None, fx=scale, fy=scale,
-                             interpolation=cv2.INTER_CUBIC)
+        # Clean markdown formatting if present
+        if response_text.startswith("```json"):
+            response_text = response_text[7:]
+        elif response_text.startswith("```"):
+            response_text = response_text[3:]
+        if response_text.endswith("```"):
+            response_text = response_text[:-3]
 
-    # Modern OCR models (DBNet) are trained on natural color images.
-    # Grayscale conversion and contrast enhancement (CLAHE) often destroy
-    # subtle color gradients and amplify background noise (like textures).
-    # We leave the image in BGR format and just add the padding.
+        data = json.loads(response_text.strip())
+        logger.info(f"Gemini Quality Check Result: {data}")
 
-    # Add a generous border so RapidOCR's text detector (DBNet) has enough
-    # breathing room to detect boundary characters (like '#' or the first/last letters).
-    # We use a white constant border (255,255,255) or REPLICATE. Replicate is safer.
-    img = cv2.copyMakeBorder(img, 25, 25, 25, 25, cv2.BORDER_REPLICATE)
+        issues = []
+        if not data.get("is_business_card", True):
+            issues.append("please upload a valid image containing visiting/business card")
+        
+        if data.get("is_blurry", False):
+            issues.append("image_too_blurry")
+            
+        if data.get("is_too_dark", False):
+            issues.append("image_too_dark")
+            
+        if data.get("is_too_bright", False):
+            issues.append("image_too_bright_or_glare")
 
-    return img
+        return {"ok": len(issues) == 0, "issues": issues}
+
+    except json.JSONDecodeError:
+        logger.error(f"Failed to parse JSON response from Gemini for quality check: {response_text}")
+        return {"ok": True, "issues": []}
+    except Exception as e:
+        logger.error(f"Error during Gemini quality check: {e}")
+        return {"ok": True, "issues": []}

@@ -2,10 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from typing import Any
 
-from app.core.security import verify_password, get_password_hash, create_access_token
+from app.core.security import verify_password, get_password_hash, create_access_token, verify_token
 from app.repositories import user_repo
 from app.schemas.user import UserCreate, UserResponse, Token
 from app.api.dependencies import get_current_active_user
+from app.services.email_service import send_verification_email
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -14,6 +15,10 @@ router = APIRouter()
 class PasswordUpdate(BaseModel):
     old_password: str
     new_password: str
+
+
+class VerifyRequest(BaseModel):
+    token: str
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -31,7 +36,32 @@ async def register_user(user_in: UserCreate) -> Any:
         "full_name": user_in.full_name
     }
     user = await user_repo.create_user(user_data)
+
+    # Send verification email
+    verification_token = create_access_token(subject=f"verify:{user['id']}")
+    await send_verification_email(user["email"], verification_token)
+
     return user
+
+
+@router.post("/verify")
+async def verify_email(body: VerifyRequest) -> Any:
+    sub = verify_token(body.token)
+    if not sub or not sub.startswith("verify:"):
+        raise HTTPException(
+            status_code=400, detail="Invalid or expired verification token."
+        )
+    
+    user_id = sub.split("verify:")[1]
+    user = await user_repo.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=400, detail="User not found.")
+    
+    if user.get("is_verified"):
+        return {"message": "Email is already verified."}
+        
+    await user_repo.verify_user(user_id)
+    return {"message": "Email successfully verified."}
 
 
 @router.post("/login", response_model=Token)
@@ -43,6 +73,12 @@ async def login_access_token(form_data: OAuth2PasswordRequestForm = Depends()) -
     if not verify_password(form_data.password, user["hashed_password"]):
         raise HTTPException(
             status_code=400, detail="Incorrect email or password")
+            
+    if not user.get("is_verified", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, 
+            detail="Please verify your email address before logging in."
+        )
 
     access_token = create_access_token(subject=user["id"])
     return {"access_token": access_token, "token_type": "bearer"}

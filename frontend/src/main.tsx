@@ -14,6 +14,7 @@ import { AuthProvider } from "./context/AuthContext";
 import { Login } from "./pages/auth/Login";
 import { Signup } from "./pages/auth/Signup";
 import { Settings } from "./pages/auth/Settings";
+import { VerifyEmail } from "./pages/auth/VerifyEmail";
 
 import { registerSW } from 'virtual:pwa-register';
 
@@ -28,6 +29,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
 
           <Route element={<App />}>
             <Route index element={<Dashboard />} />
