@@ -72,6 +72,13 @@ export async function getCardJob(jobId: string): Promise<CardJob> {
   return res.json();
 }
 
+export async function deleteCardJob(jobId: string): Promise<void> {
+  const res = await fetchWithAuth(`${BASE}/card-jobs/${jobId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
+}
+
 export async function approveCardJob(
   jobId: string,
   contact: DraftContact,
@@ -250,5 +257,31 @@ export async function deleteAccount(token: string): Promise<void> {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.detail || "Failed to delete account");
   }
+}
+
+export async function forgotPassword(email: string): Promise<any> {
+  const res = await fetch(`${AUTH_BASE}/forgot-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || "Failed to initiate password reset");
+  }
+  return res.json();
+}
+
+export async function resetPassword(data: { email: string; otp: string; new_password: string }): Promise<any> {
+  const res = await fetch(`${AUTH_BASE}/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || "Failed to reset password");
+  }
+  return res.json();
 }
 

@@ -41,13 +41,13 @@ async def get_all_contacts(
         ]
     pipeline = [
         {"$match": query},
-        {"$sort": {"updated_at": -1}},
+        {"$sort": {"is_starred": -1, "updated_at": -1}},
         {"$skip": skip},
         {"$limit": limit},
         {"$project": {"_id": 0}}
     ]
     await db.contacts.create_index(
-        [("user_id", 1),("updated_at", -1)]
+        [("user_id", 1), ("is_starred", -1), ("updated_at", -1)]
     )
     cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
     return await cursor.to_list(length=limit)
@@ -120,7 +120,7 @@ async def get_dashboard_stats(user_id: str) -> dict:
 
     recent_pipeline = [
         {"$match": {"user_id": user_id}},
-        {"$sort": {"created_at": -1}},
+        {"$sort": {"is_starred": -1, "created_at": -1}},
         {"$limit": 5},
         {"$project": {"_id": 0}}
     ]

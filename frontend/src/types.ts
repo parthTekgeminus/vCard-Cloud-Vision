@@ -68,7 +68,9 @@ export interface DraftContact {
   websites: Website[];
   addresses: Address[];
   extra_fields: Record<string, ExtraField>;
-  logo_base64?: string;
+  logo_url?: string;
+  logo_storage_key?: string;
+  is_starred?: boolean;
   source: {
     raw_ocr_text?: string;
     front_image_base64?: string;
@@ -118,6 +120,7 @@ export interface ContactUpdate {
   websites?: Website[];
   addresses?: Address[];
   extra_fields?: Record<string, ExtraField>;
+  is_starred?: boolean;
 }
 
 export interface DashboardStats {

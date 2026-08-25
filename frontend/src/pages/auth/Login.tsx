@@ -24,10 +24,15 @@ export function Login() {
     <div className="min-h-screen bg-white font-sans text-gray-900 flex flex-col items-center py-10 px-6">
       
       {/* Logos */}
-      <div className="w-full max-w-sm flex items-center justify-center gap-6 mb-10 pt-4">
-        <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="h-10 object-contain" />
+      <div className="w-full max-w-sm flex items-center justify-center gap-4 mb-10 pt-4">
+        <div className="flex items-center gap-2 font-bold text-xl text-gray-800">
+          <i className="fa-solid fa-bolt text-[#00c875]"></i>
+          vCard
+        </div>
         <div className="w-px h-8 bg-gray-300"></div>
-        <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="h-10 object-contain" />
+        <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="h-8 object-contain" />
+        <div className="w-px h-8 bg-gray-300"></div>
+        <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="h-8 object-contain" />
       </div>
 
       <div className="w-full max-w-sm flex flex-col">
@@ -54,7 +59,7 @@ export function Login() {
           <div className="flex flex-col gap-2">
             <div className="flex justify-between items-center">
               <label className="text-sm font-semibold text-gray-800">Password</label>
-              <button type="button" className="text-xs font-semibold text-[#00c875]">Forgot Password ?</button>
+              <Link to="/forgot-password" className="text-xs font-semibold text-[#00c875]">Forgot Password ?</Link>
             </div>
             <div className="relative">
               <input 

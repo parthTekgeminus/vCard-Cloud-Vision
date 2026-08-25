@@ -19,6 +19,7 @@ export default function ContactEdit() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDelete, setShowDelete] = useState(false);
+  const [logoError, setLogoError] = useState(false);
 
   useEffect(() => {
     if (!contactId) return;
@@ -114,14 +115,19 @@ export default function ContactEdit() {
       )}
 
       <section className="field-group">
-        {contact.logo_base64 && (
+        {contact.logo_url && (
           <div className="flex justify-center mb-6 mt-2">
-            <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg bg-gray-50 flex items-center justify-center">
-              <img 
-                src={`data:image/jpeg;base64,${contact.logo_base64}`} 
-                alt="Extracted Logo" 
-                className="w-full h-full object-contain"
-              />
+            <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg bg-gray-50 flex items-center justify-center text-gray-400">
+              {!logoError ? (
+                <img 
+                  src={contact.logo_url} 
+                  alt="Extracted Logo" 
+                  className="w-full h-full object-contain"
+                  onError={() => setLogoError(true)}
+                />
+              ) : (
+                <i className="fa-solid fa-image text-3xl"></i>
+              )}
             </div>
           </div>
         )}

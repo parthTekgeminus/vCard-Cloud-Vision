@@ -52,3 +52,21 @@ async def update_user_password(user_id: str, new_hashed_password: str) -> bool:
         {"$set": {"hashed_password": new_hashed_password}}
     )
     return result.modified_count > 0
+
+
+async def set_password_reset_otp(email: str, otp: str, expires_at: datetime) -> bool:
+    db = _get_db()
+    result = await db.users.update_one(
+        {"email": email},
+        {"$set": {"reset_otp": otp, "reset_otp_expires_at": expires_at.isoformat()}}
+    )
+    return result.modified_count > 0
+
+
+async def clear_password_reset_otp(email: str) -> bool:
+    db = _get_db()
+    result = await db.users.update_one(
+        {"email": email},
+        {"$unset": {"reset_otp": "", "reset_otp_expires_at": ""}}
+    )
+    return result.modified_count > 0

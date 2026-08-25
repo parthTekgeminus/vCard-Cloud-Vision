@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Outlet, NavLink, useLocation, Navigate, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 import { useAuth } from "./context/AuthContext";
@@ -9,6 +9,17 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
+  
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const photosInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length > 0) {
+      navigate('/scan', { state: { files } });
+    }
+    e.target.value = '';
+  };
 
   // Close menus on route change
   useEffect(() => {
@@ -98,7 +109,7 @@ export default function App() {
             className="action-sheet-btn camera-btn"
             onClick={() => {
               setFabOpen(false);
-              navigate('/scan');
+              cameraInputRef.current?.click();
             }}
           >
             <i className="fa-solid fa-camera"></i>
@@ -108,21 +119,11 @@ export default function App() {
             className="action-sheet-btn photos-btn"
             onClick={() => {
               setFabOpen(false);
-              navigate('/scan');
+              photosInputRef.current?.click();
             }}
           >
             <i className="fa-solid fa-images"></i>
             Photos
-          </button>
-          <button
-            className="action-sheet-btn import-btn"
-            onClick={() => {
-              setFabOpen(false);
-              navigate('/scan');
-            }}
-          >
-            <i className="fa-regular fa-folder-open"></i>
-            Import Files
           </button>
         </div>
       )}
@@ -176,6 +177,23 @@ export default function App() {
           <span className="tab-item-label">Settings</span>
         </NavLink>
       </nav>
+
+      <input 
+        type="file" 
+        accept="image/jpeg,image/png,image/webp" 
+        capture="environment" 
+        style={{ display: 'none' }} 
+        ref={cameraInputRef} 
+        onChange={handleFilesSelected} 
+      />
+      <input 
+        type="file" 
+        accept="image/jpeg,image/png,image/webp" 
+        multiple 
+        style={{ display: 'none' }} 
+        ref={photosInputRef} 
+        onChange={handleFilesSelected} 
+      />
     </div>
   );
 }

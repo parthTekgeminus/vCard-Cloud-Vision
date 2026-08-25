@@ -55,7 +55,26 @@ export default function Dashboard() {
         {s.recent_contacts.length > 0 ? (
           <div className="hscroll-container">
             {s.recent_contacts.map((c) => (
-              <RecentContactCard key={c.contact_id} contact={c as Contact} />
+              <RecentContactCard
+                key={c.contact_id}
+                contact={c as Contact}
+                onToggleStar={async (contactId, isStarred) => {
+                  try {
+                    await import('../api').then(api => api.updateContact(contactId, { is_starred: isStarred }));
+                    setStats(prev => {
+                      if (!prev) return prev;
+                      return {
+                        ...prev,
+                        recent_contacts: prev.recent_contacts.map(rc =>
+                          rc.contact_id === contactId ? { ...rc, is_starred: isStarred } : rc
+                        ).sort((a, b) => (b.is_starred ? 1 : 0) - (a.is_starred ? 1 : 0))
+                      };
+                    });
+                  } catch (err) {
+                    console.error("Failed to toggle star", err);
+                  }
+                }}
+              />
             ))}
           </div>
         ) : (
@@ -99,7 +118,8 @@ export default function Dashboard() {
 }
 
 /* Individual Recent Contact Card */
-function RecentContactCard({ contact }: { contact: Contact }) {
+function RecentContactCard({ contact, onToggleStar }: { contact: Contact, onToggleStar: (id: string, starred: boolean) => void }) {
+  const [logoError, setLogoError] = useState(false);
   const name = contact.person?.display_name || "Unknown";
   const company = contact.organization?.name || "—";
   const initials = name
@@ -122,18 +142,22 @@ function RecentContactCard({ contact }: { contact: Contact }) {
 
   return (
     <Link to={`/contacts/${contact.contact_id}`} className="recent-card">
-      <div className="recent-card-thumb" style={!contact.logo_base64 ? { background: gradients[gradientIndex] } : { background: '#fff' }}>
-        {contact.logo_base64 ? (
-          <img src={`data:image/png;base64,${contact.logo_base64}`} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 'inherit' }} />
+      <div className="recent-card-thumb" style={(!contact.logo_url || logoError) ? { background: gradients[gradientIndex] } : { background: '#fff' }}>
+        {(contact.logo_url && !logoError) ? (
+          <img src={contact.logo_url} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 'inherit' }} onError={() => setLogoError(true)} />
         ) : (
           <div className="recent-card-avatar">{initials}</div>
         )}
-        <button className="recent-card-menu" onClick={(e) => e.preventDefault()}>
-          <i className="fa-solid fa-ellipsis"></i>
+        <button
+          className="recent-card-star"
+          onClick={(e) => {
+            e.preventDefault();
+            onToggleStar(contact.contact_id, !contact.is_starred);
+          }}
+          style={{ background: 'transparent', border: 'none', cursor: 'pointer', zIndex: 10, padding: 0 }}
+        >
+          <i className={contact.is_starred ? "fa-solid fa-star text-yellow-400" : "fa-regular fa-star"}></i>
         </button>
-        <span className="recent-card-star">
-          <i className="fa-regular fa-star"></i>
-        </span>
       </div>
       <div className="recent-card-info">
         <div className="recent-card-name">{name}</div>

@@ -1,7 +1,15 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { getContacts, deleteContact } from "../api";
+import { getContacts, deleteContact, updateContact } from "../api";
 import type { Contact } from "../types";
+
+function ContactAvatar({ contact, initials }: { contact: Contact, initials: string }) {
+  const [logoError, setLogoError] = useState(false);
+  if (contact.logo_url && !logoError) {
+    return <img src={contact.logo_url} alt="Logo" className="avatar avatar-lg" style={{ objectFit: 'contain', background: '#fff' }} onError={() => setLogoError(true)} />;
+  }
+  return <div className="avatar avatar-lg">{initials}</div>;
+}
 
 export default function Contacts() {
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -43,7 +51,19 @@ export default function Contacts() {
     } catch {
       // ignore
     }
-    setDeleteConfirm(null);
+  }
+
+  async function handleToggleStar(contactId: string, isStarred: boolean) {
+    try {
+      await updateContact(contactId, { is_starred: isStarred });
+      setContacts((prev) => {
+        return prev
+          .map((c) => (c.contact_id === contactId ? { ...c, is_starred: isStarred } : c))
+          .sort((a, b) => (b.is_starred ? 1 : 0) - (a.is_starred ? 1 : 0));
+      });
+    } catch {
+      // ignore
+    }
   }
 
   return (
@@ -121,22 +141,31 @@ export default function Contacts() {
                   </div>
                 )}
                 <div className="contact-card-top">
-                  {c.logo_base64 ? (
-                    <img src={`data:image/png;base64,${c.logo_base64}`} alt="Logo" className="avatar avatar-lg" style={{ objectFit: 'contain', background: '#fff' }} />
-                  ) : (
-                    <div className="avatar avatar-lg">{initials}</div>
-                  )}
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setDeleteConfirm(c.contact_id);
-                    }}
-                    aria-label="Delete contact"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    <i className="fa-solid fa-trash"></i>
-                  </button>
+                  <ContactAvatar contact={c} initials={initials} />
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleToggleStar(c.contact_id, !c.is_starred);
+                      }}
+                      aria-label="Toggle Star"
+                      style={{ color: c.is_starred ? '#facc15' : 'var(--text-tertiary)' }}
+                    >
+                      <i className={c.is_starred ? "fa-solid fa-star" : "fa-regular fa-star"}></i>
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setDeleteConfirm(c.contact_id);
+                      }}
+                      aria-label="Delete contact"
+                      style={{ color: 'var(--text-tertiary)' }}
+                    >
+                      <i className="fa-solid fa-trash"></i>
+                    </button>
+                  </div>
                 </div>
                 <h3 className="contact-card-name">{name}</h3>
                 {jobTitle && <p className="contact-card-title">{jobTitle}</p>}

@@ -4,10 +4,13 @@ from typing import Any
 
 from app.core.security import verify_password, get_password_hash, create_access_token, verify_token
 from app.repositories import user_repo
-from app.schemas.user import UserCreate, UserResponse, Token
+from app.schemas.user import UserCreate, UserResponse, Token, ForgotPasswordRequest, ResetPasswordRequest
 from app.api.dependencies import get_current_active_user
-from app.services.email_service import send_verification_email
+from app.services.email_service import send_verification_email, send_password_reset_email
 from pydantic import BaseModel
+import random
+import string
+from datetime import datetime, timezone, timedelta
 
 router = APIRouter()
 
@@ -106,3 +109,45 @@ async def update_password(
 async def delete_account(current_user: dict = Depends(get_current_active_user)) -> Any:
     await user_repo.delete_user(current_user["id"])
     return {"message": "User deleted successfully"}
+
+
+@router.post("/forgot-password")
+async def forgot_password(body: ForgotPasswordRequest) -> Any:
+    user = await user_repo.get_user_by_email(body.email)
+    if not user:
+        # We don't want to leak if an email is registered or not, so just return success
+        return {"message": "If that email is registered, you will receive an OTP shortly."}
+    
+    otp = ''.join(random.choices(string.digits, k=6))
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    
+    await user_repo.set_password_reset_otp(body.email, otp, expires_at)
+    await send_password_reset_email(body.email, otp)
+    
+    return {"message": "If that email is registered, you will receive an OTP shortly."}
+
+
+@router.post("/reset-password")
+async def reset_password(body: ResetPasswordRequest) -> Any:
+    user = await user_repo.get_user_by_email(body.email)
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid request")
+    
+    reset_otp = user.get("reset_otp")
+    reset_otp_expires_at = user.get("reset_otp_expires_at")
+    
+    if not reset_otp or reset_otp != body.otp:
+        raise HTTPException(status_code=400, detail="Invalid OTP")
+        
+    if not reset_otp_expires_at:
+        raise HTTPException(status_code=400, detail="Invalid OTP")
+        
+    expires_at = datetime.fromisoformat(reset_otp_expires_at)
+    if datetime.now(timezone.utc) > expires_at:
+        raise HTTPException(status_code=400, detail="OTP has expired")
+        
+    new_hashed_password = get_password_hash(body.new_password)
+    await user_repo.update_user_password(user["id"], new_hashed_password)
+    await user_repo.clear_password_reset_otp(body.email)
+    
+    return {"message": "Password reset successfully"}

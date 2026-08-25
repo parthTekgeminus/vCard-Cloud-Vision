@@ -18,3 +18,7 @@ async def get_job(user_id: str, job_id: str) -> Optional[dict]:
     db = _get_db()
     doc = await db.card_jobs.find_one({"job_id": job_id, "user_id": user_id}, {"_id": 0})
     return doc
+
+async def delete_job(user_id: str, job_id: str) -> None:
+    db = _get_db()
+    await db.card_jobs.delete_one({"job_id": job_id, "user_id": user_id})

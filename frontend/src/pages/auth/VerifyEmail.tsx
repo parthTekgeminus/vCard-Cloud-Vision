@@ -44,30 +44,44 @@ export function VerifyEmail() {
   }, [token]);
 
   return (
-    <div className="auth-container">
-      <div className="auth-card">
-        <h1 className="auth-title">Email Verification</h1>
-        
-        <div style={{ textAlign: "center", margin: "24px 0" }}>
-          {status === "loading" && (
-            <div className="spinner" style={{ margin: "0 auto 16px" }} />
-          )}
-          
-          {status === "success" && (
-            <i className="fa-solid fa-circle-check" style={{ fontSize: "48px", color: "var(--success-color)", marginBottom: "16px" }}></i>
-          )}
-          
-          {status === "error" && (
-            <i className="fa-solid fa-circle-exclamation" style={{ fontSize: "48px", color: "var(--danger-color)", marginBottom: "16px" }}></i>
-          )}
-          
-          <p style={{ color: "var(--text-secondary)" }}>{message}</p>
+    <div className="min-h-screen bg-white font-sans text-gray-900 flex flex-col items-center justify-center py-10 px-6">
+      {/* Logos */}
+      <div className="w-full max-w-sm flex items-center justify-center gap-4 mb-10 pt-4">
+        <div className="flex items-center gap-2 font-bold text-xl text-gray-800">
+          <i className="fa-solid fa-bolt text-[#00c875]"></i>
+          vCard
         </div>
+        <div className="w-px h-8 bg-gray-300"></div>
+        <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="h-8 object-contain" />
+        <div className="w-px h-8 bg-gray-300"></div>
+        <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="h-8 object-contain" />
+      </div>
+
+      <div className="w-full max-w-sm flex flex-col items-center text-center">
+        {status === "loading" ? (
+          <div className="flex flex-col items-center">
+            <div className="spinner mb-6" style={{ width: '40px', height: '40px', borderTopColor: '#00c875' }}></div>
+            <h1 className="text-2xl font-bold mb-2">Email Verification</h1>
+            <p className="text-sm text-gray-500 mb-8">{message}</p>
+          </div>
+        ) : status === "success" ? (
+          <div className="flex flex-col items-center">
+            <i className="fa-solid fa-circle-check text-[#00c875] text-5xl mb-4"></i>
+            <h1 className="text-2xl font-bold mb-2">Verified Successfully</h1>
+            <p className="text-sm text-gray-500 mb-8">{message}</p>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center">
+            <i className="fa-solid fa-circle-exclamation text-red-500 text-5xl mb-4"></i>
+            <h1 className="text-2xl font-bold mb-2">Verification Failed</h1>
+            <p className="text-sm text-gray-500 mb-8">{message}</p>
+          </div>
+        )}
 
         {status !== "loading" && (
           <button 
-            className="auth-button primary" 
             onClick={() => navigate("/login")}
+            className="w-full bg-[#00c875] hover:bg-[#00b067] text-white font-bold py-3.5 rounded-xl transition-all active:scale-[0.98]"
           >
             Go to Login
           </button>

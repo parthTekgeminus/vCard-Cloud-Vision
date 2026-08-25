@@ -142,12 +142,21 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
 
         # ── Step 5: Logo Extraction ──
         # Try extracting logo from the front image (index 0)
-        logo_base64 = None
+        from app.services.logo_extractor import extract_logo_from_image
+        logo_url = None
+        logo_storage_key = None
         try:
             if images:
                 company_name = llm_fields["organization"].name if llm_fields.get("organization") else None
                 front_text_boxes_full = [box for box in front_fields_bboxes if box.get("type") == "text"]
-                logo_base64 = extract_logo_base64(images[0], text_boxes=front_text_boxes_full, company_name=company_name)
+                logo_result = extract_logo_from_image(
+                    images[0], 
+                    storage_uri=job_dict["job_id"], 
+                    text_boxes=front_text_boxes_full, 
+                    company_name=company_name
+                ).get("logo", {})
+                logo_url = logo_result.get("logo_url")
+                logo_storage_key = logo_result.get("storage_uri")
         except Exception as e:
             logger.error(f"Logo extraction failed non-fatally: {e}")
 
@@ -161,7 +170,8 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             emails=deterministic["emails"],
             websites=websites,
             extra_fields=llm_fields.get("extra_fields", {}),
-            logo_base64=logo_base64,
+            logo_url=logo_url,
+            logo_storage_key=logo_storage_key,
             source=Source(
                 front_image_base64=front_image_base64,
                 bounding_boxes=front_fields_bboxes
@@ -272,3 +282,13 @@ async def approve_job(
     await job_repo.save_job(user_id, job)
 
     return {"msg": "Contact saved", "contact_id": contact_dict["contact_id"]}
+
+@router.delete("/{job_id}")
+async def delete_card_job(job_id: str, current_user: dict = Depends(get_current_active_user)):
+    user_id = current_user["id"]
+    job = await job_repo.get_job(user_id, job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    
+    await job_repo.delete_job(user_id, job_id)
+    return {"msg": "Job deleted"}

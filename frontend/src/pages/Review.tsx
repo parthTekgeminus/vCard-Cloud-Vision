@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { getCardJob, approveCardJob } from "../api";
+import { getCardJob, approveCardJob, deleteCardJob } from "../api";
 import type { DraftContact, ConfidenceLevel, ExtraField } from "../types";
 
 /** Human-readable labels for extra field keys. */
@@ -42,6 +42,7 @@ export default function Review() {
   const [saved, setSaved] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [imgSize, setImgSize] = useState({ width: 0, height: 0 });
+  const [logoError, setLogoError] = useState(false);
 
 
   useEffect(() => {
@@ -93,6 +94,16 @@ export default function Review() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function onRetake() {
+    if (!jobId) return;
+    try {
+      await deleteCardJob(jobId);
+    } catch (err) {
+      console.error("Failed to delete draft:", err);
+    }
+    navigate("/scan");
   }
 
   if (saved) {
@@ -163,9 +174,14 @@ export default function Review() {
           )}
         </div>
 
-        <button className="btn btn-primary btn-wide" style={{ marginTop: '24px' }} onClick={() => setShowForm(true)}>
-          Approve details
-        </button>
+        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '24px' }}>
+          <button className="btn btn-ghost btn-wide" onClick={onRetake}>
+            Retake
+          </button>
+          <button className="btn btn-primary btn-wide" onClick={() => setShowForm(true)}>
+            Approve details
+          </button>
+        </div>
       </div>
     );
   }
@@ -179,14 +195,19 @@ export default function Review() {
       <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em' }}>Review Contact</h1>
       <p className="subtle">Low-confidence fields are marked — check those first.</p>
 
-      {contact.logo_base64 && (
+      {contact.logo_url && (
         <div className="flex justify-center mb-6 mt-4">
-          <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg bg-gray-50 flex items-center justify-center">
-            <img
-              src={`data:image/jpeg;base64,${contact.logo_base64}`}
-              alt="Extracted Logo"
-              className="w-full h-full object-contain"
-            />
+          <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg bg-gray-50 flex items-center justify-center text-gray-400">
+            {!logoError ? (
+              <img
+                src={contact.logo_url}
+                alt="Extracted Logo"
+                className="w-full h-full object-contain"
+                onError={() => setLogoError(true)}
+              />
+            ) : (
+              <i className="fa-solid fa-image text-3xl"></i>
+            )}
           </div>
         </div>
       )}
