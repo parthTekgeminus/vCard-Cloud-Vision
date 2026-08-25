@@ -59,7 +59,6 @@ export function Login() {
           <div className="flex flex-col gap-2">
             <div className="flex justify-between items-center">
               <label className="text-sm font-semibold text-gray-800">Password</label>
-              <Link to="/forgot-password" className="text-xs font-semibold text-[#00c875]">Forgot Password ?</Link>
             </div>
             <div className="relative">
               <input 

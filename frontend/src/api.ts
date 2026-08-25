@@ -259,29 +259,5 @@ export async function deleteAccount(token: string): Promise<void> {
   }
 }
 
-export async function forgotPassword(email: string): Promise<any> {
-  const res = await fetch(`${AUTH_BASE}/forgot-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Failed to initiate password reset");
-  }
-  return res.json();
-}
 
-export async function resetPassword(data: { email: string; otp: string; new_password: string }): Promise<any> {
-  const res = await fetch(`${AUTH_BASE}/reset-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Failed to reset password");
-  }
-  return res.json();
-}
 
