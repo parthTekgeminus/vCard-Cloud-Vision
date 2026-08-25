@@ -142,23 +142,23 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
 
         # ── Step 5: Logo Extraction ──
         # Try extracting logo from the front image (index 0)
-        from app.services.logo_extractor import extract_logo_from_image
+        # from app.services.logo_extractor import extract_logo_from_image
         logo_url = None
         logo_storage_key = None
-        try:
-            if images:
-                company_name = llm_fields["organization"].name if llm_fields.get("organization") else None
-                front_text_boxes_full = [box for box in front_fields_bboxes if box.get("type") == "text"]
-                logo_result = extract_logo_from_image(
-                    images[0], 
-                    storage_uri=job_dict["job_id"], 
-                    text_boxes=front_text_boxes_full, 
-                    company_name=company_name
-                ).get("logo", {})
-                logo_url = logo_result.get("logo_url")
-                logo_storage_key = logo_result.get("storage_uri")
-        except Exception as e:
-            logger.error(f"Logo extraction failed non-fatally: {e}")
+        # try:
+        #     if images:
+        #         company_name = llm_fields["organization"].name if llm_fields.get("organization") else None
+        #         front_text_boxes_full = [box for box in front_fields_bboxes if box.get("type") == "text"]
+        #         logo_result = extract_logo_from_image(
+        #             images[0], 
+        #             storage_uri=job_dict["job_id"], 
+        #             text_boxes=front_text_boxes_full, 
+        #             company_name=company_name
+        #         ).get("logo", {})
+        #         logo_url = logo_result.get("logo_url")
+        #         logo_storage_key = logo_result.get("storage_uri")
+        # except Exception as e:
+        #     logger.error(f"Logo extraction failed non-fatally: {e}")
 
         front_image_base64 = base64.b64encode(images[0]).decode('utf-8') if images else None
         from app.schemas.contact import Source
