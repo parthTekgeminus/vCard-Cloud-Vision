@@ -44,3 +44,8 @@ app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(jobs.router, prefix="/api/v1/card-jobs", tags=["card-jobs"])
 app.include_router(
     contacts.router, prefix="/api/v1/contacts", tags=["contacts"])
+
+import inngest.fast_api
+from app.services.inngest_client import inngest_client
+from app.services.inngest_functions import process_card_job
+inngest.fast_api.serve(app, inngest_client, [process_card_job])

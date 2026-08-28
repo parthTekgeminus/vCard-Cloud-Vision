@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getDashboardStats } from "../api";
-import type { DashboardStats, Contact } from "../types";
+import { getDashboardStats, getActiveJobs } from "../api";
+import type { DashboardStats, Contact, CardJob } from "../types";
 
 export default function Dashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [activeJobs, setActiveJobs] = useState<CardJob[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    getDashboardStats()
-      .then(setStats)
-      .catch(() => setStats({ total_contacts: 0, total_scans: 0, scans_today: 0, recent_contacts: [] }))
-      .finally(() => setLoading(false));
+    Promise.all([
+      getDashboardStats().catch(() => ({ total_contacts: 0, total_scans: 0, scans_today: 0, recent_contacts: [] })),
+      getActiveJobs().catch(() => [])
+    ]).then(([statsData, jobsData]) => {
+      setStats(statsData);
+      setActiveJobs(jobsData);
+    }).finally(() => setLoading(false));
   }, []);
 
   if (loading) {
@@ -40,6 +44,28 @@ export default function Dashboard() {
           style={{ cursor: 'pointer' }}
         />
       </div>
+
+      {/* Processing Jobs Section */}
+      {activeJobs.length > 0 && (
+        <section>
+          <div className="section-header-ios">
+            <h2>Processing ({activeJobs.length})</h2>
+          </div>
+          <div className="hscroll-container">
+            {activeJobs.map((j) => (
+              <div key={j.job_id} className="recent-card" style={{ opacity: 0.7 }}>
+                <div className="recent-card-thumb" style={{ background: '#333', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <i className="fa-solid fa-spinner fa-spin" style={{ color: '#FACE1D' }}></i>
+                </div>
+                <div className="recent-card-info">
+                  <div className="recent-card-name">Processing...</div>
+                  <div className="recent-card-meta">{j.status.replace("_", " ")}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recent Contacts Section */}
       <section>

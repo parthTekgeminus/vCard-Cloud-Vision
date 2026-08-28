@@ -44,7 +44,23 @@ USE_VISION_EXTRACTION = os.environ.get(
     "USE_VISION_EXTRACTION", "true").lower() != "false"
 ALLOWED_TYPES = ("image/jpeg", "image/png", "image/webp")
 
-
+@router.get("/active")
+async def get_active_jobs(current_user: dict = Depends(get_current_active_user)):
+    user_id = current_user["id"]
+    db = getattr(job_repo, "db", None)
+    if not db:
+        # Hack to access db from repository
+        from app.db.database import db
+    
+    cursor = db.card_jobs.find({
+        "user_id": user_id, 
+        "status": {"$nin": ["completed", "failed", "approved"]}
+    }).sort("created_at", -1)
+    
+    jobs = await cursor.to_list(length=100)
+    for job in jobs:
+        job["_id"] = str(job["_id"])
+    return jobs
 
 class PipelineTimer:
     """Helper that logs start / end / duration for each pipeline step."""
@@ -378,31 +394,18 @@ async def start_job_scan(
         
     if job["status"] not in ("draft", "uploaded"):
         raise HTTPException(400, "Job has already been started")
-        
-    # Download images from S3 to pass to background task
-    images = []
-    source = job.get("draft_contact", {}).get("source", {})
-    
-    async def fetch_image(url):
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(url)
-            if resp.status_code == 200:
-                return resp.content
-        return None
-        
-    if source.get("front_image_url"):
-        img = await fetch_image(source["front_image_url"])
-        if img: images.append(img)
-    if source.get("back_image_url"):
-        img = await fetch_image(source["back_image_url"])
-        if img: images.append(img)
-        
-    if not images:
-        raise HTTPException(400, "Could not fetch images from storage")
-        
     await job_repo.update_job_status(user_id, job_id, "quality_check")
-    job["status"] = "quality_check" # for process_job
-    background_tasks.add_task(process_job, user_id, job, images, run_deterministic_parsers, extract_ambiguous_fields, validate_is_card)
+    
+    from app.services.inngest_client import inngest_client
+    import inngest
+    
+    inngest_client.send_sync(inngest.Event(
+        name="card/process",
+        data={
+            "job_id": job_id,
+            "user_id": user_id
+        }
+    ))
     return {"job_id": job_id, "status": "quality_check"}
 
 

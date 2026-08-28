@@ -100,6 +100,12 @@ export async function getCardJob(jobId: string): Promise<CardJob> {
   return res.json();
 }
 
+export async function getActiveJobs(): Promise<CardJob[]> {
+  const res = await fetchWithAuth(`${BASE}/card-jobs/active`);
+  if (!res.ok) throw new Error(`Failed to fetch active jobs: ${res.status}`);
+  return res.json();
+}
+
 export async function deleteCardJob(jobId: string): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/card-jobs/${jobId}`, {
     method: "DELETE",
