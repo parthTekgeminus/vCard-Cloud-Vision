@@ -41,13 +41,13 @@ async def get_all_contacts(
         ]
     pipeline = [
         {"$match": query},
-        {"$sort": {"is_starred": -1, "updated_at": -1}},
+        {"$sort": {"created_at": -1}},
         {"$skip": skip},
         {"$limit": limit},
         {"$project": {"_id": 0}}
     ]
     await db.contacts.create_index(
-        [("user_id", 1), ("is_starred", -1), ("updated_at", -1)]
+        [("user_id", 1), ("created_at", -1)]
     )
     cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
     return await cursor.to_list(length=limit)
@@ -61,13 +61,65 @@ async def count_contacts(user_id: str, search: Optional[str] = None) -> int:
             {"person.display_name": {"$regex": search, "$options": "i"}},
             {"organization.name": {"$regex": search, "$options": "i"}},
             {"emails.value": {"$regex": search, "$options": "i"}},
+            {"phones.raw": {"$regex": search, "$options": "i"}},
+        ]
+    return await db.contacts.count_documents(query)
+
+
+async def get_starred_contacts(
+    user_id: str,
+    search: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 50,
+) -> list[dict]:
+    db = _get_db()
+    query: dict = {"user_id": user_id, "is_starred": True}
+    if search:
+        query["$or"] = [
+            {"person.display_name": {"$regex": search, "$options": "i"}},
+            {"organization.name": {"$regex": search, "$options": "i"}},
+            {"emails.value": {"$regex": search, "$options": "i"}},
+            {"phones.raw": {"$regex": search, "$options": "i"}},
+        ]
+    pipeline = [
+        {"$match": query},
+        {"$sort": {"starred_at": -1, "created_at": -1}},
+        {"$skip": skip},
+        {"$limit": limit},
+        {"$project": {"_id": 0}}
+    ]
+    await db.contacts.create_index(
+        [("user_id", 1), ("is_starred", 1), ("starred_at", -1)]
+    )
+    cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
+    return await cursor.to_list(length=limit)
+
+
+async def count_starred_contacts(user_id: str, search: Optional[str] = None) -> int:
+    db = _get_db()
+    query: dict = {"user_id": user_id, "is_starred": True}
+    if search:
+        query["$or"] = [
+            {"person.display_name": {"$regex": search, "$options": "i"}},
+            {"organization.name": {"$regex": search, "$options": "i"}},
+            {"emails.value": {"$regex": search, "$options": "i"}},
+            {"phones.raw": {"$regex": search, "$options": "i"}},
         ]
     return await db.contacts.count_documents(query)
 
 
 async def update_contact(user_id: str, contact_id: str, updates: dict) -> Optional[dict]:
     db = _get_db()
-    updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+    updates["updated_at"] = now
+    
+    # Handle starred_at automatically
+    if "is_starred" in updates:
+        if updates["is_starred"]:
+            updates["starred_at"] = now
+        else:
+            updates["starred_at"] = None
+            
     doc = await db.contacts.find_one_and_update(
         {"contact_id": contact_id, "user_id": user_id},
         {"$set": updates},
@@ -118,18 +170,30 @@ async def get_dashboard_stats(user_id: str) -> dict:
         {"user_id": user_id, "created_at": {"$gte": today_start}}
     )
 
-    recent_pipeline = [
-        {"$match": {"user_id": user_id}},
-        {"$sort": {"is_starred": -1, "created_at": -1}},
-        {"$limit": 5},
-        {"$project": {"_id": 0}}
-    ]
-    recent_cursor = db.contacts.aggregate(recent_pipeline, allowDiskUse=True)
-    recent_contacts = await recent_cursor.to_list(length=5)
+    review_required_count = await db.card_jobs.count_documents(
+        {"user_id": user_id, "status": "review_required"}
+    )
+
+    queued_count = await db.card_jobs.count_documents(
+        {"user_id": user_id, "status": {"$in": ["queued", "quality_check", "cropping", "ocr_processing", "extracting"]}}
+    )
+
+    pending_jobs_cursor = db.card_jobs.find(
+        {
+            "user_id": user_id,
+            "status": "review_required"
+        },
+        {"_id": 0}
+    ).sort("created_at", -1).limit(50)
+    pending_jobs = await pending_jobs_cursor.to_list(length=50)
+    pending_count = len(pending_jobs)
 
     return {
         "total_contacts": total_contacts,
         "total_scans": total_scans,
         "scans_today": scans_today,
-        "recent_contacts": recent_contacts,
+        "review_required_count": review_required_count,
+        "queued_count": queued_count,
+        "pending_count": pending_count,
+        "pending_jobs": pending_jobs,
     }

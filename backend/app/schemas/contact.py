@@ -92,6 +92,7 @@ class Source(BaseModel):
     back_image_url: Optional[str] = None
     back_image_storage_key: Optional[str] = None
     bounding_boxes: List[dict] = Field(default_factory=list)
+    back_bounding_boxes: List[dict] = Field(default_factory=list)
 
 
 class ProcessingMeta(BaseModel):
@@ -107,6 +108,7 @@ class ProcessingMeta(BaseModel):
 
 JobStatus = Literal[
     "draft",
+    "queued",
     "uploaded",
     "quality_check",
     "cropping",
@@ -146,6 +148,7 @@ class Warning(BaseModel):
 class CardJob(BaseModel):
     job_id: str = Field(default_factory=lambda: f"job_{uuid.uuid4().hex[:12]}")
     status: JobStatus = "draft"
+    batch_id: Optional[str] = None
     history: List[dict] = Field(default_factory=list)
     draft_contact: Optional[DraftContact] = None
     intermediate_data: dict = Field(default_factory=dict)
@@ -183,6 +186,7 @@ class Contact(BaseModel):
     logo_url: Optional[str] = None
     logo_storage_key: Optional[str] = None
     is_starred: bool = False
+    starred_at: Optional[str] = None
     source: Source = Field(default_factory=Source)
     processing: ProcessingMeta = Field(default_factory=ProcessingMeta)
     created_at: Optional[str] = None
@@ -199,6 +203,7 @@ class ContactUpdate(BaseModel):
     addresses: Optional[List[Address]] = None
     extra_fields: Optional[dict[str, ExtraField]] = None
     is_starred: Optional[bool] = None
+    starred_at: Optional[str] = None
 
 
 class DashboardStats(BaseModel):

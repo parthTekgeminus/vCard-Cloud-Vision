@@ -4,7 +4,7 @@ import logging
 import os
 import asyncio
 
-from fastapi import APIRouter, UploadFile, File, HTTPException, Header, Depends, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, HTTPException, Header, Depends, BackgroundTasks, Query
 from app.schemas.contact import CardJob, DraftContact, ProcessingMeta, ApproveRequest, confidence_level
 from app.services.quality import assess_image_quality
 from app.services.parsers import run_deterministic_parsers
@@ -119,13 +119,20 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         
         await job_repo.update_job_status(user_id, job_id, "ocr_processing")
 
-        ocr_texts: list[str] = []
-        front_fields_bboxes: list[dict] = []
-        for idx, img_bytes in enumerate(images):
-            text, fields_bboxes = extract_text_from_image(img_bytes)
+        ocr_results = await asyncio.gather(*[
+            asyncio.to_thread(extract_text_from_image, img_bytes)
+            for img_bytes in images
+        ])
+        
+        ocr_texts = []
+        front_fields_bboxes = []
+        back_fields_bboxes = []
+        for idx, (text, fields_bboxes) in enumerate(ocr_results):
             ocr_texts.append(text)
             if idx == 0:
                 front_fields_bboxes = fields_bboxes
+            elif idx == 1:
+                back_fields_bboxes = fields_bboxes
 
         if len(ocr_texts) == 2:
             combined_text = f"[FRONT SIDE]\n{ocr_texts[0]}\n\n[BACK SIDE]\n{ocr_texts[1]}"
@@ -139,9 +146,10 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         job_dict["intermediate_data"]["ocr_texts"] = ocr_texts
         job_dict["intermediate_data"]["combined_text"] = combined_text
         job_dict["intermediate_data"]["front_fields_bboxes"] = front_fields_bboxes
+        job_dict["intermediate_data"]["back_fields_bboxes"] = back_fields_bboxes
         await job_repo.save_job(user_id, job_dict)
 
-        timer.step_end(f"chars={len(combined_text)}, bboxes={len(front_fields_bboxes)}")
+        timer.step_end(f"chars={len(combined_text)}, front_bboxes={len(front_fields_bboxes)}, back_bboxes={len(back_fields_bboxes)}")
 
         # ── Step 3: Non-Card Validation ──
         timer.step_start("Card Validation")
@@ -172,8 +180,8 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             return
         timer.step_end(f"is_card=True, det_emails={len(deterministic['emails'])}, det_phones={len(deterministic['phones'])}")
 
-        # ── Step 4: LLM Extraction ──
-        timer.step_start("LLM Extraction")
+        # ── Step 4 & 5: LLM Extraction & Logo Extraction (Concurrent) ──
+        timer.step_start("LLM and Logo Extraction")
         await job_repo.update_job_status(user_id, job_id, "extracting")
         known_values = {
             "emails": [e.value for e in deterministic["emails"]],
@@ -181,21 +189,51 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             "websites": [w.raw for w in deterministic["websites"]],
         }
 
-        llm_fields = None
-        if USE_VISION_EXTRACTION and VISION_AVAILABLE:
-            # We don't have numpy arrays from crops anymore; pass raw bytes if vision supports it.
-            # But the vision.py (if it exists) likely expected numpy arrays.
-            pass
+        from app.services.logo_extractor import extract_logo_from_image
+        
+        async def run_llm_extraction():
+            return await asyncio.to_thread(extract_ambiguous, combined_text, known_values)
+            
+        async def run_logo_extraction():
+            if not images:
+                return {}
+            try:
+                # company_name is not strictly needed by the current Gemini prompt, so we can run concurrently
+                return await asyncio.to_thread(
+                    extract_logo_from_image,
+                    images[0], 
+                    storage_uri=job_dict["job_id"], 
+                    text_boxes=front_fields_bboxes, 
+                    company_name=None
+                )
+            except Exception as e:
+                logger.error(f"Error extracting logo: {e}")
+                return {}
 
-        if llm_fields is None:
-            llm_fields = extract_ambiguous(combined_text, known_values)
+        llm_fields, logo_extraction_res = await asyncio.gather(
+            run_llm_extraction(),
+            run_logo_extraction()
+        )
+        
+        logo_result = logo_extraction_res.get("logo", {})
+        logo_url = logo_result.get("logo_url")
+        logo_storage_key = logo_result.get("storage_uri")
 
-        websites = deterministic["websites"]
-        existing_urls = {w.normalized for w in websites}
+        websites = list(deterministic.get("websites", []))
+        existing_urls = {w.normalized.lower() for w in websites if getattr(w, "normalized", None)}
         for w in llm_fields.get("websites", []):
-            if w.normalized not in existing_urls:
+            w_norm = getattr(w, "normalized", getattr(w, "raw", "")).lower()
+            if w_norm and w_norm not in existing_urls:
                 websites.append(w)
-                existing_urls.add(w.normalized)
+                existing_urls.add(w_norm)
+
+        emails = list(deterministic.get("emails", []))
+        existing_emails = {e.value.lower() for e in emails if getattr(e, "value", None)}
+        for e in llm_fields.get("emails", []):
+            e_val = getattr(e, "value", str(e)).lower()
+            if e_val and e_val not in existing_emails:
+                emails.append(e)
+                existing_emails.add(e_val)
 
         # Build extra_fields dict for serialization
         extra_fields_dump = {}
@@ -208,32 +246,14 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             "organization": llm_fields["organization"].model_dump() if llm_fields.get("organization") else None,
             "addresses": [a.model_dump() for a in llm_fields.get("addresses", [])],
             "websites": [w.model_dump() for w in llm_fields.get("websites", [])],
+            "emails": [e.model_dump() for e in llm_fields.get("emails", [])],
             "extra_fields": extra_fields_dump
         }
         await job_repo.save_job(user_id, job_dict)
 
         person_name = llm_fields["person"].display_name if llm_fields.get("person") else "?"
         org_name = llm_fields["organization"].name if llm_fields.get("organization") else "?"
-        timer.step_end(f"person={person_name}, org={org_name}, extra_fields={len(extra_fields_dump)}")
-
-        # ── Step 5: Logo Extraction ──
-        from app.services.logo_extractor import extract_logo_from_image
-        logo_url = None
-        logo_storage_key = None
-        try:
-            if images:
-                company_name = llm_fields["organization"].name if llm_fields.get("organization") else None
-                front_text_boxes_full = [box for box in front_fields_bboxes if box.get("type") == "text"]
-                logo_result = extract_logo_from_image(
-                    images[0], 
-                    storage_uri=job_dict["job_id"], 
-                    text_boxes=front_text_boxes_full, 
-                    company_name=company_name
-                ).get("logo", {})
-                logo_url = logo_result.get("logo_url")
-                logo_storage_key = logo_result.get("storage_uri")
-        except Exception as e:
-            logger.error(f"Error extracting logo: {e}")
+        timer.step_end(f"person={person_name}, org={org_name}, extra_fields={len(extra_fields_dump)}, logo={'found' if logo_url else 'none'}")
 
         # ── Step 6: Build Draft Contact ──
         timer.step_start("Build Draft Contact")
@@ -265,7 +285,7 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             organization=llm_fields["organization"],
             addresses=llm_fields["addresses"],
             phones=deterministic["phones"],
-            emails=deterministic["emails"],
+            emails=emails,
             websites=websites,
             extra_fields=llm_fields.get("extra_fields", {}),
             logo_url=logo_url,
@@ -275,7 +295,8 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
                 front_image_storage_key=front_image_storage_key,
                 back_image_url=back_image_url,
                 back_image_storage_key=back_image_storage_key,
-                bounding_boxes=front_fields_bboxes
+                bounding_boxes=front_fields_bboxes,
+                back_bounding_boxes=back_fields_bboxes,
             ),
             processing=ProcessingMeta(
                 ocr_provider="cloud_vision", extractor_provider="groq"),
@@ -406,9 +427,11 @@ async def start_job_scan(
     return {"job_id": job_id, "status": "quality_check"}
 
 
+from app.services.job_queue import job_queue_service
+
+
 @router.post("")
 async def create_card_job(
-    background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(..., description="One or two images"),
     idempotency_key: str | None = Header(
         default=None, alias="Idempotency-Key"),
@@ -444,15 +467,93 @@ async def create_card_job(
 
         images.append(data)
 
-    job = CardJob(status="quality_check")
+    job = CardJob(status="queued")
     job_dict = job.model_dump()
     await job_repo.save_job(user_id, job_dict)
     if idempotency_key:
         _idempotency_cache[idempotency_key] = job.job_id
         
-    background_tasks.add_task(process_job, user_id, job_dict, images, run_deterministic_parsers, extract_ambiguous_fields, validate_is_card)
-    return {"job_id": job.job_id, "status": job.status}
+    await job_queue_service.enqueue(user_id, job_dict, images)
+    return {"job_id": job.job_id, "status": "queued"}
 
+
+@router.post("/batch")
+async def create_batch_card_jobs(
+    files: list[UploadFile] = File(..., description="Batch of up to 100+ card images"),
+    side_type: str = Query("single", description="'single' or 'double' sided batch upload"),
+    current_user: dict = Depends(get_current_active_user)
+):
+    user_id = current_user["id"]
+    if not files:
+        raise HTTPException(400, "No files provided.")
+
+    batch_id = f"batch_{uuid.uuid4().hex[:8]}"
+    created_jobs = []
+    processed_images: list[bytes] = []
+
+    for f in files:
+        if f.content_type not in ALLOWED_TYPES:
+            continue
+        data = await f.read()
+        if len(data) > 10 * 1024 * 1024:
+            continue
+        try:
+            with PIL.Image.open(io.BytesIO(data)) as img:
+                img_exif = PIL.ImageOps.exif_transpose(img)
+                if img_exif is not img:
+                    out = io.BytesIO()
+                    img_exif.save(out, format=img.format or "JPEG")
+                    data = out.getvalue()
+        except Exception as e:
+            logger.warning(f"Failed to normalize EXIF orientation: {e}")
+        processed_images.append(data)
+
+    if side_type == "double":
+        # Group into consecutive pairs: 1st & 2nd = Card 1, 3rd & 4th = Card 2, etc.
+        i = 0
+        while i < len(processed_images):
+            if i + 1 < len(processed_images):
+                card_images = [processed_images[i], processed_images[i + 1]]
+                i += 2
+            else:
+                card_images = [processed_images[i]]
+                i += 1
+            
+            job = CardJob(status="queued", batch_id=batch_id)
+            job_dict = job.model_dump()
+            await job_repo.save_job(user_id, job_dict)
+            await job_queue_service.enqueue(user_id, job_dict, card_images)
+            created_jobs.append(job.job_id)
+    else:
+        # Single-sided: each image is 1 card
+        for data in processed_images:
+            job = CardJob(status="queued", batch_id=batch_id)
+            job_dict = job.model_dump()
+            await job_repo.save_job(user_id, job_dict)
+            await job_queue_service.enqueue(user_id, job_dict, [data])
+            created_jobs.append(job.job_id)
+
+    return {
+        "batch_id": batch_id,
+        "total_queued": len(created_jobs),
+        "job_ids": created_jobs
+    }
+
+
+@router.get("/queue/status")
+async def get_queue_status(current_user: dict = Depends(get_current_active_user)):
+    return job_queue_service.get_status()
+
+
+@router.get("")
+async def list_card_jobs(
+    status: str | None = None,
+    limit: int = 50,
+    current_user: dict = Depends(get_current_active_user)
+):
+    user_id = current_user["id"]
+    jobs = await job_repo.get_jobs_by_user(user_id, status=status, limit=limit)
+    return {"jobs": jobs, "total": len(jobs)}
 
 
 @router.get("/{job_id}")
