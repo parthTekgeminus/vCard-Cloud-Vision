@@ -427,7 +427,9 @@ async def start_job_scan(
     return {"job_id": job_id, "status": "quality_check"}
 
 
-from app.services.job_queue import job_queue_service
+import inngest
+from app.inngest_client import inngest_client
+from app.db.database import _get_db
 
 
 @router.post("")
@@ -467,13 +469,50 @@ async def create_card_job(
 
         images.append(data)
 
+    if not images:
+        raise HTTPException(400, "No valid image data provided.")
+
     job = CardJob(status="queued")
     job_dict = job.model_dump()
+
+    # 1. Persist images to durable storage before emitting Inngest event
+    front_res = upload_card_image(images[0], job.job_id, side="front")
+    back_res = upload_card_image(images[1], job.job_id, side="back") if len(images) > 1 else None
+
+    from app.schemas.contact import DraftContact, Source
+    job_dict["draft_contact"] = DraftContact(
+        source=Source(
+            front_image_url=front_res.get("front_image_url"),
+            front_image_storage_key=front_res.get("front_image_storage_key"),
+            back_image_url=back_res.get("back_image_url") if back_res else None,
+            back_image_storage_key=back_res.get("back_image_storage_key") if back_res else None,
+        )
+    ).model_dump()
+
+    # 2. Save job to MongoDB
     await job_repo.save_job(user_id, job_dict)
     if idempotency_key:
         _idempotency_cache[idempotency_key] = job.job_id
-        
-    await job_queue_service.enqueue(user_id, job_dict, images)
+
+    # 3. Emit durable Inngest event
+    try:
+        await inngest_client.send(
+            inngest.Event(
+                name="bizscan/card.process",
+                data={
+                    "job_id": job.job_id,
+                    "user_id": user_id,
+                    "front_image_key": front_res.get("front_image_storage_key"),
+                    "front_image_url": front_res.get("front_image_url"),
+                    "back_image_key": back_res.get("back_image_storage_key") if back_res else None,
+                    "back_image_url": back_res.get("back_image_url") if back_res else None,
+                }
+            )
+        )
+        logger.info("📡 Emitted Inngest event bizscan/card.process for job %s", job.job_id)
+    except Exception as e:
+        logger.error("Failed to emit Inngest event for job %s: %s", job.job_id, e)
+
     return {"job_id": job.job_id, "status": "queued"}
 
 
@@ -508,30 +547,92 @@ async def create_batch_card_jobs(
             logger.warning(f"Failed to normalize EXIF orientation: {e}")
         processed_images.append(data)
 
+    if not processed_images:
+        raise HTTPException(400, "No valid images could be processed.")
+
+    events_to_send = []
+
     if side_type == "double":
         # Group into consecutive pairs: 1st & 2nd = Card 1, 3rd & 4th = Card 2, etc.
         i = 0
         while i < len(processed_images):
-            if i + 1 < len(processed_images):
-                card_images = [processed_images[i], processed_images[i + 1]]
-                i += 2
-            else:
-                card_images = [processed_images[i]]
-                i += 1
-            
             job = CardJob(status="queued", batch_id=batch_id)
             job_dict = job.model_dump()
+
+            front_res = upload_card_image(processed_images[i], job.job_id, side="front")
+            back_res = None
+            if i + 1 < len(processed_images):
+                back_res = upload_card_image(processed_images[i + 1], job.job_id, side="back")
+                i += 2
+            else:
+                i += 1
+
+            from app.schemas.contact import DraftContact, Source
+            job_dict["draft_contact"] = DraftContact(
+                source=Source(
+                    front_image_url=front_res.get("front_image_url"),
+                    front_image_storage_key=front_res.get("front_image_storage_key"),
+                    back_image_url=back_res.get("back_image_url") if back_res else None,
+                    back_image_storage_key=back_res.get("back_image_storage_key") if back_res else None,
+                )
+            ).model_dump()
+
             await job_repo.save_job(user_id, job_dict)
-            await job_queue_service.enqueue(user_id, job_dict, card_images)
             created_jobs.append(job.job_id)
+
+            events_to_send.append(
+                inngest.Event(
+                    name="bizscan/card.process",
+                    data={
+                        "job_id": job.job_id,
+                        "user_id": user_id,
+                        "batch_id": batch_id,
+                        "front_image_key": front_res.get("front_image_storage_key"),
+                        "front_image_url": front_res.get("front_image_url"),
+                        "back_image_key": back_res.get("back_image_storage_key") if back_res else None,
+                        "back_image_url": back_res.get("back_image_url") if back_res else None,
+                    }
+                )
+            )
     else:
         # Single-sided: each image is 1 card
         for data in processed_images:
             job = CardJob(status="queued", batch_id=batch_id)
             job_dict = job.model_dump()
+
+            front_res = upload_card_image(data, job.job_id, side="front")
+
+            from app.schemas.contact import DraftContact, Source
+            job_dict["draft_contact"] = DraftContact(
+                source=Source(
+                    front_image_url=front_res.get("front_image_url"),
+                    front_image_storage_key=front_res.get("front_image_storage_key"),
+                )
+            ).model_dump()
+
             await job_repo.save_job(user_id, job_dict)
-            await job_queue_service.enqueue(user_id, job_dict, [data])
             created_jobs.append(job.job_id)
+
+            events_to_send.append(
+                inngest.Event(
+                    name="bizscan/card.process",
+                    data={
+                        "job_id": job.job_id,
+                        "user_id": user_id,
+                        "batch_id": batch_id,
+                        "front_image_key": front_res.get("front_image_storage_key"),
+                        "front_image_url": front_res.get("front_image_url"),
+                    }
+                )
+            )
+
+    # Emit all Inngest events in batch
+    if events_to_send:
+        try:
+            await inngest_client.send(events_to_send)
+            logger.info("📡 Emitted %d Inngest events for batch %s", len(events_to_send), batch_id)
+        except Exception as e:
+            logger.error("Failed to emit Inngest events for batch %s: %s", batch_id, e)
 
     return {
         "batch_id": batch_id,
@@ -542,7 +643,27 @@ async def create_batch_card_jobs(
 
 @router.get("/queue/status")
 async def get_queue_status(current_user: dict = Depends(get_current_active_user)):
-    return job_queue_service.get_status()
+    user_id = current_user["id"]
+    db = _get_db()
+
+    queued_count = await db.card_jobs.count_documents({
+        "user_id": user_id,
+        "status": {"$in": ["queued", "quality_check", "cropping", "ocr_processing", "extracting"]}
+    })
+
+    active_job = await db.card_jobs.find_one(
+        {
+            "user_id": user_id,
+            "status": {"$in": ["quality_check", "cropping", "ocr_processing", "extracting"]}
+        },
+        {"job_id": 1, "_id": 0}
+    )
+
+    return {
+        "queue_depth": queued_count,
+        "currently_processing": active_job.get("job_id") if active_job else None,
+        "running": True
+    }
 
 
 @router.get("")

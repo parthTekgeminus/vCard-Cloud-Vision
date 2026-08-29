@@ -51,5 +51,13 @@ class Settings(BaseModel):
     AWS_ACCESS_KEY_ID: Optional[str] = os.environ.get("AWS_ACCESS_KEY_ID")
     AWS_SECRET_ACCESS_KEY: Optional[str] = os.environ.get("AWS_SECRET_ACCESS_KEY")
 
+    # Inngest Background Job Orchestration
+    INNGEST_APP_ID: str = os.environ.get("INNGEST_APP_ID", "bizscan")
+    INNGEST_EVENT_KEY: Optional[str] = os.environ.get("INNGEST_EVENT_KEY")
+    INNGEST_SIGNING_KEY: Optional[str] = os.environ.get("INNGEST_SIGNING_KEY")
+    INNGEST_IS_PRODUCTION: bool = os.environ.get("INNGEST_IS_PRODUCTION", "false").lower() == "true"
+    INNGEST_CONCURRENCY_LIMIT: int = int(os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))
+
 
 settings = Settings()
+
