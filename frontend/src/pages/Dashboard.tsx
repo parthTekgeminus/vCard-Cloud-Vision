@@ -1,168 +1,481 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { getDashboardStats } from "../api";
-import type { DashboardStats, Contact } from "../types";
+import { useEffect, useState, useCallback } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { getDashboardStats, deleteCardJob } from "../api";
+import type { DashboardStats, CardJob } from "../types";
+import { useAuth } from "../context/AuthContext";
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    getDashboardStats()
-      .then(setStats)
-      .catch(() => setStats({ total_contacts: 0, total_scans: 0, scans_today: 0, recent_contacts: [] }))
-      .finally(() => setLoading(false));
+  const loadDashboard = useCallback(async () => {
+    try {
+      const statsData = await getDashboardStats().catch(() => ({
+        total_contacts: 0,
+        total_scans: 0,
+        scans_today: 0,
+        review_required_count: 0,
+        pending_count: 0,
+        pending_jobs: [],
+      }));
+      setStats(statsData as DashboardStats);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  if (loading) {
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  // Periodic polling for real-time background status updates
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadDashboard();
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [loadDashboard]);
+
+  const handleDeleteDraft = async (jobId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDeletingId(jobId);
+    try {
+      await deleteCardJob(jobId);
+      setStats((prev) => {
+        if (!prev) return prev;
+        const updatedPending = (prev.pending_jobs || []).filter((j) => j.job_id !== jobId);
+        const updatedReviewCount = Math.max(0, (prev.review_required_count ?? 1) - 1);
+        return {
+          ...prev,
+          pending_jobs: updatedPending,
+          pending_count: Math.max(0, (prev.pending_count || 1) - 1),
+          review_required_count: updatedReviewCount,
+        };
+      });
+    } catch (err) {
+      console.error("Failed to delete draft:", err);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  if (loading && !stats) {
     return (
       <div className="page-loading-premium">
         <div className="spinner-premium" />
-        <p>Loading your workspace…</p>
+        <p>Loading your dashboard…</p>
       </div>
     );
   }
 
-  const s = stats!;
+  const s: DashboardStats = stats || {
+    total_contacts: 0,
+    total_scans: 0,
+    scans_today: 0,
+    review_required_count: 0,
+    pending_count: 0,
+    pending_jobs: [],
+  };
+
+  const pendingJobs: CardJob[] = s.pending_jobs || [];
+  // Filter jobs requiring review
+  const reviewRequiredJobs = pendingJobs.filter(
+    (j) => j.status === "review_required"
+  );
+  const totalReviewCount = s.review_required_count ?? reviewRequiredJobs.length;
+  // Display only the first 5 cards to keep UI/UX clean
+  const displayedJobs = reviewRequiredJobs.slice(0, 5);
 
   return (
-    <div className="dashboard-premium">
-      {/* Search Bar */}
-      <div className="search-bar-ios">
-        <span className="search-icon-ios">
-          <i className="fa-solid fa-magnifying-glass"></i>
-        </span>
-        <input
-          type="text"
-          placeholder="Search by name"
-          readOnly
-          onClick={() => window.location.href = '/contacts'}
-          style={{ cursor: 'pointer' }}
-        />
+    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "20px 16px 120px" }}>
+      {/* Header */}
+      <div style={{ marginBottom: "24px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--text-primary, #111827)", letterSpacing: "-0.03em", marginBottom: "4px" }}>
+            Dashboard
+          </h1>
+          <p className="subtle" style={{ margin: 0 }}>
+            Welcome back, {user?.full_name || "User"} 👋
+          </p>
+        </div>
       </div>
 
-      {/* Recent Contacts Section */}
-      <section>
-        <div className="section-header-ios">
-          <h2>Recent</h2>
-          {s.total_contacts > 0 && (
-            <Link to="/contacts" className="section-see-all">
-              See All <i className="fa-solid fa-chevron-right"></i>
-            </Link>
+      {/* ── Key Metrics Grid (Stats on top) ── */}
+      <section style={{ marginBottom: "28px" }}>
+        <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-primary, #111827)", marginBottom: "12px" }}>
+          Overview
+        </h2>
+
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+          gap: "12px"
+        }}>
+          {/* Total Cards */}
+          <Link to="/cards" style={{
+            background: "#ffffff",
+            borderRadius: "20px",
+            padding: "20px",
+            border: "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
+            textDecoration: "none",
+            color: "inherit",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            transition: "transform 0.2s"
+          }}>
+            <div style={{
+              width: "40px",
+              height: "40px",
+              borderRadius: "12px",
+              background: "rgba(79, 70, 229, 0.1)",
+              color: "var(--accent-secondary, #4f46e5)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "1.1rem"
+            }}>
+              <i className="fa-regular fa-id-badge" />
+            </div>
+            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              My Cards
+            </span>
+            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
+              {s.total_contacts}
+            </span>
+          </Link>
+
+          {/* Review Required Count */}
+          <div style={{
+            background: totalReviewCount > 0 ? "linear-gradient(135deg, #fffbeb, #ffffff)" : "#ffffff",
+            borderRadius: "20px",
+            padding: "20px",
+            border: totalReviewCount > 0 ? "1.5px solid #fde68a" : "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: totalReviewCount > 0 ? "0 4px 16px rgba(245, 158, 11, 0.08)" : "0 2px 10px rgba(0,0,0,0.03)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{
+              width: "40px",
+              height: "40px",
+              borderRadius: "12px",
+              background: "rgba(245, 158, 11, 0.15)",
+              color: "#d97706",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "1.1rem"
+            }}>
+              <i className="fa-solid fa-clock-rotate-left" />
+            </div>
+            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              Review Required
+            </span>
+            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: totalReviewCount > 0 ? "#b45309" : "var(--text-primary, #111827)", lineHeight: 1 }}>
+              {totalReviewCount}
+            </span>
+          </div>
+
+          {/* Scanned Today */}
+          <div style={{
+            background: "#ffffff",
+            borderRadius: "20px",
+            padding: "20px",
+            border: "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{
+              width: "40px",
+              height: "40px",
+              borderRadius: "12px",
+              background: "rgba(16, 185, 129, 0.1)",
+              color: "#059669",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "1.1rem"
+            }}>
+              <i className="fa-solid fa-calendar-day" />
+            </div>
+            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              Scanned Today
+            </span>
+            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
+              {s.scans_today}
+            </span>
+          </div>
+
+          {/* Total Scans */}
+          <div style={{
+            background: "#ffffff",
+            borderRadius: "20px",
+            padding: "20px",
+            border: "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{
+              width: "40px",
+              height: "40px",
+              borderRadius: "12px",
+              background: "rgba(59, 130, 246, 0.1)",
+              color: "#2563eb",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "1.1rem"
+            }}>
+              <i className="fa-solid fa-camera" />
+            </div>
+            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              Total Scans
+            </span>
+            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
+              {s.total_scans}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Sequential Batch Processing Status Banner ── */}
+      {s.queued_count && s.queued_count > 0 ? (
+        <motion.section
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            background: "linear-gradient(135deg, #1e1b4b, #312e81)",
+            color: "#ffffff",
+            borderRadius: "20px",
+            padding: "20px",
+            marginBottom: "28px",
+            boxShadow: "0 8px 24px rgba(49, 46, 129, 0.25)",
+            border: "1px solid rgba(255, 255, 255, 0.1)"
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <div className="spinner" style={{ width: "18px", height: "18px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#facc15" }} />
+              <span style={{ fontWeight: 700, fontSize: "0.95rem" }}>
+                Sequential Batch Processing Active
+              </span>
+            </div>
+            <span style={{ fontSize: "0.8rem", background: "rgba(250, 204, 21, 0.2)", color: "#facc15", padding: "4px 10px", borderRadius: "12px", fontWeight: 700 }}>
+              {s.queued_count} {s.queued_count === 1 ? "card in queue" : "cards in queue"}
+            </span>
+          </div>
+          <p style={{ fontSize: "0.825rem", color: "rgba(255, 255, 255, 0.85)", margin: 0, lineHeight: 1.4 }}>
+            Processing cards in the background. Ready contacts will appear below automatically.
+          </p>
+        </motion.section>
+      ) : null}
+
+      {/* ── Review Required Cards Section (Below Stats) ── */}
+      <section style={{ marginBottom: "28px" }}>
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: "12px"
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "4px 10px",
+              background: totalReviewCount > 0 ? "#fef3c7" : "var(--bg-secondary, #f3f4f6)",
+              color: totalReviewCount > 0 ? "#92400e" : "var(--text-secondary, #6b7280)",
+              borderRadius: "9999px",
+              fontSize: "0.75rem",
+              fontWeight: 700,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em"
+            }}>
+              <i className={totalReviewCount > 0 ? "fa-solid fa-bell" : "fa-solid fa-check-circle"} style={{ fontSize: "0.7rem" }} />
+              Review Required
+            </span>
+            <span style={{ fontSize: "0.9rem", fontWeight: 800, color: "var(--text-primary, #111827)" }}>
+              ({totalReviewCount})
+            </span>
+          </div>
+
+          {totalReviewCount > 5 && (
+            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary, #6b7280)", fontWeight: 500 }}>
+              Showing first 5 cards
+            </span>
           )}
         </div>
 
-        {s.recent_contacts.length > 0 ? (
-          <div className="hscroll-container">
-            {s.recent_contacts.map((c) => (
-              <RecentContactCard
-                key={c.contact_id}
-                contact={c as Contact}
-                onToggleStar={async (contactId, isStarred) => {
-                  try {
-                    await import('../api').then(api => api.updateContact(contactId, { is_starred: isStarred }));
-                    setStats(prev => {
-                      if (!prev) return prev;
-                      return {
-                        ...prev,
-                        recent_contacts: prev.recent_contacts.map(rc =>
-                          rc.contact_id === contactId ? { ...rc, is_starred: isStarred } : rc
-                        ).sort((a, b) => (b.is_starred ? 1 : 0) - (a.is_starred ? 1 : 0))
-                      };
-                    });
-                  } catch (err) {
-                    console.error("Failed to toggle star", err);
-                  }
-                }}
-              />
-            ))}
+        {/* Cards List or Empty Message */}
+        {displayedJobs.length > 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {displayedJobs.map((job) => {
+              const draft = job.draft_contact;
+              const name = draft?.person?.display_name || "Business Card";
+              const company = draft?.organization?.name || "Ready for review";
+              const frontUrl = draft?.source?.front_image_url;
+              const isReady = job.status === "review_required";
+
+              return (
+                <div
+                  key={job.job_id}
+                  onClick={() => isReady && navigate(`/review/${job.job_id}`)}
+                  style={{
+                    background: "#ffffff",
+                    borderRadius: "18px",
+                    padding: "14px 16px",
+                    border: isReady ? "1.5px solid #f59e0b" : "1px solid var(--border-color, #e5e7eb)",
+                    boxShadow: isReady ? "0 4px 20px rgba(245, 158, 11, 0.12)" : "0 2px 8px rgba(0,0,0,0.04)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "14px",
+                    cursor: isReady ? "pointer" : "default",
+                    transition: "transform 0.2s, box-shadow 0.2s",
+                    position: "relative"
+                  }}
+                >
+                  {/* Card Thumbnail */}
+                  <div style={{
+                    width: "60px",
+                    height: "40px",
+                    borderRadius: "8px",
+                    overflow: "hidden",
+                    background: "var(--bg-secondary, #f3f4f6)",
+                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    border: "1px solid #e5e7eb"
+                  }}>
+                    {frontUrl ? (
+                      <img src={frontUrl} alt="Card Scan" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    ) : (
+                      <i className="fa-solid fa-id-card" style={{ color: "var(--text-tertiary, #9ca3af)", fontSize: "1.2rem" }} />
+                    )}
+                  </div>
+
+                  {/* Card Info */}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "2px" }}>
+                      <h4 style={{
+                        fontSize: "0.95rem",
+                        fontWeight: 700,
+                        color: "var(--text-primary, #111827)",
+                        margin: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap"
+                      }}>
+                        {name}
+                      </h4>
+                      <span style={{
+                        fontSize: "0.65rem",
+                        fontWeight: 700,
+                        background: "#fef3c7",
+                        color: "#92400e",
+                        padding: "2px 8px",
+                        borderRadius: "9999px",
+                        flexShrink: 0
+                      }}>
+                        Action Needed
+                      </span>
+                    </div>
+                    <p style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary, #6b7280)",
+                      margin: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap"
+                    }}>
+                      {company}
+                    </p>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/review/${job.job_id}`);
+                      }}
+                      className="btn btn-primary btn-sm"
+                      style={{
+                        borderRadius: "10px",
+                        padding: "8px 14px",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
+                        color: "#78350f"
+                      }}
+                    >
+                      Review
+                    </button>
+
+                    <button
+                      onClick={(e) => handleDeleteDraft(job.job_id, e)}
+                      disabled={deletingId === job.job_id}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "var(--text-tertiary, #9ca3af)",
+                        cursor: "pointer",
+                        padding: "6px",
+                        borderRadius: "8px"
+                      }}
+                      title="Discard scan"
+                    >
+                      <i className="fa-solid fa-trash-can" style={{ fontSize: "0.9rem" }} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
-          <div style={{ padding: '0 20px', marginBottom: '20px' }}>
-            <div className="empty-state" style={{ margin: 0 }}>
-              <div className="empty-icon"><i className="fa-solid fa-id-card"></i></div>
-              <h3>No contacts yet</h3>
-              <p>Scan your first visiting card to get started.</p>
-              <Link to="/scan" className="btn btn-primary">
-                <i className="fa-solid fa-camera"></i> Scan Now
-              </Link>
+          /* Empty state message when no review cards are there */
+          <div style={{
+            background: "#ffffff",
+            borderRadius: "20px",
+            padding: "36px 20px",
+            textAlign: "center",
+            border: "1px dashed var(--border-color, #e5e7eb)",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.02)"
+          }}>
+            <div style={{
+              width: "48px",
+              height: "48px",
+              borderRadius: "50%",
+              background: "rgba(16, 185, 129, 0.1)",
+              color: "#059669",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              margin: "0 auto 12px",
+              fontSize: "1.25rem"
+            }}>
+              <i className="fa-solid fa-circle-check" />
             </div>
+            <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-primary, #111827)", marginBottom: "4px" }}>
+              All Caught Up
+            </h3>
+            <p style={{ fontSize: "0.9rem", color: "var(--text-secondary, #6b7280)", margin: 0 }}>
+              no cards need to be reviewed
+            </p>
           </div>
         )}
-      </section>
-
-
-      {/* Stats Section */}
-      <section>
-        <div className="section-header-ios">
-          <h2>Overview</h2>
-        </div>
-
-        <div className="stats-row">
-          <div className="stat-pill">
-            <span className="stat-pill-value">{s.total_contacts}</span>
-            <span className="stat-pill-label">Total Contacts</span>
-          </div>
-          <div className="stat-pill">
-            <span className="stat-pill-value">{s.scans_today}</span>
-            <span className="stat-pill-label">Scanned Today</span>
-          </div>
-          <div className="stat-pill">
-            <span className="stat-pill-value">{s.total_scans}</span>
-            <span className="stat-pill-label">Total Scans</span>
-          </div>
-        </div>
       </section>
     </div>
-  );
-}
-
-/* Individual Recent Contact Card */
-function RecentContactCard({ contact, onToggleStar }: { contact: Contact, onToggleStar: (id: string, starred: boolean) => void }) {
-  const [logoError, setLogoError] = useState(false);
-  const name = contact.person?.display_name || "Unknown";
-  const company = contact.organization?.name || "—";
-  const initials = name
-    .split(" ")
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2);
-
-  // Varied gradient backgrounds for cards
-  const gradients = [
-    'linear-gradient(145deg, #e8eaf6, #f3e5f5)',
-    'linear-gradient(145deg, #e0f2f1, #e8f5e9)',
-    'linear-gradient(145deg, #fff3e0, #fce4ec)',
-    'linear-gradient(145deg, #e3f2fd, #e8eaf6)',
-    'linear-gradient(145deg, #f3e5f5, #fce4ec)',
-    'linear-gradient(145deg, #e0f7fa, #e0f2f1)',
-  ];
-  const gradientIndex = name.charCodeAt(0) % gradients.length;
-
-  return (
-    <Link to={`/contacts/${contact.contact_id}`} className="recent-card">
-      <div className="recent-card-thumb" style={(!contact.logo_url || logoError) ? { background: gradients[gradientIndex] } : { background: '#fff' }}>
-        {(contact.logo_url && !logoError) ? (
-          <img src={contact.logo_url} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 'inherit' }} onError={() => setLogoError(true)} />
-        ) : (
-          <div className="recent-card-avatar">{initials}</div>
-        )}
-        <button
-          className="recent-card-star"
-          onClick={(e) => {
-            e.preventDefault();
-            onToggleStar(contact.contact_id, !contact.is_starred);
-          }}
-          style={{ background: 'transparent', border: 'none', cursor: 'pointer', zIndex: 10, padding: 0 }}
-        >
-          <i className={contact.is_starred ? "fa-solid fa-star text-yellow-400" : "fa-regular fa-star"}></i>
-        </button>
-      </div>
-      <div className="recent-card-info">
-        <div className="recent-card-name">{name}</div>
-        <div className="recent-card-meta">{company}</div>
-      </div>
-    </Link>
   );
 }

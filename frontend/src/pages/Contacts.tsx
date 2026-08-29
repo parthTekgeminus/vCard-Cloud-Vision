@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { getContacts, deleteContact, updateContact } from "../api";
+import { getContacts, getStarredContacts, deleteContact, updateContact } from "../api";
 import type { Contact } from "../types";
 
 function ContactAvatar({ contact, initials }: { contact: Contact, initials: string }) {
@@ -11,7 +11,7 @@ function ContactAvatar({ contact, initials }: { contact: Contact, initials: stri
   return <div className="avatar avatar-lg">{initials}</div>;
 }
 
-export default function Contacts() {
+export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred' }) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
@@ -21,7 +21,9 @@ export default function Contacts() {
   const fetchContacts = useCallback(async (query?: string) => {
     setLoading(true);
     try {
-      const data = await getContacts(query || undefined);
+      const data = filter === 'starred'
+        ? await getStarredContacts(query || undefined)
+        : await getContacts(query || undefined);
       setContacts(data.contacts);
       setTotal(data.total);
     } catch {
@@ -30,16 +32,18 @@ export default function Contacts() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filter]);
 
+  // Clear search on filter change
   useEffect(() => {
-    fetchContacts();
-  }, [fetchContacts]);
+    setSearch("");
+  }, [filter]);
 
+  // Debounced fetch on search or filter change
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchContacts(search);
-    }, 300);
+    }, 250);
     return () => clearTimeout(timer);
   }, [search, fetchContacts]);
 
@@ -47,7 +51,7 @@ export default function Contacts() {
     try {
       await deleteContact(contactId);
       setContacts((prev) => prev.filter((c) => c.contact_id !== contactId));
-      setTotal((prev) => prev - 1);
+      setTotal((prev) => Math.max(0, prev - 1));
     } catch {
       // ignore
     }
@@ -56,11 +60,14 @@ export default function Contacts() {
   async function handleToggleStar(contactId: string, isStarred: boolean) {
     try {
       await updateContact(contactId, { is_starred: isStarred });
-      setContacts((prev) => {
-        return prev
-          .map((c) => (c.contact_id === contactId ? { ...c, is_starred: isStarred } : c))
-          .sort((a, b) => (b.is_starred ? 1 : 0) - (a.is_starred ? 1 : 0));
-      });
+      if (filter === 'starred' && !isStarred) {
+        setContacts((prev) => prev.filter((c) => c.contact_id !== contactId));
+        setTotal((prev) => Math.max(0, prev - 1));
+      } else {
+        setContacts((prev) =>
+          prev.map((c) => (c.contact_id === contactId ? { ...c, is_starred: isStarred } : c))
+        );
+      }
     } catch {
       // ignore
     }
@@ -70,12 +77,9 @@ export default function Contacts() {
     <div className="contacts-page">
       <div className="page-header">
         <div>
-          <h1>My Cards</h1>
+          <h1>{filter === 'starred' ? 'Starred Contacts' : 'My Cards'}</h1>
           <p className="subtle">{total} contact{total !== 1 ? "s" : ""} saved</p>
         </div>
-        <Link to="/scan" className="btn btn-primary btn-sm">
-          <i className="fa-solid fa-plus"></i> Scan
-        </Link>
       </div>
 
       <div className="search-bar">
@@ -101,14 +105,9 @@ export default function Contacts() {
         </div>
       ) : contacts.length === 0 ? (
         <div className="empty-state">
-          <div className="empty-icon"><i className="fa-solid fa-address-card"></i></div>
-          <h3>{search ? "No contacts match your search" : "No contacts yet"}</h3>
-          <p>{search ? "Try a different search term." : "Scan your first visiting card to get started."}</p>
-          {!search && (
-            <Link to="/scan" className="btn btn-primary">
-              <i className="fa-solid fa-camera"></i> Scan a Card
-            </Link>
-          )}
+          <div className="empty-icon"><i className={filter === 'starred' ? "fa-solid fa-star" : "fa-solid fa-address-card"}></i></div>
+          <h3>{search ? "No contacts match your search" : filter === 'starred' ? "No starred contacts yet" : "No contacts yet"}</h3>
+          {search && <p>Try a different search term.</p>}
         </div>
       ) : (
         <div className="contacts-grid">

@@ -26,8 +26,8 @@ export function Login() {
       {/* Logos */}
       <div className="w-full max-w-sm flex items-center justify-center gap-4 mb-10 pt-4">
         <div className="flex items-center gap-2 font-bold text-xl text-gray-800">
-          <i className="fa-solid fa-bolt text-[#FACE1D]"></i>
-          vCard
+          <i className="fa-solid fa-id-card text-[#FACE1D]"></i>
+          BizScan
         </div>
         <div className="w-px h-8 bg-gray-300"></div>
         <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="h-8 object-contain" />

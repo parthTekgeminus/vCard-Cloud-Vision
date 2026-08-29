@@ -78,12 +78,15 @@ export interface DraftContact {
     back_image_url?: string;
     back_image_storage_key?: string;
     bounding_boxes?: BoundingBox[];
+    back_bounding_boxes?: BoundingBox[];
   };
   processing: Record<string, unknown>;
 }
 
 
 export type JobStatus =
+  | "queued"
+  | "draft"
   | "uploaded"
   | "quality_check"
   | "cropping"
@@ -130,7 +133,11 @@ export interface DashboardStats {
   total_contacts: number;
   total_scans: number;
   scans_today: number;
-  recent_contacts: Contact[];
+  review_required_count?: number;
+  queued_count?: number;
+  pending_count?: number;
+  pending_jobs?: CardJob[];
+  recent_contacts?: Contact[];
 }
 
 export interface ContactsListResponse {

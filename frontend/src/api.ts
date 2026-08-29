@@ -50,34 +50,6 @@ function generateUUID() {
   });
 }
 
-export async function createDraftJob(files: File[]): Promise<{ job_id: string; status: string }> {
-  const form = new FormData();
-  for (const file of files) {
-    form.append("files", file);
-  }
-
-  const res = await fetchWithAuth(`${BASE}/card-jobs/draft`, {
-    method: "POST",
-    body: form,
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to create draft job");
-  }
-  return res.json();
-}
-
-export async function startJobScan(jobId: string): Promise<{ job_id: string; status: string }> {
-  const res = await fetchWithAuth(`${BASE}/card-jobs/${jobId}/scan`, {
-    method: "POST",
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to start job scan");
-  }
-  return res.json();
-}
-
 export async function createCardJob(files: File[]): Promise<{ job_id: string; status: string }> {
   const form = new FormData();
   for (const file of files) {
@@ -91,6 +63,53 @@ export async function createCardJob(files: File[]): Promise<{ job_id: string; st
     body: form,
   });
   if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  return res.json();
+}
+
+export async function createBatchCardJobs(
+  files: File[],
+  sideType: "single" | "double" = "single",
+  onProgress?: (uploadedCount: number, totalCount: number) => void
+): Promise<{ total_queued: number; job_ids: string[] }> {
+  // Ensure chunks align with pairs when double-sided
+  const CHUNK_SIZE = sideType === "double" ? 8 : 8;
+  const allJobIds: string[] = [];
+  let uploaded = 0;
+
+  for (let i = 0; i < files.length; i += CHUNK_SIZE) {
+    const chunk = files.slice(i, i + CHUNK_SIZE);
+    const form = new FormData();
+    for (const file of chunk) {
+      form.append("files", file);
+    }
+
+    const res = await fetchWithAuth(`${BASE}/card-jobs/batch?side_type=${sideType}`, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      throw new Error(`Batch upload failed: ${res.status}`);
+    }
+    const data = await res.json();
+    allJobIds.push(...(data.job_ids || []));
+    uploaded += chunk.length;
+    if (onProgress) onProgress(uploaded, files.length);
+  }
+
+  return { total_queued: allJobIds.length, job_ids: allJobIds };
+}
+
+export async function getQueueStatus(): Promise<{ queue_depth: number; currently_processing: string | null; running: boolean }> {
+  const res = await fetchWithAuth(`${BASE}/card-jobs/queue/status`);
+  if (!res.ok) throw new Error(`Failed to fetch queue status: ${res.status}`);
+  return res.json();
+}
+
+export async function getCardJobs(status?: string): Promise<{ jobs: CardJob[]; total: number }> {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  const res = await fetchWithAuth(`${BASE}/card-jobs?${params}`);
+  if (!res.ok) throw new Error(`Failed to fetch card jobs: ${res.status}`);
   return res.json();
 }
 
@@ -124,7 +143,7 @@ export async function approveCardJob(
 /** Polls a job until it leaves the "processing" states, using exponential backoff. */
 export async function pollJobUntilReady(
   jobId: string,
-  { initialIntervalMs = 800, maxIntervalMs = 5000, timeoutMs = 60000 } = {}
+  { initialIntervalMs = 800, maxIntervalMs = 5000, timeoutMs = 180_000 } = {}
 ): Promise<CardJob> {
   const start = Date.now();
   let interval = initialIntervalMs;
@@ -145,7 +164,7 @@ export async function pollJobUntilReady(
 export async function pollJobWithSteps(
   jobId: string,
   onStep: (status: string) => void,
-  { initialIntervalMs = 600, maxIntervalMs = 3000, timeoutMs = 60000 } = {}
+  { initialIntervalMs = 600, maxIntervalMs = 3000, timeoutMs = 180_000 } = {}
 ): Promise<CardJob> {
   const start = Date.now();
   let interval = initialIntervalMs;
@@ -180,6 +199,20 @@ export async function getContacts(
   params.set("limit", String(limit));
   const res = await fetchWithAuth(`${BASE}/contacts?${params}`);
   if (!res.ok) throw new Error(`Failed to fetch contacts: ${res.status}`);
+  return res.json();
+}
+
+export async function getStarredContacts(
+  search?: string,
+  skip = 0,
+  limit = 50
+): Promise<ContactsListResponse> {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  params.set("skip", String(skip));
+  params.set("limit", String(limit));
+  const res = await fetchWithAuth(`${BASE}/contacts/starred?${params}`);
+  if (!res.ok) throw new Error(`Failed to fetch starred contacts: ${res.status}`);
   return res.json();
 }
 

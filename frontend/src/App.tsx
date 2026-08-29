@@ -1,27 +1,21 @@
-import { useState, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Outlet, NavLink, useLocation, Navigate, useNavigate } from "react-router-dom";
-import { useEffect } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "./context/AuthContext";
 
+type ScanAction = "camera" | "upload";
+
 export default function App() {
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [scanMenuOpen, setScanMenuOpen] = useState(false);
+  const [selectedAction, setSelectedAction] = useState<ScanAction | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
-  
-  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const { user, isAuthenticated, isLoading } = useAuth();
 
-  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-      navigate('/scan', { state: { files, autoSubmit: true } });
-    }
-    e.target.value = '';
-  };
-
-  // Close menus on route change
+  // Close scan menu on route change
   useEffect(() => {
-    setUserMenuOpen(false);
+    setScanMenuOpen(false);
+    setSelectedAction(null);
   }, [location]);
 
   if (isLoading) {
@@ -38,10 +32,12 @@ export default function App() {
 
   const userInitial = user?.full_name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || 'U';
 
-  // Determine active tab
-  const isHome = location.pathname === '/';
-  const isContacts = location.pathname.startsWith('/contacts');
-  const isScan = location.pathname === '/scan';
+  const handleSelectSideType = (sideType: "single" | "double") => {
+    const action = selectedAction || "camera";
+    setScanMenuOpen(false);
+    setSelectedAction(null);
+    navigate('/scan', { state: { mode: action, sideType, autoStart: true } });
+  };
 
   return (
     <div className="app-layout">
@@ -49,59 +45,236 @@ export default function App() {
       <header className="app-top-bar">
         <div className="nav-logos-container">
           <div className="top-bar-badge">
-            <i className="fa-solid fa-bolt"></i>
-            vCard
+            <i className="fa-solid fa-id-card"></i>
+            BizScan
           </div>
           <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="nav-logo-image tek-logo" />
           <div className="logo-divider"></div>
           <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="nav-logo-image lmia-logo" />
         </div>
-        <div className="top-bar-right">
-          <div
-            className="top-bar-avatar"
-            onClick={() => setUserMenuOpen(!userMenuOpen)}
-          >
-            {userInitial}
-          </div>
-        </div>
       </header>
-
-      {/* User Menu Dropdown */}
-      {userMenuOpen && (
-        <>
-          <div className="user-menu-backdrop" onClick={() => setUserMenuOpen(false)} />
-          <div className="user-menu-dropdown">
-            <div className="user-menu-header">
-              <div className="user-menu-name">{user?.full_name || 'User'}</div>
-              <div className="user-menu-email">{user?.email}</div>
-            </div>
-            <button
-              className="user-menu-item danger"
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
-            >
-              <i className="fa-solid fa-arrow-right-from-bracket"></i>
-              Sign Out
-            </button>
-          </div>
-        </>
-      )}
 
       {/* Main Content */}
       <main className="app-main-content">
         <Outlet />
       </main>
 
-      {/* Floating Action Button */}
+      {/* Floating Action Button & Scan Menu Modal */}
+      <AnimatePresence>
+        {scanMenuOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="user-menu-backdrop"
+              onClick={() => { setScanMenuOpen(false); setSelectedAction(null); }}
+              style={{ zIndex: 90, backdropFilter: 'blur(6px)', backgroundColor: 'rgba(0,0,0,0.45)' }}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.85, y: 30, x: '-50%' }}
+              animate={{ opacity: 1, scale: 1, y: 0, x: '-50%' }}
+              exit={{ opacity: 0, scale: 0.85, y: 30, x: '-50%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 320 }}
+              className="scan-menu-dropdown"
+              style={{
+                position: 'fixed',
+                bottom: '100px',
+                left: '50%',
+                zIndex: 120,
+                width: 'min(360px, 92vw)',
+                background: '#ffffff',
+                borderRadius: '24px',
+                padding: '20px',
+                boxShadow: '0 20px 40px -10px rgba(0,0,0,0.25), 0 10px 20px -5px rgba(0,0,0,0.1)',
+                border: '1px solid var(--border-color, #e5e7eb)',
+              }}
+            >
+              {!selectedAction ? (
+                /* Step 1: Choose Camera or Upload */
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ textAlign: 'center', marginBottom: '6px' }}>
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, color: 'var(--text-primary, #111827)' }}>
+                      Scan Business Cards
+                    </h3>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary, #6b7280)', margin: '4px 0 0' }}>
+                      Choose how you want to capture cards
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAction('camera')}
+                    style={{
+                      background: 'var(--bg-secondary, #f8fafc)',
+                      borderRadius: '16px',
+                      padding: '16px',
+                      border: '1.5px solid var(--border-color, #e2e8f0)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'all 0.2s'
+                    }}
+                    onMouseOver={e => { e.currentTarget.style.borderColor = 'var(--accent-secondary, #4f46e5)'; e.currentTarget.style.background = '#ffffff'; }}
+                    onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; }}
+                  >
+                    <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'linear-gradient(135deg, var(--accent, #facc15), #eab308)', color: '#78350f', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem', flexShrink: 0 }}>
+                      <i className="fa-solid fa-camera"></i>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary, #111827)' }}>
+                        Camera Scan
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-secondary, #6b7280)' }}>
+                        Snap physical cards with device camera
+                      </div>
+                    </div>
+                    <i className="fa-solid fa-chevron-right" style={{ color: '#94a3b8', fontSize: '12px' }} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAction('upload')}
+                    style={{
+                      background: 'var(--bg-secondary, #f8fafc)',
+                      borderRadius: '16px',
+                      padding: '16px',
+                      border: '1.5px solid var(--border-color, #e2e8f0)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'all 0.2s'
+                    }}
+                    onMouseOver={e => { e.currentTarget.style.borderColor = 'var(--accent-secondary, #4f46e5)'; e.currentTarget.style.background = '#ffffff'; }}
+                    onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; }}
+                  >
+                    <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'rgba(79, 70, 229, 0.1)', color: 'var(--accent-secondary, #4f46e5)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem', flexShrink: 0 }}>
+                      <i className="fa-solid fa-images"></i>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary, #111827)' }}>
+                        Upload from Files
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-secondary, #6b7280)' }}>
+                        Upload 1 or batch up to 100+ images
+                      </div>
+                    </div>
+                    <i className="fa-solid fa-chevron-right" style={{ color: '#94a3b8', fontSize: '12px' }} />
+                  </button>
+                </div>
+              ) : (
+                /* Step 2: Choose Single Sided or Double Sided */
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAction(null)}
+                      style={{ background: 'none', border: 'none', color: 'var(--text-secondary, #6b7280)', cursor: 'pointer', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 0' }}
+                    >
+                      <i className="fa-solid fa-arrow-left"></i> Back
+                    </button>
+                    <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--accent-secondary, #4f46e5)' }}>
+                      {selectedAction === 'camera' ? 'Camera Scan' : 'File Upload'}
+                    </span>
+                  </div>
+
+                  <div style={{ textAlign: 'center', marginBottom: '8px' }}>
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, color: 'var(--text-primary, #111827)' }}>
+                      Select Card Type
+                    </h3>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary, #6b7280)', margin: '4px 0 0' }}>
+                      Do you have single-sided or double-sided cards?
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSideType('single')}
+                    style={{
+                      background: 'var(--bg-secondary, #f8fafc)',
+                      borderRadius: '16px',
+                      padding: '14px 16px',
+                      border: '1.5px solid var(--border-color, #e2e8f0)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'all 0.2s'
+                    }}
+                    onMouseOver={e => { e.currentTarget.style.borderColor = '#10b981'; e.currentTarget.style.background = '#ffffff'; }}
+                    onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; }}
+                  >
+                    <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'rgba(16, 185, 129, 0.12)', color: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', flexShrink: 0 }}>
+                      <i className="fa-regular fa-square"></i>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--text-primary, #111827)' }}>
+                        Single-Sided Cards
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-secondary, #6b7280)' }}>
+                        Front side only • Fast continuous scan
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSideType('double')}
+                    style={{
+                      background: 'var(--bg-secondary, #f8fafc)',
+                      borderRadius: '16px',
+                      padding: '14px 16px',
+                      border: '1.5px solid var(--border-color, #e2e8f0)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'all 0.2s'
+                    }}
+                    onMouseOver={e => { e.currentTarget.style.borderColor = 'var(--accent-secondary, #4f46e5)'; e.currentTarget.style.background = '#ffffff'; }}
+                    onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; }}
+                  >
+                    <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'rgba(79, 70, 229, 0.12)', color: 'var(--accent-secondary, #4f46e5)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', flexShrink: 0 }}>
+                      <i className="fa-solid fa-clone"></i>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--text-primary, #111827)' }}>
+                        Double-Sided Cards
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-secondary, #6b7280)' }}>
+                        Front & Back sides • Full 2-sided capture
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
       <div className="fab-container">
         <button
-          className="fab-button"
-          onClick={() => cameraInputRef.current?.click()}
+          type="button"
+          className={`fab-button ${scanMenuOpen ? 'fab-open' : ''}`}
+          onClick={() => {
+            if (scanMenuOpen) {
+              setScanMenuOpen(false);
+              setSelectedAction(null);
+            } else {
+              setScanMenuOpen(true);
+            }
+          }}
           aria-label="New scan"
         >
-          <i className="fa-solid fa-camera"></i>
+          <i className={scanMenuOpen ? "fa-solid fa-xmark" : "fa-solid fa-qrcode"}></i>
         </button>
       </div>
 
@@ -110,48 +283,38 @@ export default function App() {
         <NavLink
           to="/"
           end
-          className={`tab-item ${isHome ? 'active' : ''}`}
+          className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
         >
-          <i className="fa-solid fa-house"></i>
-          <span className="tab-item-label">Home</span>
+          <i className="fa-solid fa-chart-pie"></i>
+          <span className="tab-item-label">Dashboard</span>
         </NavLink>
 
         <NavLink
-          to="/contacts"
-          className={`tab-item ${isContacts ? 'active' : ''}`}
+          to="/cards"
+          className={({ isActive }) => `tab-item ${isActive || location.pathname.startsWith('/contacts') ? 'active' : ''}`}
         >
-          <i className="fa-regular fa-folder"></i>
+          <i className="fa-regular fa-id-badge"></i>
           <span className="tab-item-label">My Cards</span>
         </NavLink>
 
-        {/* FAB Spacer */}
-        <div className="tab-fab-spacer" />
-
-        <button
-          className={`tab-item ${isScan ? 'active' : ''}`}
-          onClick={() => cameraInputRef.current?.click()}
-        >
-          <i className="fa-solid fa-qrcode"></i>
-          <span className="tab-item-label">Scan</span>
-        </button>
+        <div className="tab-spacer" style={{ width: '48px', flexShrink: 0 }}></div>
 
         <NavLink
-          to="/settings"
-          className={`tab-item ${location.pathname === '/settings' ? 'active' : ''}`}
+          to="/starred"
+          className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
         >
-          <i className="fa-solid fa-gear"></i>
-          <span className="tab-item-label">Settings</span>
+          <i className="fa-solid fa-star"></i>
+          <span className="tab-item-label">Starred</span>
+        </NavLink>
+
+        <NavLink
+          to="/account"
+          className={({ isActive }) => `tab-item ${isActive || location.pathname === '/settings' ? 'active' : ''}`}
+        >
+          <i className="fa-regular fa-user"></i>
+          <span className="tab-item-label">Account</span>
         </NavLink>
       </nav>
-
-      <input 
-        type="file" 
-        accept="image/jpeg,image/png,image/webp" 
-        capture="environment" 
-        style={{ display: 'none' }} 
-        ref={cameraInputRef} 
-        onChange={handleFilesSelected} 
-      />
     </div>
   );
 }

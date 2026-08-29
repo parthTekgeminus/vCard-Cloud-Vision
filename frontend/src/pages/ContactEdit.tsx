@@ -1,7 +1,31 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { getContact, updateContact, deleteContact } from "../api";
-import type { Contact, ConfidenceLevel } from "../types";
+import type { Contact, ConfidenceLevel, ExtraField } from "../types";
+
+/** Human-readable labels for extra field keys. */
+const EXTRA_FIELD_LABELS: Record<string, string> = {
+  qualifications: "Qualifications",
+  blood_group: "Blood Group",
+  business_description: "Business Description",
+  tagline: "Tagline",
+  linkedin: "LinkedIn",
+  twitter: "Twitter / X",
+  instagram: "Instagram",
+  facebook: "Facebook",
+  whatsapp: "WhatsApp",
+  gst_number: "GST Number",
+  pan_number: "PAN Number",
+  tax_id: "Tax ID",
+  registration_number: "Registration No.",
+};
+
+function humanizeKey(key: string): string {
+  if (EXTRA_FIELD_LABELS[key]) return EXTRA_FIELD_LABELS[key];
+  return key
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 function ConfidenceDot({ level }: { level: ConfidenceLevel }) {
   return (
@@ -20,11 +44,20 @@ export default function ContactEdit() {
   const [error, setError] = useState<string | null>(null);
   const [showDelete, setShowDelete] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [showCardScan, setShowCardScan] = useState(false);
+  const [newFieldKey, setNewFieldKey] = useState("");
+  const [newFieldValue, setNewFieldValue] = useState("");
+  const [showAddField, setShowAddField] = useState(false);
 
   useEffect(() => {
     if (!contactId) return;
     getContact(contactId)
-      .then(setContact)
+      .then((c) => {
+        setContact({
+          ...c,
+          extra_fields: c.extra_fields || {},
+        });
+      })
       .catch(() => setError("Contact not found"));
   }, [contactId]);
 
@@ -33,7 +66,7 @@ export default function ContactEdit() {
       <div className="empty-state">
         <div className="empty-icon"><i className="fa-solid fa-triangle-exclamation"></i></div>
         <h3>{error}</h3>
-        <button className="btn btn-primary" onClick={() => navigate("/contacts")}>
+        <button className="btn btn-primary" onClick={() => navigate("/")}>
           Back to Contacts
         </button>
       </div>
@@ -54,6 +87,39 @@ export default function ContactEdit() {
     setSaved(false);
   }
 
+  function updateExtraField(fieldKey: string, newValue: string) {
+    setContact((c) => {
+      if (!c) return c;
+      const updated = { ...(c.extra_fields || {}) };
+      if (updated[fieldKey]) {
+        updated[fieldKey] = { ...updated[fieldKey], value: newValue, source: "user" };
+      } else {
+        updated[fieldKey] = { value: newValue, confidence: 1, level: "high", evidence_ids: [], source: "user" };
+      }
+      return { ...c, extra_fields: updated };
+    });
+    setSaved(false);
+  }
+
+  function removeExtraField(fieldKey: string) {
+    setContact((c) => {
+      if (!c) return c;
+      const updated = { ...(c.extra_fields || {}) };
+      delete updated[fieldKey];
+      return { ...c, extra_fields: updated };
+    });
+    setSaved(false);
+  }
+
+  function handleAddCustomField() {
+    const cleanKey = newFieldKey.trim().toLowerCase().replace(/\s+/g, "_");
+    if (!cleanKey || !newFieldValue.trim()) return;
+    updateExtraField(cleanKey, newFieldValue.trim());
+    setNewFieldKey("");
+    setNewFieldValue("");
+    setShowAddField(false);
+  }
+
   async function onSave() {
     if (!contactId || !contact) return;
     setSaving(true);
@@ -66,6 +132,7 @@ export default function ContactEdit() {
         emails: contact.emails,
         websites: contact.websites,
         addresses: contact.addresses,
+        extra_fields: contact.extra_fields || {},
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
@@ -80,17 +147,21 @@ export default function ContactEdit() {
     if (!contactId) return;
     try {
       await deleteContact(contactId);
-      navigate("/contacts");
+      navigate("/", { replace: true });
     } catch {
       setError("Delete failed.");
     }
   }
 
+  const extraFieldKeys = Object.keys(contact.extra_fields || {});
+  const hasExtraFields = extraFieldKeys.length > 0;
+  const hasCardImage = Boolean(contact.source?.front_image_url || contact.source?.back_image_url);
+
   return (
     <div className="review">
       <div className="page-header">
         <div>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/contacts")}>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>
             <i className="fa-solid fa-arrow-left"></i> Back
           </button>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em' }}>Edit Contact</h1>
@@ -111,6 +182,36 @@ export default function ContactEdit() {
               Cancel
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Card Photo Preview Section if available */}
+      {hasCardImage && (
+        <div style={{ marginBottom: "16px" }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowCardScan(!showCardScan)}
+            style={{ width: "100%", justifyContent: "center", gap: "8px", background: "var(--bg-secondary)", borderRadius: "12px", padding: "10px" }}
+          >
+            <i className="fa-solid fa-id-card"></i>
+            {showCardScan ? "Hide Card Scans" : "View Original Card Scans"}
+          </button>
+
+          {showCardScan && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
+              {contact.source?.front_image_url && (
+                <div style={{ borderRadius: "12px", overflow: "hidden", border: "1px solid var(--border)" }}>
+                  <img src={contact.source.front_image_url} alt="Card Front" style={{ width: "100%", height: "auto", display: "block" }} />
+                </div>
+              )}
+              {contact.source?.back_image_url && (
+                <div style={{ borderRadius: "12px", overflow: "hidden", border: "1px solid var(--border)" }}>
+                  <img src={contact.source.back_image_url} alt="Card Back" style={{ width: "100%", height: "auto", display: "block" }} />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -270,6 +371,112 @@ export default function ContactEdit() {
           ])
         }
       />
+
+      {/* ── Detected Fields / Extra Fields Section ── */}
+      <section className="field-group extra-fields-section">
+        <h2 className="group-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            background: "linear-gradient(135deg, rgba(76, 81, 191, 0.1), rgba(0, 188, 212, 0.1))",
+            padding: "4px 12px",
+            borderRadius: "var(--radius-full)",
+            fontSize: "0.7rem",
+            fontWeight: 700,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+            color: "var(--accent)",
+          }}>
+            <i className="fa-solid fa-sparkles" style={{ fontSize: "0.65rem" }} />
+            New Fields Detected
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowAddField(!showAddField)}
+            style={{ fontSize: "0.8rem", padding: "2px 8px" }}
+          >
+            {showAddField ? "Cancel" : "+ Add field"}
+          </button>
+        </h2>
+
+        {showAddField && (
+          <div style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            padding: "12px",
+            background: "var(--bg-secondary)",
+            borderRadius: "12px",
+            marginBottom: "12px"
+          }}>
+            <input
+              placeholder="Field name (e.g. Qualifications, LinkedIn, Tagline)"
+              value={newFieldKey}
+              onChange={(e) => setNewFieldKey(e.target.value)}
+            />
+            <input
+              placeholder="Field value"
+              value={newFieldValue}
+              onChange={(e) => setNewFieldValue(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleAddCustomField}
+              disabled={!newFieldKey.trim() || !newFieldValue.trim()}
+              style={{ alignSelf: "flex-end" }}
+            >
+              Add Field
+            </button>
+          </div>
+        )}
+
+        {hasExtraFields ? (
+          extraFieldKeys.map((key) => {
+            const field = contact.extra_fields?.[key];
+            if (!field) return null;
+            return (
+              <div key={key} className="repeated-row">
+                <ConfidenceDot level={field.level || "high"} />
+                <div style={{ flex: 1 }}>
+                  <div style={{
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    color: "var(--text-secondary)",
+                    marginBottom: 4,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}>
+                    {humanizeKey(key)}
+                  </div>
+                  <input
+                    value={field.value ?? ""}
+                    onChange={(e) => updateExtraField(key, e.target.value)}
+                  />
+                </div>
+                <button
+                  className="btn-icon"
+                  onClick={() => removeExtraField(key)}
+                  aria-label={`Remove ${humanizeKey(key)}`}
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            );
+          })
+        ) : (
+          !showAddField && (
+            <p className="subtle" style={{ fontSize: "0.85rem", margin: "4px 0 8px" }}>
+              No extra fields detected. Click "+ Add field" to add custom metadata.
+            </p>
+          )
+        )}
+      </section>
 
       {error && <p className="error-text">{error}</p>}
       {saved && <p className="success-text"><i className="fa-solid fa-check"></i> Changes saved successfully</p>}

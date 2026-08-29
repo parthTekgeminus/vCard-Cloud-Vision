@@ -42,6 +42,7 @@ export default function Review() {
   const [saved, setSaved] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [imgSize, setImgSize] = useState({ width: 0, height: 0 });
+  const [backImgSize, setBackImgSize] = useState({ width: 0, height: 0 });
   const [logoError, setLogoError] = useState(false);
 
 
@@ -59,12 +60,30 @@ export default function Review() {
   function updateExtraField(fieldKey: string, newValue: string) {
     setContact((c) => {
       if (!c) return c;
-      const updated = { ...c.extra_fields };
-      if (updated[fieldKey]) {
-        updated[fieldKey] = { ...updated[fieldKey], value: newValue, source: "user" };
-      }
-      return { ...c, extra_fields: updated };
+      const current = c.extra_fields?.[fieldKey];
+      if (!current) return c;
+      return {
+        ...c,
+        extra_fields: {
+          ...c.extra_fields,
+          [fieldKey]: { ...current, value: newValue },
+        },
+      };
     });
+  }
+
+  async function handleApprove() {
+    if (!jobId || !contact) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await approveCardJob(jobId, contact);
+      setSaved(true);
+      setTimeout(() => navigate("/"), 1200);
+    } catch (err: unknown) {
+      setSaveError((err as Error).message ?? "Failed to save contact");
+      setSaving(false);
+    }
   }
 
   function removeExtraField(fieldKey: string) {
@@ -103,7 +122,7 @@ export default function Review() {
     } catch (err) {
       console.error("Failed to delete draft:", err);
     }
-    navigate("/scan");
+    navigate("/", { replace: true });
   }
 
   if (saved) {
@@ -128,13 +147,13 @@ export default function Review() {
               src={contact.source.front_image_url}
               style={{ width: '100%', height: 'auto', display: 'block' }}
               alt="Card Front with bounding boxes"
-            onLoad={(e) => {
-              setImgSize({
-                width: e.currentTarget.naturalWidth,
-                height: e.currentTarget.naturalHeight
-              });
-            }}
-          />
+              onLoad={(e) => {
+                setImgSize({
+                  width: e.currentTarget.naturalWidth,
+                  height: e.currentTarget.naturalHeight
+                });
+              }}
+            />
           {imgSize.width > 0 && (
             <svg
               style={{
@@ -179,8 +198,52 @@ export default function Review() {
               <img
                 src={contact.source.back_image_url}
                 style={{ width: '100%', height: 'auto', display: 'block' }}
-                alt="Card Back"
+                alt="Card Back with bounding boxes"
+                onLoad={(e) => {
+                  setBackImgSize({
+                    width: e.currentTarget.naturalWidth,
+                    height: e.currentTarget.naturalHeight
+                  });
+                }}
               />
+              {backImgSize.width > 0 && contact.source.back_bounding_boxes && contact.source.back_bounding_boxes.length > 0 && (
+                <svg
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    pointerEvents: 'none',
+                    overflow: 'visible'
+                  }}
+                  viewBox={`0 0 ${backImgSize.width} ${backImgSize.height}`}
+                  preserveAspectRatio="none"
+                >
+                  {contact.source.back_bounding_boxes.map((box, idx) => {
+                    let color = '#FF3B30'; // red (low)
+                    if (box.confidence >= 0.85) color = '#34C759'; // green (high)
+                    else if (box.confidence >= 0.55) color = '#FFCC00'; // yellow (medium)
+
+                    if (box.type === 'logo') {
+                      color = '#007AFF'; // blue for logo
+                    }
+
+                    // Map vertices into the SVG polygon points format: "x1,y1 x2,y2 ..."
+                    const points = box.vertices.map(v => `${v[0]},${v[1]}`).join(' ');
+
+                    return (
+                      <polygon
+                        key={idx}
+                        points={points}
+                        fill={`${color}1A`}
+                        stroke={color}
+                        strokeWidth={Math.max(1, backImgSize.width / 800)}
+                      />
+                    );
+                  })}
+                </svg>
+              )}
             </div>
           )}
         </div>

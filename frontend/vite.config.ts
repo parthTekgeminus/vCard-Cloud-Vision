@@ -12,8 +12,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg"],
       manifest: {
-        name: "vCard",
-        short_name: "vCard",
+        name: "BizScan",
+        short_name: "BizScan",
         description: "Scan a visiting card and turn it into a contact.",
         theme_color: "#12141a",
         background_color: "#12141a",
