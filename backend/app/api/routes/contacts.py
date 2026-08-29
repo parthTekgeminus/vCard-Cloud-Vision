@@ -13,6 +13,24 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_active_us
     return stats
 
 
+@router.get("/starred")
+async def list_starred_contacts(
+    search: str | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    current_user: dict = Depends(get_current_active_user)
+):
+    user_id = current_user["id"]
+    contacts = await contact_repo.get_starred_contacts(user_id, search, skip, limit)
+    total = await contact_repo.count_starred_contacts(user_id, search)
+    return {
+        "contacts": contacts,
+        "total": total,
+        "skip": skip,
+        "limit": limit
+    }
+
+
 @router.get("")
 async def list_contacts(
     search: str | None = None,

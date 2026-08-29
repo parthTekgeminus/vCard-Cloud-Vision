@@ -50,3 +50,20 @@ async def update_job_status(user_id: str, job_id: str, new_status: str, addition
             }
         }
     )
+
+
+async def get_jobs_by_user(
+    user_id: str,
+    status: Optional[str] = None,
+    limit: int = 50,
+) -> list[dict]:
+    db = _get_db()
+    query: dict = {"user_id": user_id}
+    if status:
+        if status == "pending":
+            query["status"] = {"$in": ["quality_check", "cropping", "ocr_processing", "extracting", "review_required"]}
+        else:
+            query["status"] = status
+    cursor = db.card_jobs.find(query, {"_id": 0}).sort("created_at", -1).limit(limit)
+    return await cursor.to_list(length=limit)
+

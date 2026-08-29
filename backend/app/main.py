@@ -11,6 +11,7 @@ load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 from app.core.config import settings
 from app.api.routes import auth, contacts, jobs
 from app.db import database
+from app.services.job_queue import job_queue_service
 
 
 logging.basicConfig(level=logging.INFO,
@@ -23,7 +24,11 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing Database...")
     await database.init_db()
     logger.info("Database initialized.")
+    # Start the sequential FIFO card processing queue worker
+    job_queue_service.start()
     yield
+    # Gracefully stop the queue worker
+    await job_queue_service.stop()
     logger.info("Closing Database...")
     await database.close_db()
 

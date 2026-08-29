@@ -1,11 +1,15 @@
 import os
 from typing import Optional
+from dotenv import load_dotenv
 from pydantic import BaseModel
+
+# Automatically load environment variables from backend/.env
+load_dotenv()
 
 
 class Settings(BaseModel):
     # App
-    PROJECT_NAME: str = "Visiting Card Extractor"
+    PROJECT_NAME: str = "BizScan - Visiting Card Extractor"
 
     # MongoDB
     MONGODB_URI: str = os.environ.get(

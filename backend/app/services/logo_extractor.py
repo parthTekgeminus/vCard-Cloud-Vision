@@ -72,7 +72,7 @@ def extract_logo_from_image(
     {"ymin": <value>, "xmin": <value>, "ymax": <value>, "xmax": <value>}
 
     The values should be normalized coordinates between 0 and 1000.
-    Only return the JSON object, nothing else. If there is absolutely no logo, return {}.
+    Only return the JSON object, nothing else. No markdown, no extra text. If there is absolutely no logo, return {}.
     """
 
     try:
@@ -82,13 +82,19 @@ def extract_logo_from_image(
         )
         response_text = response.text.strip()
 
-        # Clean markdown formatting if present
-        if response_text.startswith("```json"):
-            response_text = response_text[7:]
-        elif response_text.startswith("```"):
-            response_text = response_text[3:]
-        if response_text.endswith("```"):
-            response_text = response_text[:-3]
+        import re
+        # More robust JSON extraction to handle the JSON decode errors
+        json_match = re.search(r'\{[^{}]*ymin[^{}]*\}', response_text)
+        if json_match:
+            response_text = json_match.group(0)
+        else:
+            # Clean markdown formatting if present as fallback
+            if response_text.startswith("```json"):
+                response_text = response_text[7:]
+            elif response_text.startswith("```"):
+                response_text = response_text[3:]
+            if response_text.endswith("```"):
+                response_text = response_text[:-3]
 
         coords = json.loads(response_text.strip())
 
@@ -107,7 +113,7 @@ def extract_logo_from_image(
         abs_xmin = int(xmin * width)
         abs_ymax = int(ymax * height)
         abs_xmax = int(xmax * width)
-
+        
         # Add a small padding
         padding = max(5, int(min(width, height) * 0.01))
         abs_xmin = max(0, abs_xmin - padding)
@@ -146,14 +152,13 @@ def extract_logo_from_image(
             "user_approved": False,
         }
 
-        # Keep base64 only as a fallback path when S3 is unavailable, not the default
         result["logo_base64"] = None if upload_result else base64.b64encode(
             crop_bytes).decode("ascii")
 
         return result
 
     except json.JSONDecodeError as e:
-        logger.error(f"Gemini JSON decode error: {e}")
+        logger.error(f"Gemini JSON decode error: {e}, text: {response_text}")
         return result
     except Exception as e:
         logger.error(f"Logo extraction error: {e}")
