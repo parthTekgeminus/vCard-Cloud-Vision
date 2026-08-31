@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { Outlet, NavLink, useLocation, Navigate, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "./context/AuthContext";
-
 type ScanAction = "camera" | "upload";
 
 export default function App() {
@@ -48,9 +47,11 @@ export default function App() {
             <i className="fa-solid fa-id-card"></i>
             BizScan
           </div>
-          <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="nav-logo-image tek-logo" />
-          <div className="logo-divider"></div>
-          <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="nav-logo-image lmia-logo" />
+          <div className="nav-partner-logos">
+            <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" className="nav-logo-image jsgif-logo" />
+            <div className="logo-divider"></div>
+            <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" className="nav-logo-image jsgbnf-logo" />
+          </div>
         </div>
       </header>
 

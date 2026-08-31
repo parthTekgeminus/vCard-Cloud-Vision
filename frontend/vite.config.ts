@@ -10,25 +10,50 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg"],
+      includeAssets: [
+        "vcard-logo.svg",
+        "jsgif.png",
+        "jsgbnf.png",
+        "icons/apple-touch-icon.png",
+        "icons/icon-192.png",
+        "icons/icon-512.png",
+        "icons/icon-maskable-512.png"
+      ],
       manifest: {
-        name: "BizScan",
+        id: "bizscan-pwa",
+        name: "BizScan - Visiting Card Scanner",
         short_name: "BizScan",
-        description: "Scan a visiting card and turn it into a contact.",
-        theme_color: "#12141a",
-        background_color: "#12141a",
+        description: "Smart visiting card scanner with AI OCR and digital contact management.",
+        theme_color: "#FACE1D",
+        background_color: "#fafafa",
         display: "standalone",
+        orientation: "portrait-primary",
         start_url: "/",
+        scope: "/",
+        categories: ["business", "productivity", "utilities"],
         icons: [
-          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
-          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+          {
+            src: "/icons/icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any"
+          },
+          {
+            src: "/icons/icon-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any"
+          },
+          {
+            src: "/icons/icon-maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable"
+          }
         ]
       },
       workbox: {
-        // Cache the app shell; API calls (card-jobs) are deliberately NOT
-        // cached here since drafts must always come from the server.
-        globPatterns: ["**/*.{js,css,html,svg,png,ico}"]
+        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"]
       }
     })
   ],

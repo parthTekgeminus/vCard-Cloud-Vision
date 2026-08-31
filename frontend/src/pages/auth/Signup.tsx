@@ -30,15 +30,15 @@ export function Signup() {
     <div className="min-h-screen bg-white font-sans text-gray-900 flex flex-col items-center py-10 px-6">
       
       {/* Logos */}
-      <div className="w-full max-w-sm flex items-center justify-center gap-4 mb-10 pt-4">
-        <div className="flex items-center gap-2 font-bold text-xl text-gray-800">
-          <i className="fa-solid fa-id-card text-[#FACE1D]"></i>
+      <div className="w-full max-w-sm flex items-center justify-center gap-3.5 mb-10 pt-4">
+        <div className="flex items-center gap-2 font-extrabold text-2xl text-gray-800">
+          <i className="fa-solid fa-id-card text-[#FACE1D] text-2xl"></i>
           BizScan
         </div>
         <div className="w-px h-8 bg-gray-300"></div>
-        <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="h-8 object-contain" />
+        <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" className="h-9 object-contain" />
         <div className="w-px h-8 bg-gray-300"></div>
-        <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="h-8 object-contain" />
+        <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" className="h-9 object-contain" />
       </div>
 
       <div className="w-full max-w-sm flex flex-col">
