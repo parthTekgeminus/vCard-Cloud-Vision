@@ -82,11 +82,18 @@ export default function Dashboard() {
   };
 
   const pendingJobs: CardJob[] = s.pending_jobs || [];
-  // Filter jobs requiring review
+  // Filter jobs by status
   const reviewRequiredJobs = pendingJobs.filter(
     (j) => j.status === "review_required"
   );
+  const failedJobs = pendingJobs.filter((j) => j.status === "failed");
+  const inFlightJobs = pendingJobs.filter((j) =>
+    ["queued", "quality_check", "cropping", "ocr_processing", "extracting"].includes(j.status)
+  );
   const totalReviewCount = s.review_required_count ?? reviewRequiredJobs.length;
+  const totalFailedCount = s.failed_count ?? failedJobs.length;
+  const totalInFlightCount = s.queued_count ?? inFlightJobs.length;
+
   // Display only the first 5 cards to keep UI/UX clean
   const displayedJobs = reviewRequiredJobs.slice(0, 5);
 
@@ -99,7 +106,7 @@ export default function Dashboard() {
             Dashboard
           </h1>
           <p className="subtle" style={{ margin: 0 }}>
-            Welcome back, {user?.full_name || "User"} 👋
+            Welcome back, {user?.full_name || "User"}
           </p>
         </div>
       </div>
@@ -112,14 +119,14 @@ export default function Dashboard() {
 
         <div style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
           gap: "12px"
         }}>
           {/* Total Cards */}
           <Link to="/cards" style={{
             background: "#ffffff",
             borderRadius: "20px",
-            padding: "20px",
+            padding: "18px",
             border: "1px solid var(--border-color, #e5e7eb)",
             boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
             textDecoration: "none",
@@ -130,11 +137,11 @@ export default function Dashboard() {
             transition: "transform 0.2s"
           }}>
             <div style={{
-              width: "40px",
-              height: "40px",
+              width: "38px",
+              height: "38px",
               borderRadius: "12px",
-              background: "rgba(79, 70, 229, 0.1)",
-              color: "var(--accent-secondary, #4f46e5)",
+              background: "rgba(124, 58, 237, 0.12)",
+              color: "#7c3aed",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -145,28 +152,28 @@ export default function Dashboard() {
             <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
               My Cards
             </span>
-            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
+            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
               {s.total_contacts}
             </span>
           </Link>
 
           {/* Review Required Count */}
           <div style={{
-            background: totalReviewCount > 0 ? "linear-gradient(135deg, #fffbeb, #ffffff)" : "#ffffff",
+            background: totalReviewCount > 0 ? "linear-gradient(135deg, #f5f3ff, #ffffff)" : "#ffffff",
             borderRadius: "20px",
-            padding: "20px",
-            border: totalReviewCount > 0 ? "1.5px solid #fde68a" : "1px solid var(--border-color, #e5e7eb)",
-            boxShadow: totalReviewCount > 0 ? "0 4px 16px rgba(245, 158, 11, 0.08)" : "0 2px 10px rgba(0,0,0,0.03)",
+            padding: "18px",
+            border: totalReviewCount > 0 ? "1.5px solid #ddd6fe" : "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: totalReviewCount > 0 ? "0 4px 16px rgba(124, 58, 237, 0.08)" : "0 2px 10px rgba(0,0,0,0.03)",
             display: "flex",
             flexDirection: "column",
             gap: "8px"
           }}>
             <div style={{
-              width: "40px",
-              height: "40px",
+              width: "38px",
+              height: "38px",
               borderRadius: "12px",
-              background: "rgba(245, 158, 11, 0.15)",
-              color: "#d97706",
+              background: totalReviewCount > 0 ? "rgba(124, 58, 237, 0.18)" : "rgba(124, 58, 237, 0.12)",
+              color: "#7c3aed",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -177,8 +184,40 @@ export default function Dashboard() {
             <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
               Review Required
             </span>
-            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: totalReviewCount > 0 ? "#b45309" : "var(--text-primary, #111827)", lineHeight: 1 }}>
+            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: totalReviewCount > 0 ? "#6d28d9" : "var(--text-primary, #111827)", lineHeight: 1 }}>
               {totalReviewCount}
+            </span>
+          </div>
+
+          {/* Failed Scans Count */}
+          <div style={{
+            background: totalFailedCount > 0 ? "linear-gradient(135deg, #fef2f2, #ffffff)" : "#ffffff",
+            borderRadius: "20px",
+            padding: "18px",
+            border: totalFailedCount > 0 ? "1.5px solid #fecaca" : "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: totalFailedCount > 0 ? "0 4px 16px rgba(239, 68, 68, 0.08)" : "0 2px 10px rgba(0,0,0,0.03)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{
+              width: "38px",
+              height: "38px",
+              borderRadius: "12px",
+              background: totalFailedCount > 0 ? "rgba(239, 68, 68, 0.15)" : "rgba(124, 58, 237, 0.12)",
+              color: totalFailedCount > 0 ? "#dc2626" : "#7c3aed",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "1.1rem"
+            }}>
+              <i className={totalFailedCount > 0 ? "fa-solid fa-triangle-exclamation" : "fa-solid fa-circle-check"} />
+            </div>
+            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              Failed Scans
+            </span>
+            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: totalFailedCount > 0 ? "#b91c1c" : "var(--text-primary, #111827)", lineHeight: 1 }}>
+              {totalFailedCount}
             </span>
           </div>
 
@@ -186,7 +225,7 @@ export default function Dashboard() {
           <div style={{
             background: "#ffffff",
             borderRadius: "20px",
-            padding: "20px",
+            padding: "18px",
             border: "1px solid var(--border-color, #e5e7eb)",
             boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
             display: "flex",
@@ -194,11 +233,11 @@ export default function Dashboard() {
             gap: "8px"
           }}>
             <div style={{
-              width: "40px",
-              height: "40px",
+              width: "38px",
+              height: "38px",
               borderRadius: "12px",
-              background: "rgba(16, 185, 129, 0.1)",
-              color: "#059669",
+              background: "rgba(124, 58, 237, 0.12)",
+              color: "#7c3aed",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -209,40 +248,8 @@ export default function Dashboard() {
             <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
               Scanned Today
             </span>
-            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
+            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
               {s.scans_today}
-            </span>
-          </div>
-
-          {/* Total Scans */}
-          <div style={{
-            background: "#ffffff",
-            borderRadius: "20px",
-            padding: "20px",
-            border: "1px solid var(--border-color, #e5e7eb)",
-            boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px"
-          }}>
-            <div style={{
-              width: "40px",
-              height: "40px",
-              borderRadius: "12px",
-              background: "rgba(59, 130, 246, 0.1)",
-              color: "#2563eb",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "1.1rem"
-            }}>
-              <i className="fa-solid fa-camera" />
-            </div>
-            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              Total Scans
-            </span>
-            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
-              {s.total_scans}
             </span>
           </div>
         </div>
@@ -476,6 +483,115 @@ export default function Dashboard() {
           </div>
         )}
       </section>
+
+      {/* ── Failed Scans / Validation Issues Section ── */}
+      {failedJobs.length > 0 && (
+        <section style={{ marginBottom: "28px" }}>
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            marginBottom: "12px"
+          }}>
+            <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "4px 10px",
+              background: "rgba(239, 68, 68, 0.1)",
+              color: "#b91c1c",
+              borderRadius: "9999px",
+              fontSize: "0.75rem",
+              fontWeight: 700,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em"
+            }}>
+              <i className="fa-solid fa-triangle-exclamation" style={{ fontSize: "0.7rem" }} />
+              Failed Scans ({failedJobs.length})
+            </span>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {failedJobs.map((job) => {
+              const warning = job.warnings?.[0]?.message || "Validation check failed for this image.";
+              const isMultiple = job.error === "multiple_cards" || job.warnings?.[0]?.code === "MULTIPLE_CARDS_DETECTED";
+
+              return (
+                <div
+                  key={job.job_id}
+                  style={{
+                    background: "#ffffff",
+                    borderRadius: "18px",
+                    padding: "14px 16px",
+                    border: "1.5px solid rgba(239, 68, 68, 0.25)",
+                    boxShadow: "0 2px 10px rgba(239, 68, 68, 0.04)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "14px",
+                  }}
+                >
+                  <div style={{
+                    width: "44px",
+                    height: "44px",
+                    borderRadius: "12px",
+                    background: isMultiple ? "rgba(245, 158, 11, 0.15)" : "rgba(239, 68, 68, 0.12)",
+                    color: isMultiple ? "#b45309" : "#dc2626",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "1.1rem",
+                    flexShrink: 0
+                  }}>
+                    <i className={isMultiple ? "fa-solid fa-clone" : "fa-solid fa-triangle-exclamation"} />
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--text-primary, #111827)", marginBottom: "2px" }}>
+                      {isMultiple ? "Multiple Cards in Frame" : "Scan Rejected"}
+                    </div>
+                    <div style={{ fontSize: "0.775rem", color: "var(--text-secondary, #6b7280)", lineHeight: 1.35 }}>
+                      {warning}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <button
+                      onClick={() => navigate("/scan", { state: { autoStart: true, mode: "camera" } })}
+                      className="btn btn-primary btn-sm"
+                      style={{
+                        borderRadius: "10px",
+                        padding: "6px 12px",
+                        fontSize: "0.75rem",
+                        fontWeight: 700,
+                        background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
+                        color: "#78350f",
+                        border: "none",
+                        cursor: "pointer"
+                      }}
+                    >
+                      Retake
+                    </button>
+                    <button
+                      onClick={(e) => handleDeleteDraft(job.job_id, e)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "var(--text-tertiary, #9ca3af)",
+                        cursor: "pointer",
+                        padding: "6px",
+                        borderRadius: "8px"
+                      }}
+                      title="Dismiss"
+                    >
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

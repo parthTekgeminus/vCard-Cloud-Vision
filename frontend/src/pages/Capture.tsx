@@ -1,10 +1,9 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { useLocation, useNavigate, Navigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { createCardJob, createBatchCardJobs } from "../api";
 
 type SideType = "single" | "double";
-type ScanMode = "camera" | "upload";
 type Stage = "idle" | "double_camera_front_captured" | "uploading_batch" | "suggestion";
 
 interface CardSide {
@@ -18,14 +17,15 @@ export default function Capture() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Navigation state passed from App.tsx FAB menu
-  const mode = (location.state?.mode as ScanMode) || "camera";
+  // Navigation state passed from App.tsx FAB menu or direct action
   const initialSideType = (location.state?.sideType as SideType) || "single";
-  const autoStart = location.state?.autoStart as boolean | undefined;
+  const initialFile = location.state?.initialFile as File | undefined;
+  const initialFrontFile = location.state?.initialFrontFile as File | undefined;
+  const initialBatch = location.state?.initialBatch as File[] | undefined;
 
   const [sideType] = useState<SideType>(initialSideType);
   const [front, setFront] = useState<CardSide>(emptySide);
-  const [back, setBack] = useState<CardSide>(emptySide);
+  const [, setBack] = useState<CardSide>(emptySide);
   const [stage, setStage] = useState<Stage>("idle");
 
   const [sessionCount, setSessionCount] = useState<number>(0);
@@ -33,13 +33,13 @@ export default function Capture() {
   const [showToast, setShowToast] = useState(false);
   const [lastScannedPreview, setLastScannedPreview] = useState<string | null>(null);
 
-  // Input references
+  // Hidden native file inputs (invisible off-screen, accessible via direct tap)
   const singleCameraInputRef = useRef<HTMLInputElement>(null);
   const doubleFrontCameraInputRef = useRef<HTMLInputElement>(null);
   const doubleBackCameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
-  // Helper to submit a single card (1 or 2 images)
+  // Helper to submit a single card (1 or 2 images) without blocking client flow
   const submitSingleCard = useCallback(async (frontFile: File, backFile?: File) => {
     const previewToKeep = URL.createObjectURL(frontFile);
     setLastScannedPreview(previewToKeep);
@@ -94,48 +94,21 @@ export default function Capture() {
     [submitSingleCard, navigate]
   );
 
-  // Auto-start on mount based on mode & sideType
+  // Process initial files passed from App.tsx direct gesture
   useEffect(() => {
-    if (autoStart) {
-      if (mode === "camera") {
-        if (initialSideType === "single") {
-          singleCameraInputRef.current?.click();
-        } else {
-          doubleFrontCameraInputRef.current?.click();
-        }
-      } else if (mode === "upload") {
-        // Direct gallery picker for both single & double-sided batch uploads
-        galleryInputRef.current?.click();
-      }
+    if (initialFile) {
+      setFront({ file: initialFile, previewUrl: URL.createObjectURL(initialFile) });
+      submitSingleCard(initialFile);
+    } else if (initialFrontFile) {
+      setFront({ file: initialFrontFile, previewUrl: URL.createObjectURL(initialFrontFile) });
+      setStage("double_camera_front_captured");
+    } else if (initialBatch && initialBatch.length > 0) {
+      submitBatchCards(initialBatch, initialSideType);
     }
-  }, [autoStart, mode, initialSideType]);
-
-  // If user cancels the camera/file dialog without selecting a photo, return to Dashboard
-  useEffect(() => {
-    if (autoStart && stage === "idle") {
-      let timeoutId: ReturnType<typeof setTimeout>;
-      const handleFocus = () => {
-        timeoutId = setTimeout(() => {
-          setStage((currentStage) => {
-            if (currentStage === "idle" && !front.file) {
-              navigate("/", { replace: true });
-            }
-            return currentStage;
-          });
-        }, 800);
-      };
-
-      window.addEventListener("focus", handleFocus, { once: true });
-      return () => {
-        window.removeEventListener("focus", handleFocus);
-        clearTimeout(timeoutId);
-      };
-    }
-  }, [autoStart, stage, front.file, navigate]);
+  }, [initialFile, initialFrontFile, initialBatch, initialSideType, submitSingleCard, submitBatchCards]);
 
   function resetCardBuffers() {
     if (front.previewUrl) URL.revokeObjectURL(front.previewUrl);
-    if (back.previewUrl) URL.revokeObjectURL(back.previewUrl);
     setFront(emptySide);
     setBack(emptySide);
   }
@@ -171,7 +144,7 @@ export default function Capture() {
     e.target.value = "";
   };
 
-  // ── Gallery Upload Handler (Single & Double-Sided) ──
+  // ── Gallery Upload Handler ──
   const handleGalleryUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length > 0) {
@@ -190,7 +163,7 @@ export default function Capture() {
           transition={{ duration: 0.3 }}
           style={{ textAlign: "center", marginBottom: "16px" }}
         >
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(79, 70, 229, 0.1)", color: "var(--accent-secondary, #4f46e5)", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700, marginBottom: "8px" }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(124, 58, 237, 0.12)", color: "var(--accent-secondary, #7c3aed)", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700, marginBottom: "8px" }}>
             <i className="fa-solid fa-clone" />
             Step 1 of 2 Complete
           </div>
@@ -241,7 +214,7 @@ export default function Capture() {
             width: "48px",
             height: "48px",
             borderRadius: "50%",
-            background: "linear-gradient(135deg, var(--accent-secondary, #4f46e5), #6366f1)",
+            background: "linear-gradient(135deg, var(--accent-secondary, #7c3aed), #8b5cf6)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -261,122 +234,110 @@ export default function Capture() {
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             <button
               type="button"
-              className="btn btn-primary btn-wide"
               onClick={() => doubleBackCameraInputRef.current?.click()}
-              style={{ borderRadius: "12px", padding: "14px 20px", fontSize: "15px", fontWeight: 700 }}
+              className="btn btn-primary btn-wide"
+              style={{
+                borderRadius: "14px",
+                padding: "14px 20px",
+                fontSize: "1rem",
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "10px"
+              }}
             >
-              <i className="fa-solid fa-camera" style={{ marginRight: "8px" }} />
-              📸 Snap Back Side
+              <i className="fa-solid fa-camera" />
+              Open Camera for Back Side
             </button>
+
             <button
               type="button"
-              className="btn btn-secondary btn-wide"
               onClick={() => {
                 if (front.file) submitSingleCard(front.file);
               }}
-              style={{ borderRadius: "12px", padding: "12px 18px", fontSize: "14px", fontWeight: 600 }}
+              style={{
+                background: "none",
+                border: "none",
+                color: "var(--text-secondary, #6b7280)",
+                fontSize: "0.85rem",
+                padding: "8px",
+                cursor: "pointer",
+                textDecoration: "underline"
+              }}
             >
-              Skip & Submit Front Only
+              Skip back side & submit front only
             </button>
           </div>
         </motion.div>
 
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          capture="environment"
-          style={{ display: "none" }}
-          ref={doubleBackCameraInputRef}
-          onChange={handleDoubleBackCameraCapture}
-        />
+        {/* Hidden inputs */}
+        <input type="file" accept="image/*,image/heic,image/heif" capture="environment" style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} ref={doubleBackCameraInputRef} onChange={handleDoubleBackCameraCapture} />
       </div>
     );
   }
 
-  // ── VIEW: Batch Uploading State ──
+  // ── VIEW: Uploading Batch Progress ──
   if (stage === "uploading_batch" && batchProgress) {
-    const percent = Math.round((batchProgress.uploaded / batchProgress.total) * 100);
+    const percent = Math.round((batchProgress.uploaded / (batchProgress.total || 1)) * 100);
     return (
-      <div className="capture" style={{ maxWidth: "480px", margin: "0 auto", padding: "40px 16px 120px", textAlign: "center" }}>
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          style={{
-            background: "#fff",
-            borderRadius: "24px",
-            padding: "36px 24px",
-            boxShadow: "0 8px 32px rgba(0,0,0,0.08)",
-            border: "1px solid var(--border-color, #e5e7eb)",
-          }}
-        >
-          <div className="spinner" style={{ margin: "0 auto 20px", width: "40px", height: "40px" }} />
-          <h2 style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--text-primary, #111827)", marginBottom: "8px" }}>
-            Uploading {batchProgress.total} Cards...
-          </h2>
-          <p style={{ fontSize: "0.85rem", color: "var(--text-secondary, #6b7280)", marginBottom: "20px" }}>
-            Uploading card images to the background sequential queue ({batchProgress.uploaded}/{batchProgress.total})
-          </p>
+      <div className="capture" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "65vh", padding: "24px", textAlign: "center" }}>
+        <div style={{ width: "72px", height: "72px", borderRadius: "50%", background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.8rem", marginBottom: "18px" }}>
+          <i className="fa-solid fa-cloud-arrow-up fa-bounce" />
+        </div>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, marginBottom: "8px" }}>Uploading Batch Cards</h2>
+        <p style={{ color: "var(--text-secondary, #6b7280)", fontSize: "0.9rem", marginBottom: "20px" }}>
+          Queuing {batchProgress.uploaded} of {batchProgress.total} images...
+        </p>
 
-          <div style={{ width: "100%", height: "8px", background: "#f3f4f6", borderRadius: "999px", overflow: "hidden", marginBottom: "12px" }}>
-            <div style={{ width: `${percent}%`, height: "100%", background: "linear-gradient(90deg, #4f46e5, #06b6d4)", transition: "width 0.3s ease" }} />
-          </div>
-          <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-secondary, #4f46e5)" }}>
-            {percent}% Completed
-          </div>
-        </motion.div>
+        <div style={{ width: "100%", maxWidth: "320px", height: "10px", background: "var(--bg-secondary, #e5e7eb)", borderRadius: "99px", overflow: "hidden", marginBottom: "12px" }}>
+          <div style={{ height: "100%", width: `${percent}%`, background: "linear-gradient(90deg, #7c3aed, #facc15)", transition: "width 0.25s ease" }} />
+        </div>
+        <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "#7c3aed" }}>{percent}% Complete</span>
       </div>
     );
   }
 
-  // ── VIEW: Suggestion / Continuous Scan Hub View ──
+  // ── VIEW: Suggestion Screen (Scan Next Card) ──
   if (stage === "suggestion") {
     return (
-      <div className="capture" style={{ maxWidth: "480px", margin: "0 auto", padding: "20px 16px 120px" }}>
+      <div className="capture" style={{ maxWidth: "440px", margin: "0 auto", padding: "24px 16px 120px" }}>
         <AnimatePresence>
           {showToast && (
             <motion.div
-              initial={{ opacity: 0, y: -20, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.3 }}
               style={{
-                background: "linear-gradient(135deg, #059669, #10b981)",
+                background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
                 color: "#ffffff",
+                padding: "12px 18px",
                 borderRadius: "16px",
-                padding: "16px 20px",
+                boxShadow: "0 8px 24px rgba(16, 185, 129, 0.35)",
                 display: "flex",
                 alignItems: "center",
-                gap: "12px",
-                boxShadow: "0 10px 25px -5px rgba(16, 185, 129, 0.4)",
-                marginBottom: "20px"
+                gap: "10px",
+                marginBottom: "20px",
+                fontSize: "0.9rem",
+                fontWeight: 700,
               }}
             >
-              <div style={{ width: "36px", height: "36px", borderRadius: "50%", background: "rgba(255, 255, 255, 0.25)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.2rem", flexShrink: 0 }}>
-                <i className="fa-solid fa-circle-check" />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>
-                  {sessionCount > 1 ? `${sessionCount} Cards Queued for Processing` : "Card Queued for Processing"}
-                </div>
-                <div style={{ fontSize: "0.8rem", opacity: 0.9 }}>
-                  Processing in the background. Ready contacts will appear on your dashboard.
-                </div>
-              </div>
+              <i className="fa-solid fa-circle-check" style={{ fontSize: "1.2rem" }} />
+              Card queued for extraction!
             </motion.div>
           )}
         </AnimatePresence>
 
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1 }}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
           style={{
             background: "var(--bg-primary, #ffffff)",
             borderRadius: "24px",
-            padding: "26px 22px",
+            padding: "28px 22px",
             boxShadow: "0 8px 32px rgba(0, 0, 0, 0.08)",
             border: "1px solid var(--border-color, #e5e7eb)",
-            textAlign: "center"
+            textAlign: "center",
           }}
         >
           {lastScannedPreview && (
@@ -385,7 +346,7 @@ export default function Capture() {
             </div>
           )}
 
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", background: "rgba(250, 204, 21, 0.15)", color: "#854d0e", padding: "6px 14px", borderRadius: "20px", fontSize: "0.85rem", fontWeight: 700, marginBottom: "12px" }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed", padding: "6px 14px", borderRadius: "20px", fontSize: "0.85rem", fontWeight: 700, marginBottom: "12px" }}>
             <i className="fa-solid fa-list-check" />
             Session Total: {sessionCount} {sessionCount === 1 ? "Card" : "Cards"} Queued
           </div>
@@ -403,7 +364,7 @@ export default function Capture() {
                 type="button"
                 onClick={() => {
                   resetCardBuffers();
-                  setTimeout(() => singleCameraInputRef.current?.click(), 50);
+                  singleCameraInputRef.current?.click();
                 }}
                 className="btn btn-primary btn-wide"
                 style={{ borderRadius: "14px", padding: "13px 18px", fontSize: "0.95rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}
@@ -416,7 +377,7 @@ export default function Capture() {
                 type="button"
                 onClick={() => {
                   resetCardBuffers();
-                  setTimeout(() => doubleFrontCameraInputRef.current?.click(), 50);
+                  doubleFrontCameraInputRef.current?.click();
                 }}
                 className="btn btn-primary btn-wide"
                 style={{ borderRadius: "14px", padding: "13px 18px", fontSize: "0.95rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}
@@ -430,7 +391,7 @@ export default function Capture() {
               type="button"
               onClick={() => {
                 resetCardBuffers();
-                setTimeout(() => galleryInputRef.current?.click(), 50);
+                galleryInputRef.current?.click();
               }}
               className="btn btn-secondary btn-wide"
               style={{ borderRadius: "14px", padding: "13px 18px", fontSize: "0.9rem", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}
@@ -451,25 +412,50 @@ export default function Capture() {
         </motion.div>
 
         {/* Hidden inputs */}
-        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style={{ display: "none" }} ref={singleCameraInputRef} onChange={handleSingleCameraCapture} />
-        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style={{ display: "none" }} ref={doubleFrontCameraInputRef} onChange={handleDoubleFrontCameraCapture} />
-        <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} ref={galleryInputRef} onChange={handleGalleryUpload} />
+        <input type="file" accept="image/*,image/heic,image/heif" capture="environment" style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} ref={singleCameraInputRef} onChange={handleSingleCameraCapture} />
+        <input type="file" accept="image/*,image/heic,image/heif" capture="environment" style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} ref={doubleFrontCameraInputRef} onChange={handleDoubleFrontCameraCapture} />
+        <input type="file" accept="image/*,image/heic,image/heif" multiple style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} ref={galleryInputRef} onChange={handleGalleryUpload} />
       </div>
     );
   }
 
-  // ── If stage is idle, render hidden inputs while autoStart launches native picker ──
-  if (!autoStart) {
-    return <Navigate to="/" replace />;
-  }
-
+  // ── If visited directly, show explicit tap-to-capture buttons (iOS/Android compatible) ──
   return (
-    <div className="capture" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh' }}>
-      <div className="spinner" />
-      {/* Hidden inputs always mounted during autoStart */}
-      <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style={{ display: "none" }} ref={singleCameraInputRef} onChange={handleSingleCameraCapture} />
-      <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style={{ display: "none" }} ref={doubleFrontCameraInputRef} onChange={handleDoubleFrontCameraCapture} />
-      <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} ref={galleryInputRef} onChange={handleGalleryUpload} />
+    <div className="capture" style={{ maxWidth: "440px", margin: "0 auto", padding: "40px 16px 120px", textAlign: "center" }}>
+      <div style={{ width: "64px", height: "64px", borderRadius: "50%", background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.6rem", margin: "0 auto 16px" }}>
+        <i className="fa-solid fa-camera" />
+      </div>
+      <h1 style={{ fontSize: "1.4rem", fontWeight: 800, marginBottom: "8px" }}>Start Card Scan</h1>
+      <p style={{ color: "var(--text-secondary, #6b7280)", fontSize: "0.88rem", marginBottom: "28px" }}>
+        Choose camera capture or upload cards from your photo library.
+      </p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        <button
+          type="button"
+          onClick={() => singleCameraInputRef.current?.click()}
+          className="btn btn-primary btn-wide"
+          style={{ padding: "16px", borderRadius: "16px", fontSize: "1rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}
+        >
+          <i className="fa-solid fa-camera" />
+          Open Camera
+        </button>
+
+        <button
+          type="button"
+          onClick={() => galleryInputRef.current?.click()}
+          className="btn btn-secondary btn-wide"
+          style={{ padding: "16px", borderRadius: "16px", fontSize: "1rem", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}
+        >
+          <i className="fa-solid fa-images" />
+          Upload from Photo Library
+        </button>
+      </div>
+
+      {/* Hidden native inputs */}
+      <input type="file" accept="image/*,image/heic,image/heif" capture="environment" style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} ref={singleCameraInputRef} onChange={handleSingleCameraCapture} />
+      <input type="file" accept="image/*,image/heic,image/heif" capture="environment" style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} ref={doubleFrontCameraInputRef} onChange={handleDoubleFrontCameraCapture} />
+      <input type="file" accept="image/*,image/heic,image/heif" multiple style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} ref={galleryInputRef} onChange={handleGalleryUpload} />
     </div>
   );
 }

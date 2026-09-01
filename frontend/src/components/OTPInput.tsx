@@ -1,0 +1,193 @@
+import React, { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
+
+interface OTPInputProps {
+  length?: number;
+  onComplete: (otp: string) => void;
+  onResend: () => void;
+  error?: string | null;
+  isLoading?: boolean;
+}
+
+export default function OTPInput({
+  length = 6,
+  onComplete,
+  onResend,
+  error = null,
+  isLoading = false,
+}: OTPInputProps) {
+  const [otp, setOtp] = useState<string[]>(Array(length).fill(""));
+  const [timer, setTimer] = useState<number>(60);
+  const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    // Focus first input on mount
+    inputsRef.current[0]?.focus();
+  }, []);
+
+  // 60-second countdown timer
+  useEffect(() => {
+    if (timer === 0) return;
+    const interval = setInterval(() => {
+      setTimer((prev) => prev - 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timer]);
+
+  const handleChange = (index: number, value: string) => {
+    if (isLoading) return;
+    const cleanValue = value.replace(/\D/g, "");
+    if (!cleanValue && value !== "") return;
+
+    const newOtp = [...otp];
+    newOtp[index] = cleanValue.slice(-1);
+    setOtp(newOtp);
+
+    // Auto-advance to next box
+    if (cleanValue && index < length - 1) {
+      inputsRef.current[index + 1]?.focus();
+    }
+
+    // If all digits filled, trigger onComplete
+    if (newOtp.every((digit) => digit !== "")) {
+      onComplete(newOtp.join(""));
+    }
+  };
+
+  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isLoading) return;
+    if (e.key === "Backspace") {
+      if (!otp[index] && index > 0) {
+        inputsRef.current[index - 1]?.focus();
+      } else {
+        const newOtp = [...otp];
+        newOtp[index] = "";
+        setOtp(newOtp);
+      }
+    } else if (e.key === "ArrowLeft" && index > 0) {
+      inputsRef.current[index - 1]?.focus();
+    } else if (e.key === "ArrowRight" && index < length - 1) {
+      inputsRef.current[index + 1]?.focus();
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    if (isLoading) return;
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, length);
+    if (pasted.length > 0) {
+      const otpArray = Array(length).fill("");
+      pasted.split("").forEach((char, idx) => {
+        if (idx < length) otpArray[idx] = char;
+      });
+      setOtp(otpArray);
+      const nextFocus = Math.min(pasted.length, length - 1);
+      inputsRef.current[nextFocus]?.focus();
+
+      if (pasted.length === length) {
+        onComplete(pasted);
+      }
+    }
+  };
+
+  const handleResendClick = () => {
+    if (timer > 0 || isLoading) return;
+    setOtp(Array(length).fill(""));
+    setTimer(60);
+    onResend();
+    inputsRef.current[0]?.focus();
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%" }}>
+      {/* 6-box Segmented Inputs */}
+      <motion.div
+        animate={error ? { x: [-8, 8, -6, 6, -3, 3, 0] } : {}}
+        transition={{ duration: 0.4 }}
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          gap: "8px",
+          marginBottom: "16px",
+          width: "100%",
+        }}
+      >
+        {otp.map((digit, i) => (
+          <input
+            key={i}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={1}
+            value={digit}
+            disabled={isLoading}
+            onChange={(e) => handleChange(i, e.target.value)}
+            onKeyDown={(e) => handleKeyDown(i, e)}
+            onPaste={handlePaste}
+            ref={(el) => {
+              inputsRef.current[i] = el;
+            }}
+            style={{
+              width: "46px",
+              height: "56px",
+              borderRadius: "14px",
+              border: error
+                ? "2px solid #ef4444"
+                : digit
+                ? "2px solid #7c3aed"
+                : "1.5px solid var(--border-color, #e5e7eb)",
+              background: error ? "rgba(239, 68, 68, 0.04)" : "#ffffff",
+              textAlign: "center",
+              fontSize: "1.5rem",
+              fontWeight: 800,
+              color: "var(--text-primary, #111827)",
+              outline: "none",
+              boxShadow: digit
+                ? "0 4px 12px rgba(124, 58, 237, 0.15)"
+                : "0 2px 6px rgba(0,0,0,0.02)",
+              transition: "all 0.2s ease",
+            }}
+          />
+        ))}
+      </motion.div>
+
+      {/* Error Message */}
+      {error && (
+        <p style={{ color: "#ef4444", fontSize: "0.85rem", fontWeight: 600, margin: "0 0 12px 0", textAlign: "center" }}>
+          <i className="fa-solid fa-circle-exclamation" style={{ marginRight: "6px" }} />
+          {error}
+        </p>
+      )}
+
+      {/* Timer & Resend Button */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontSize: "0.85rem", color: "var(--text-secondary, #6b7280)" }}>
+        {timer > 0 ? (
+          <span>
+            Resend code in <strong style={{ color: "var(--text-primary, #111827)" }}>0:{timer < 10 ? `0${timer}` : timer}</strong>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={handleResendClick}
+            disabled={isLoading}
+            style={{
+              background: "none",
+              border: "none",
+              color: "#7c3aed",
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "4px 8px",
+              fontSize: "0.85rem",
+            }}
+          >
+            <i className="fa-brands fa-whatsapp" style={{ color: "#25D366", fontSize: "1rem" }} />
+            Resend OTP on WhatsApp
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

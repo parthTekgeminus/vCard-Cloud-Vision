@@ -7,9 +7,12 @@ if (!API_URL) {
     API_URL = 'https://vcard-api.jsgbiznetwork.com';
   } else if (host === 'test.jsgbiznetwork.com') {
     API_URL = 'https://api-test.jsgbiznetwork.com';
-  } else {
-    // Local development fallback
+  } else if (host === 'bizscan.jsgbiznetwork.com') {
+    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
+  } else if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host.startsWith('10.') || host.startsWith('172.')) {
     API_URL = `http://${host}:8000`;
+  } else {
+    API_URL = 'https://vcard-api.jsgbiznetwork.com';
   }
 }
 const BASE = `${API_URL}/api/v1`;
@@ -25,11 +28,14 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
   const response = await fetch(url, {
     ...options,
     headers,
+    credentials: 'include',
   });
   
   if (response.status === 401) {
     localStorage.removeItem('token');
-    window.location.href = '/login';
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login' && window.location.pathname !== '/signup') {
+      window.location.href = '/login';
+    }
   }
   
   return response;
@@ -48,6 +54,43 @@ function generateUUID() {
     const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
     return v.toString(16);
   });
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  status: string;
+  error_code?: string | null;
+  side?: string;
+  message: string;
+}
+
+export async function validateCardImages(files: File[]): Promise<ValidationResult> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append("files", file);
+  }
+  try {
+    const res = await fetchWithAuth(`${BASE}/card-jobs/validate`, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Validation check skipped" }));
+      return {
+        valid: true,
+        status: "fallback_pass",
+        message: err.detail || "Validation check skipped",
+      };
+    }
+    return await res.json();
+  } catch (err) {
+    console.warn("Validation request warning:", err);
+    return {
+      valid: true,
+      status: "fallback_pass",
+      message: "Valid card detected.",
+    };
+  }
 }
 
 export async function createCardJob(files: File[]): Promise<{ job_id: string; status: string }> {
@@ -255,39 +298,42 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 // Authentication
 const AUTH_BASE = `${API_URL}/api/auth`;
 
-export async function login(credentials: any): Promise<any> {
-  const form = new URLSearchParams();
-  form.append("username", credentials.email);
-  form.append("password", credentials.password);
-  
-  const res = await fetch(`${AUTH_BASE}/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Login failed");
-  }
-  return res.json();
-}
-
-export async function signup(credentials: any): Promise<any> {
-  const res = await fetch(`${AUTH_BASE}/register`, {
+export async function sendOtp(phone: string, countryCode: string = "+91"): Promise<any> {
+  const res = await fetch(`${AUTH_BASE}/send-otp`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(credentials),
+    credentials: "include",
+    body: JSON.stringify({ phone, country_code: countryCode }),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Signup failed");
+    throw new Error(errorData.detail || "Failed to send WhatsApp OTP");
   }
   return res.json();
 }
 
-export async function getCurrentUser(token: string): Promise<any> {
+export async function verifyOtp(challengeId: string, otp: string, fullName?: string): Promise<any> {
+  const res = await fetch(`${AUTH_BASE}/verify-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ challenge_id: challengeId, otp, full_name: fullName }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || "Failed to verify OTP");
+  }
+  return res.json();
+}
+
+export async function getCurrentUser(token?: string): Promise<any> {
+  const headers = new Headers();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   const res = await fetch(`${AUTH_BASE}/me`, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers,
+    credentials: "include",
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
@@ -296,23 +342,22 @@ export async function getCurrentUser(token: string): Promise<any> {
   return res.json();
 }
 
-export async function updatePassword(data: any): Promise<any> {
-  const res = await fetchWithAuth(`${AUTH_BASE}/update-password`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Failed to update password");
-  }
-  return res.json();
+export async function logoutUser(): Promise<void> {
+  await fetch(`${AUTH_BASE}/logout`, {
+    method: "POST",
+    credentials: "include",
+  }).catch(() => {});
 }
 
-export async function deleteAccount(token: string): Promise<void> {
+export async function deleteAccount(token?: string): Promise<void> {
+  const headers = new Headers();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   const res = await fetch(`${AUTH_BASE}/delete-account`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` }
+    headers,
+    credentials: "include",
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));

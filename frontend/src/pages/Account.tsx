@@ -1,50 +1,29 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
-import { updatePassword as apiUpdatePassword, getDashboardStats } from "../api";
-import { useNavigate, Link } from "react-router-dom";
+import { getDashboardStats } from "../api";
+import { useNavigate } from "react-router-dom";
 import type { DashboardStats } from "../types";
 
 export default function Account() {
   const { user, deleteAccount, logout } = useAuth();
   const navigate = useNavigate();
-  const [oldPassword, setOldPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
     getDashboardStats()
       .then(setStats)
-      .catch(() => { });
+      .catch(() => {});
   }, []);
 
-  const handleUpdatePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setUpdating(true);
-    setError("");
-    setMsg("");
-    try {
-      await apiUpdatePassword({ old_password: oldPassword, new_password: newPassword });
-      setMsg("Password updated successfully.");
-      setOldPassword("");
-      setNewPassword("");
-    } catch (err: any) {
-      setError(err.message || "Failed to update password.");
-    } finally {
-      setUpdating(false);
-    }
-  };
-
   const handleDelete = async () => {
-    if (confirm("Are you sure you want to delete your account? This action cannot be undone.")) {
+    if (confirm("Are you sure you want to delete your account? This action cannot be undone and will remove your saved business cards.")) {
       await deleteAccount();
       navigate("/login");
     }
   };
 
-  const userInitial = user?.full_name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || "U";
+  const userInitial = user?.full_name?.[0]?.toUpperCase() || user?.phone?.[user.phone.length - 1] || "U";
+  const displayPhone = user?.phone ? (user.phone.startsWith("+") ? user.phone : `+${user.phone}`) : "No phone linked";
 
   return (
     <div style={{ maxWidth: "680px", margin: "0 auto", padding: "20px 16px 120px" }}>
@@ -77,7 +56,7 @@ export default function Account() {
           width: "80px",
           height: "80px",
           borderRadius: "50%",
-          background: "linear-gradient(135deg, var(--accent-secondary, #4f46e5), #6366f1)",
+          background: "linear-gradient(135deg, var(--accent-secondary, #7c3aed), #8b5cf6)",
           color: "#ffffff",
           fontSize: "2rem",
           fontWeight: 800,
@@ -85,7 +64,7 @@ export default function Account() {
           alignItems: "center",
           justifyContent: "center",
           marginBottom: "12px",
-          boxShadow: "0 8px 24px rgba(79, 70, 229, 0.25)",
+          boxShadow: "0 8px 24px rgba(124, 58, 237, 0.25)",
           border: "4px solid #ffffff",
           position: "relative",
           zIndex: 1
@@ -94,113 +73,77 @@ export default function Account() {
         </div>
 
         <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--text-primary, #111827)", marginBottom: "4px" }}>
-          {user?.full_name || "BizScan User"}
+          {user?.full_name || "BizScan Member"}
         </h1>
-        <p style={{ fontSize: "0.9rem", color: "var(--text-secondary, #6b7280)", marginBottom: "16px" }}>
-          {user?.email}
-        </p>
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--text-secondary, #6b7280)", fontSize: "0.95rem", marginBottom: "16px" }}>
+          <i className="fa-brands fa-whatsapp" style={{ color: "#25D366", fontSize: "1.1rem" }} />
+          <span>{displayPhone}</span>
+        </div>
 
         <div style={{
           display: "inline-flex",
           alignItems: "center",
           gap: "6px",
           padding: "4px 12px",
-          background: "rgba(250, 204, 21, 0.15)",
-          color: "#854d0e",
+          background: "rgba(37, 211, 102, 0.12)",
+          color: "#15803d",
           borderRadius: "9999px",
           fontSize: "0.75rem",
           fontWeight: 700,
           textTransform: "uppercase",
           letterSpacing: "0.05em"
         }}>
-          <i className="fa-solid fa-shield-halved" style={{ fontSize: "0.7rem" }} />
-          Active Account
+          <i className="fa-solid fa-circle-check" style={{ fontSize: "0.7rem" }} />
+          Verified WhatsApp Account
         </div>
       </div>
-      
-      {/* Password Management */}
+
+      {/* Account Info Box */}
       <div style={{
         background: "#ffffff",
         borderRadius: "20px",
-        padding: "24px",
+        padding: "22px 20px",
         border: "1px solid var(--border-color, #e5e7eb)",
         boxShadow: "0 2px 12px rgba(0,0,0,0.04)",
         marginBottom: "20px"
       }}>
-        <h3 style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text-primary, #111827)", marginBottom: "16px", display: "flex", alignItems: "center", gap: "8px" }}>
-          <i className="fa-solid fa-lock" style={{ color: "var(--accent-secondary, #4f46e5)", fontSize: "0.95rem" }} />
-          Security & Password
+        <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-primary, #111827)", marginBottom: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
+          <i className="fa-solid fa-shield-halved" style={{ color: "#7c3aed" }} />
+          Authentication & Session
         </h3>
 
-        {error && (
-          <div style={{ padding: "12px", borderRadius: "12px", background: "#fef2f2", color: "#dc2626", fontSize: "0.875rem", marginBottom: "16px", border: "1px solid #fee2e2" }}>
-            {error}
-          </div>
-        )}
-        {msg && (
-          <div style={{ padding: "12px", borderRadius: "12px", background: "#f0fdf4", color: "#16a34a", fontSize: "0.875rem", marginBottom: "16px", border: "1px solid #dcfce7" }}>
-            {msg}
-          </div>
-        )}
-
-        <form onSubmit={handleUpdatePassword} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-          <div>
-            <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-secondary, #4b5563)", marginBottom: "6px" }}>
-              Current Password
-            </label>
-            <input
-              type="password"
-              placeholder="Enter current password"
-              value={oldPassword}
-              onChange={(e) => setOldPassword(e.target.value)}
-              required
-              style={{
-                width: "100%",
-                padding: "12px 16px",
-                borderRadius: "12px",
-                border: "1px solid #d1d5db",
-                background: "#f9fafb",
-                fontSize: "0.95rem"
-              }}
-            />
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "#f9fafb", borderRadius: "12px" }}>
+            <span style={{ fontSize: "0.85rem", color: "#6b7280", fontWeight: 600 }}>Login Method</span>
+            <span style={{ fontSize: "0.85rem", color: "#111827", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
+              <i className="fa-brands fa-whatsapp" style={{ color: "#25D366" }} />
+              WhatsApp OTP
+            </span>
           </div>
 
-          <div>
-            <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-secondary, #4b5563)", marginBottom: "6px" }}>
-              New Password
-            </label>
-            <input
-              type="password"
-              placeholder="Enter new password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              style={{
-                width: "100%",
-                padding: "12px 16px",
-                borderRadius: "12px",
-                border: "1px solid #d1d5db",
-                background: "#f9fafb",
-                fontSize: "0.95rem"
-              }}
-            />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "#f9fafb", borderRadius: "12px" }}>
+            <span style={{ fontSize: "0.85rem", color: "#6b7280", fontWeight: 600 }}>Session Persistence</span>
+            <span style={{ fontSize: "0.85rem", color: "#059669", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
+              <i className="fa-solid fa-infinity" />
+              Permanent (1 Year)
+            </span>
           </div>
 
-          <button
-            type="submit"
-            disabled={updating}
-            className="btn btn-primary"
-            style={{ marginTop: "4px", padding: "12px 20px", borderRadius: "12px", fontWeight: 600 }}
-          >
-            {updating ? "Updating..." : "Update Password"}
-          </button>
-        </form>
+          {stats && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "#f9fafb", borderRadius: "12px" }}>
+              <span style={{ fontSize: "0.85rem", color: "#6b7280", fontWeight: 600 }}>Total Cards Stored</span>
+              <span style={{ fontSize: "0.85rem", color: "#111827", fontWeight: 700 }}>
+                {stats.total_contacts} Contacts
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Sign Out Button */}
       <button
-        onClick={() => {
-          logout();
+        onClick={async () => {
+          await logout();
           navigate("/login");
         }}
         style={{
@@ -218,7 +161,7 @@ export default function Account() {
           gap: "8px",
           cursor: "pointer",
           marginBottom: "20px",
-          boxShadow: "0 2px 8px rgba(220, 38, 38, 0.06)",
+          boxShadow: "0 2px 8px rgba(220, 38, 26, 0.06)",
           transition: "all 0.2s"
         }}
       >

@@ -1,15 +1,21 @@
 import { createContext, useState, useEffect, ReactNode, useContext } from "react";
-import { updatePassword, deleteAccount as apiDeleteAccount, login as apiLogin, signup as apiSignup, getCurrentUser } from "../api";
-import { User, LoginCredentials, SignupCredentials } from "../types";
+import {
+  sendOtp as apiSendOtp,
+  verifyOtp as apiVerifyOtp,
+  getCurrentUser,
+  logoutUser,
+  deleteAccount as apiDeleteAccount,
+} from "../api";
+import { User, SendOtpResponse, VerifyOtpResponse } from "../types";
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (credentials: LoginCredentials) => Promise<void>;
-  signup: (credentials: SignupCredentials) => Promise<void>;
-  logout: () => void;
+  sendOtp: (phone: string, countryCode?: string) => Promise<SendOtpResponse["data"]>;
+  verifyOtp: (challengeId: string, otp: string, fullName?: string) => Promise<VerifyOtpResponse>;
+  logout: () => Promise<void>;
   deleteAccount: () => Promise<void>;
 }
 
@@ -19,19 +25,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(localStorage.getItem("token"));
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const isAuthenticated = !!token;
+  const isAuthenticated = !!user || !!token;
 
   useEffect(() => {
     async function loadUser() {
-      if (!token) {
-        setIsLoading(false);
-        return;
-      }
       try {
-        const u = await getCurrentUser(token);
+        // Tries token from localStorage, or HTTP-only persistent cookie automatically
+        const u = await getCurrentUser(token || undefined);
         setUser(u);
       } catch (err) {
         setToken(null);
+        setUser(null);
         localStorage.removeItem("token");
       } finally {
         setIsLoading(false);
@@ -40,34 +44,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loadUser();
   }, [token]);
 
-  const login = async (credentials: LoginCredentials) => {
-    const res = await apiLogin(credentials);
-    setToken(res.access_token);
-    localStorage.setItem("token", res.access_token);
+  const sendOtp = async (phone: string, countryCode: string = "+91") => {
+    const res = await apiSendOtp(phone, countryCode);
+    return res.data;
   };
 
-  const signup = async (credentials: SignupCredentials) => {
-    await apiSignup(credentials);
-    // Auto-login after successful registration
-    const res = await apiLogin({ email: credentials.email, password: credentials.password });
+  const verifyOtp = async (challengeId: string, otp: string, fullName?: string) => {
+    const res: VerifyOtpResponse = await apiVerifyOtp(challengeId, otp, fullName);
     setToken(res.access_token);
+    setUser(res.user);
     localStorage.setItem("token", res.access_token);
+    return res;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await logoutUser();
     setUser(null);
     setToken(null);
     localStorage.removeItem("token");
   };
 
   const deleteAccount = async () => {
-    if (!token) return;
-    await apiDeleteAccount(token);
-    logout();
+    if (token) {
+      await apiDeleteAccount(token);
+    }
+    await logout();
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, isAuthenticated, isLoading, login, signup, logout, deleteAccount }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        isAuthenticated,
+        isLoading,
+        sendOtp,
+        verifyOtp,
+        logout,
+        deleteAccount,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

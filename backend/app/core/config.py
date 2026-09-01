@@ -17,11 +17,20 @@ class Settings(BaseModel):
     MONGODB_DB_NAME: str = os.environ.get(
         "MONGODB_DB_NAME", "visiting_card_extractor")
 
-    # Security
+    # Security & Long-Lived Auth (One-Time Login)
     SECRET_KEY: str = os.environ.get(
         "SECRET_KEY", "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7")
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 365  # 365 days (1 year persistent session)
+
+    # MSG91 WhatsApp OTP Configuration
+    MSG91_AUTHKEY: Optional[str] = os.environ.get("MSG91_AUTHKEY")
+    MSG91_BULK_ENDPOINT: str = os.environ.get(
+        "MSG91_BULK_ENDPOINT", "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/")
+    MSG91_INTEGRATED_NUMBER: Optional[str] = os.environ.get("MSG91_INTEGRATED_NUMBER")
+    MSG91_OTP_NAMESPACE: Optional[str] = os.environ.get("MSG91_OTP_NAMESPACE")
+    MSG91_TEMPLATE_NAME: str = os.environ.get("MSG91_TEMPLATE_NAME", "otp")
+    DEV_FIXED_OTP: Optional[str] = os.environ.get("DEV_FIXED_OTP", "123456")
 
     # Groq (extraction.py — ambiguous field resolution)
     GROQ_API_KEY: Optional[str] = os.environ.get("GROQ_API_KEY")
@@ -53,8 +62,16 @@ class Settings(BaseModel):
 
     # Inngest Background Job Orchestration
     INNGEST_APP_ID: str = os.environ.get("INNGEST_APP_ID", "bizscan")
-    INNGEST_EVENT_KEY: Optional[str] = os.environ.get("INNGEST_EVENT_KEY")
-    INNGEST_SIGNING_KEY: Optional[str] = os.environ.get("INNGEST_SIGNING_KEY")
+    INNGEST_EVENT_KEY: Optional[str] = (
+        os.environ.get("INNGEST_EVENT_KEY").strip()
+        if os.environ.get("INNGEST_EVENT_KEY") and not os.environ.get("INNGEST_EVENT_KEY").strip().startswith("#")
+        else None
+    )
+    INNGEST_SIGNING_KEY: Optional[str] = (
+        os.environ.get("INNGEST_SIGNING_KEY").strip()
+        if os.environ.get("INNGEST_SIGNING_KEY") and not os.environ.get("INNGEST_SIGNING_KEY").strip().startswith("#")
+        else None
+    )
     INNGEST_IS_PRODUCTION: bool = os.environ.get("INNGEST_IS_PRODUCTION", "false").lower() == "true"
     INNGEST_CONCURRENCY_LIMIT: int = int(os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))
 

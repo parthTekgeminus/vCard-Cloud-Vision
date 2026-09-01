@@ -195,18 +195,23 @@ body {
   border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
-  justify-content: space-around;
-  padding: 0 8px;
+  justify-content: space-between;
+  padding: 0 4px;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   z-index: 100;
+  max-width: 100vw;
+  box-sizing: border-box;
 }
 
 .tab-item {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 6px 12px;
+  padding: 6px 2px;
   text-decoration: none;
   color: var(--text-tertiary);
   font-size: 0.65rem;
@@ -214,6 +219,7 @@ body {
   transition: color 0.2s;
   position: relative;
   -webkit-tap-highlight-color: transparent;
+  text-align: center;
 }
 
 .tab-item.active {
@@ -232,11 +238,16 @@ body {
 .tab-item-label {
   font-size: 0.65rem;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
-/* FAB placeholder in tab bar */
-.tab-fab-spacer {
-  width: 56px;
+/* FAB placeholder in tab bar - exactly centered slot */
+.tab-fab-spacer,
+.tab-spacer {
+  flex: 0 0 68px;
+  width: 68px;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* ================================================================
@@ -244,10 +255,14 @@ body {
    ================================================================ */
 .fab-container {
   position: fixed;
-  bottom: calc(var(--tab-bar-h) - 40px);
+  bottom: calc(var(--tab-bar-h) - 38px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
 }
 
 .fab-button {

@@ -15,7 +15,7 @@ from app.services.vision_ocr import extract_text_from_image
 from app.services.normalization import normalize_ocr_text
 from app.services.parsers import run_deterministic_parsers
 from app.services.extraction import extract_ambiguous_fields
-from app.services.validation import validate_is_card
+from app.services.validation import validate_is_card, validate_card_image
 from app.services.logo_extractor import extract_logo_from_image
 from app.services.storage_service import get_card_image_bytes
 from app.schemas.contact import DraftContact, Source, ProcessingMeta
@@ -129,30 +129,29 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         logger.error("Failed to load image bytes for job %s: %s", job_id, exc)
         raise exc  # Retryable if transient S3 / network issue
 
-    # 3. Quality Check
+    # 3. Card & Quality Validation
     side_labels = ["front", "back"]
     for idx, img_bytes in enumerate(images):
-        quality = assess_image_quality(img_bytes)
-        if not quality["ok"]:
-            side = side_labels[idx] if idx < len(side_labels) else f"image {idx+1}"
-            logger.warning("Quality check failed on %s side for job %s: %s", side, job_id, quality["issues"])
+        side = side_labels[idx] if idx < len(side_labels) else f"image {idx+1}"
+        val_res = validate_card_image(img_bytes)
+        if not val_res["valid"]:
+            logger.warning("Validation failed on %s side for job %s: %s (%s)", side, job_id, val_res["validation_status"], val_res["error_code"])
             await job_repo.update_job_status(
                 user_id,
                 job_id,
                 "failed",
                 {
-                    "error": "image_quality",
+                    "error": val_res["validation_status"],
                     "warnings": [
                         {
-                            "code": issue.upper(),
+                            "code": val_res["error_code"] or "VALIDATION_FAILED",
                             "field": f"image ({side} side)",
-                            "message": f"{side.capitalize()} side: {QUALITY_ISSUE_MESSAGES.get(issue, issue)}"
+                            "message": val_res["message"]
                         }
-                        for issue in quality["issues"]
                     ]
                 }
             )
-            return {"status": "failed", "reason": "image_quality", "job_id": job_id}
+            return {"status": "failed", "reason": val_res["validation_status"], "error_code": val_res["error_code"], "job_id": job_id}
 
     # 4. Multilingual Google Cloud Vision OCR
     await job_repo.update_job_status(user_id, job_id, "ocr_processing")

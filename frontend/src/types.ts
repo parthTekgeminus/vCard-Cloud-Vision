@@ -134,6 +134,7 @@ export interface DashboardStats {
   total_scans: number;
   scans_today: number;
   review_required_count?: number;
+  failed_count?: number;
   queued_count?: number;
   pending_count?: number;
   pending_jobs?: CardJob[];
@@ -151,16 +152,28 @@ export interface ContactsListResponse {
 
 export interface User {
   id: string;
-  email: string;
+  phone?: string;
+  email?: string;
   full_name?: string;
+  is_verified?: boolean;
 }
-export interface LoginCredentials {
-  email: string;
-  password: string;
+
+export interface SendOtpResponse {
+  success: boolean;
+  message: string;
+  data: {
+    challenge_id: string;
+    phone: string;
+    is_dev?: boolean;
+  };
 }
-export interface SignupCredentials {
-  email: string;
-  password: string;
-  full_name?: string;
+
+export interface VerifyOtpResponse {
+  success: boolean;
+  message: string;
+  access_token: string;
+  token_type: string;
+  user: User;
+  is_new_user: boolean;
 }
 

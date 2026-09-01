@@ -39,34 +39,57 @@ async def verify_user(user_id: str) -> bool:
     return result.modified_count > 0
 
 
+async def get_user_by_phone(phone: str) -> Optional[dict]:
+    db = _get_db()
+    # Normalize phone to digits
+    clean_phone = "".join(filter(str.isdigit, phone))
+    return await db.users.find_one({
+        "$or": [
+            {"phone": phone},
+            {"phone": clean_phone},
+            {"phone": f"+{clean_phone}"},
+        ]
+    })
+
+
+async def find_or_create_user_by_phone(phone: str, full_name: Optional[str] = None) -> tuple[dict, bool]:
+    """
+    Finds existing user by phone or creates a new one upon verified OTP.
+    Returns (user_dict, is_new_user).
+    """
+    db = _get_db()
+    clean_phone = "".join(filter(str.isdigit, phone))
+    existing = await get_user_by_phone(clean_phone)
+    if existing:
+        if full_name:
+            await db.users.update_one({"id": existing["id"]}, {"$set": {"full_name": full_name}})
+            existing["full_name"] = full_name
+        return existing, False
+
+    user_id = str(uuid.uuid4())
+    new_user = {
+        "id": user_id,
+        "phone": clean_phone,
+        "email": f"{clean_phone}@vcard.jsgbiznetwork.com",
+        "full_name": full_name or f"User {clean_phone[-4:]}",
+        "is_active": True,
+        "is_verified": True,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.users.insert_one(new_user)
+    return new_user, True
+
+
+async def update_user_profile(user_id: str, updates: dict) -> Optional[dict]:
+    db = _get_db()
+    allowed_updates = {k: v for k, v in updates.items() if k in ["full_name", "email", "phone"]}
+    if allowed_updates:
+        await db.users.update_one({"id": user_id}, {"$set": allowed_updates})
+    return await get_user_by_id(user_id)
+
+
 async def delete_user(user_id: str) -> bool:
     db = _get_db()
     result = await db.users.delete_one({"id": user_id})
     return result.deleted_count > 0
 
-
-async def update_user_password(user_id: str, new_hashed_password: str) -> bool:
-    db = _get_db()
-    result = await db.users.update_one(
-        {"id": user_id},
-        {"$set": {"hashed_password": new_hashed_password}}
-    )
-    return result.modified_count > 0
-
-
-async def set_password_reset_otp(email: str, otp: str, expires_at: datetime) -> bool:
-    db = _get_db()
-    result = await db.users.update_one(
-        {"email": email},
-        {"$set": {"reset_otp": otp, "reset_otp_expires_at": expires_at.isoformat()}}
-    )
-    return result.modified_count > 0
-
-
-async def clear_password_reset_otp(email: str) -> bool:
-    db = _get_db()
-    result = await db.users.update_one(
-        {"email": email},
-        {"$unset": {"reset_otp": "", "reset_otp_expires_at": ""}}
-    )
-    return result.modified_count > 0

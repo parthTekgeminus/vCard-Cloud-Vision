@@ -28,7 +28,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <BrowserRouter basename="/">
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
+          <Route path="/signup" element={<Login />} />
 
           <Route element={<App />}>
             <Route index element={<Dashboard />} />

@@ -9,7 +9,7 @@ from app.schemas.contact import CardJob, DraftContact, ProcessingMeta, ApproveRe
 from app.services.quality import assess_image_quality
 from app.services.parsers import run_deterministic_parsers
 from app.services.extraction import extract_ambiguous_fields
-from app.services.validation import validate_is_card
+from app.services.validation import validate_is_card, validate_card_image
 from app.repositories import job_repo, contact_repo
 from app.services.vision_ocr import extract_text_from_image
 from app.services.logo_extractor import extract_logo_base64
@@ -98,19 +98,30 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         job_dict["intermediate_data"] = {}
 
     try:
-        # ── Step 1: Quality Check ──
-        timer.step_start("Quality Check")
+        # ── Step 1: Visual & Quality Card Validation ──
+        timer.step_start("Card & Quality Validation")
         side_labels = ["front", "back"]
         for idx, img_bytes in enumerate(images):
-            quality = assess_image_quality(img_bytes)
-            if not quality["ok"]:
-                side = side_labels[idx] if idx < len(
-                    side_labels) else f"image {idx+1}"
-                timer.step_fail(f"quality issues on {side} side: {quality['issues']}")
-                await job_repo.update_job_status(user_id, job_dict.get("job_id"), "failed", {"error": "image_quality", "warnings": [{"code": issue.upper(), "field": f"image ({side} side)", "message": f"{side.capitalize()} side: {QUALITY_ISSUE_MESSAGES.get(issue, issue)}"} for issue in quality["issues"]]})
+            side = side_labels[idx] if idx < len(side_labels) else f"image {idx+1}"
+            val_res = validate_card_image(img_bytes)
+            if not val_res["valid"]:
+                timer.step_fail(f"validation failed on {side} side: {val_res['validation_status']} ({val_res['error_code']})")
+                await job_repo.update_job_status(
+                    user_id,
+                    job_dict.get("job_id"),
+                    "failed",
+                    {
+                        "error": val_res["validation_status"],
+                        "warnings": [{
+                            "code": val_res["error_code"] or "VALIDATION_FAILED",
+                            "field": f"image ({side} side)",
+                            "message": val_res["message"]
+                        }]
+                    }
+                )
                 timer.pipeline_end("failed")
                 return
-        timer.step_end(f"images={len(images)}, all passed")
+        timer.step_end(f"images={len(images)}, all passed visual validation")
 
         # ── Step 2: OCR Processing ──
         timer.step_start("OCR Processing")
@@ -325,6 +336,73 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         return
 
 import httpx
+
+
+@router.post("/validate")
+async def validate_uploaded_cards(
+    files: list[UploadFile] = File(..., description="One or two images to validate"),
+    current_user: dict = Depends(get_current_active_user)
+):
+    """
+    Pre-flight validation for captured or uploaded card images.
+    Detects:
+      - Multiple cards in a single image frame (card_count >= 2)
+      - Non-card / random images (not_a_card)
+      - Poor quality / blurriness / dark lighting
+    """
+    if not files:
+        raise HTTPException(400, "No image files provided.")
+    if len(files) > 2:
+        raise HTTPException(400, "Maximum 2 images allowed (front and back).")
+
+    side_labels = ["front", "back"]
+    for idx, f in enumerate(files):
+        side = side_labels[idx] if idx < len(side_labels) else f"image_{idx+1}"
+        if f.content_type not in ALLOWED_TYPES:
+            return {
+                "valid": False,
+                "status": "unsupported_type",
+                "error_code": "UNSUPPORTED_TYPE",
+                "side": side,
+                "message": f"Unsupported file type ({f.content_type}). Please upload a JPG, PNG, or WebP photo."
+            }
+        data = await f.read()
+        if len(data) > 10 * 1024 * 1024:
+            return {
+                "valid": False,
+                "status": "file_too_large",
+                "error_code": "FILE_TOO_LARGE",
+                "side": side,
+                "message": "File size exceeds 10MB limit."
+            }
+        try:
+            with PIL.Image.open(io.BytesIO(data)) as img:
+                img_exif = PIL.ImageOps.exif_transpose(img)
+                if img_exif is not img:
+                    out = io.BytesIO()
+                    img_exif.save(out, format=img.format or "JPEG")
+                    data = out.getvalue()
+        except Exception as e:
+            logger.warning("Failed EXIF normalization: %s", e)
+
+        val_res = validate_card_image(data)
+        if not val_res["valid"]:
+            return {
+                "valid": False,
+                "status": val_res["validation_status"],
+                "error_code": val_res["error_code"],
+                "side": side,
+                "message": val_res["message"]
+            }
+
+    return {
+        "valid": True,
+        "status": "valid_single_card",
+        "error_code": None,
+        "side": "all",
+        "message": "Valid card detected."
+    }
+
 
 @router.post("/draft")
 async def create_draft_job(

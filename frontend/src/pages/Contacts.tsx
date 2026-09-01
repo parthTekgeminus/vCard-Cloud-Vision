@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { getContacts, getStarredContacts, deleteContact, updateContact } from "../api";
 import type { Contact } from "../types";
 
@@ -12,6 +12,7 @@ function ContactAvatar({ contact, initials }: { contact: Contact, initials: stri
 }
 
 export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred' }) {
+  const navigate = useNavigate();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
@@ -125,9 +126,17 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
               .slice(0, 2);
 
             return (
-              <div className="contact-card" key={c.contact_id}>
+              <div
+                className="contact-card"
+                key={c.contact_id}
+                onClick={() => navigate(`/contacts/${c.contact_id}`)}
+                style={{ cursor: "pointer" }}
+              >
                 {deleteConfirm === c.contact_id && (
-                  <div className="delete-overlay">
+                  <div
+                    className="delete-overlay"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <p>Delete this contact?</p>
                     <div className="delete-actions">
                       <button className="btn btn-danger btn-sm" onClick={() => handleDelete(c.contact_id)}>
@@ -141,26 +150,43 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
                 )}
                 <div className="contact-card-top">
                   <ContactAvatar contact={c} initials={initials} />
-                  <div style={{ display: 'flex', gap: '4px' }}>
+                  <div style={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
                     <button
                       className="btn btn-ghost btn-sm"
                       onClick={(e) => {
+                        e.stopPropagation();
                         e.preventDefault();
                         handleToggleStar(c.contact_id, !c.is_starred);
                       }}
                       aria-label="Toggle Star"
-                      style={{ color: c.is_starred ? '#facc15' : 'var(--text-tertiary)' }}
+                      title={c.is_starred ? "Remove Star" : "Star Contact"}
+                      style={{ color: c.is_starred ? '#facc15' : 'var(--text-tertiary)', padding: '6px 8px' }}
                     >
                       <i className={c.is_starred ? "fa-solid fa-star" : "fa-regular fa-star"}></i>
                     </button>
                     <button
                       className="btn btn-ghost btn-sm"
                       onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        navigate(`/contacts/${c.contact_id}?mode=edit`);
+                      }}
+                      aria-label="Edit Contact"
+                      title="Edit Contact"
+                      style={{ color: 'var(--text-tertiary)', padding: '6px 8px' }}
+                    >
+                      <i className="fa-solid fa-pen"></i>
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
                         e.preventDefault();
                         setDeleteConfirm(c.contact_id);
                       }}
                       aria-label="Delete contact"
-                      style={{ color: 'var(--text-tertiary)' }}
+                      title="Delete Contact"
+                      style={{ color: 'var(--text-tertiary)', padding: '6px 8px' }}
                     >
                       <i className="fa-solid fa-trash"></i>
                     </button>
@@ -169,7 +195,7 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
                 <h3 className="contact-card-name">{name}</h3>
                 {jobTitle && <p className="contact-card-title">{jobTitle}</p>}
                 {company && <p className="contact-card-company">{company}</p>}
-                <div className="contact-card-details">
+                <div className="contact-card-details" style={{ marginBottom: 0 }}>
                   {email && (
                     <span className="contact-detail">
                       <span className="detail-icon"><i className="fa-solid fa-envelope"></i></span> {email}
@@ -181,9 +207,6 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
                     </span>
                   )}
                 </div>
-                <Link to={`/contacts/${c.contact_id}`} className="btn btn-secondary btn-sm contact-card-edit">
-                  Edit Contact
-                </Link>
               </div>
             );
           })}

@@ -174,6 +174,10 @@ async def get_dashboard_stats(user_id: str) -> dict:
         {"user_id": user_id, "status": "review_required"}
     )
 
+    failed_count = await db.card_jobs.count_documents(
+        {"user_id": user_id, "status": "failed"}
+    )
+
     queued_count = await db.card_jobs.count_documents(
         {"user_id": user_id, "status": {"$in": ["queued", "quality_check", "cropping", "ocr_processing", "extracting"]}}
     )
@@ -181,7 +185,7 @@ async def get_dashboard_stats(user_id: str) -> dict:
     pending_jobs_cursor = db.card_jobs.find(
         {
             "user_id": user_id,
-            "status": "review_required"
+            "status": {"$in": ["review_required", "failed", "queued", "quality_check", "cropping", "ocr_processing", "extracting"]}
         },
         {"_id": 0}
     ).sort("created_at", -1).limit(50)
@@ -193,6 +197,7 @@ async def get_dashboard_stats(user_id: str) -> dict:
         "total_scans": total_scans,
         "scans_today": scans_today,
         "review_required_count": review_required_count,
+        "failed_count": failed_count,
         "queued_count": queued_count,
         "pending_count": pending_count,
         "pending_jobs": pending_jobs,
