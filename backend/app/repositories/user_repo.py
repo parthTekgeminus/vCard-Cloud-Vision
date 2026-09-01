@@ -70,7 +70,7 @@ async def find_or_create_user_by_phone(phone: str, full_name: Optional[str] = No
     new_user = {
         "id": user_id,
         "phone": clean_phone,
-        "email": f"{clean_phone}@vcard.jsgbiznetwork.com",
+        "email": f"{clean_phone}@bizscan.jsgbiznetwork.com",
         "full_name": full_name or f"User {clean_phone[-4:]}",
         "is_active": True,
         "is_verified": True,

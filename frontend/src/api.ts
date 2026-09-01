@@ -3,16 +3,16 @@ import type { CardJob, DraftContact, Contact, ContactUpdate, ContactsListRespons
 let API_URL = import.meta.env.VITE_API_URL;
 if (!API_URL) {
   const host = window.location.hostname;
-  if (host === 'vcard.jsgbiznetwork.com') {
-    API_URL = 'https://vcard-api.jsgbiznetwork.com';
+  if (host === 'bizscan.jsgbiznetwork.com') {
+    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
   } else if (host === 'test.jsgbiznetwork.com') {
     API_URL = 'https://api-test.jsgbiznetwork.com';
-  } else if (host === 'bizscan.jsgbiznetwork.com') {
-    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
+  } else if (host === 'vcard.jsgbiznetwork.com') {
+    API_URL = 'https://vcard-api.jsgbiznetwork.com';
   } else if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host.startsWith('10.') || host.startsWith('172.')) {
     API_URL = `http://${host}:8000`;
   } else {
-    API_URL = 'https://vcard-api.jsgbiznetwork.com';
+    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
   }
 }
 const BASE = `${API_URL}/api/v1`;
