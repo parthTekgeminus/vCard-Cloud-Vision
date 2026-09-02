@@ -1,108 +1,520 @@
 /* ================================================================
-   Capture Page / Card Sides — iOS Style
+   BizScan — Premium Scanner Camera UI
+   Industry-grade viewfinder & controls (Adobe Scan / Lens quality)
    ================================================================ */
-.card-sides {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  margin-bottom: 24px;
-}
 
-.card-side {
-  background: var(--card);
-  border: 2px dashed rgba(142, 142, 147, 0.2);
-  border-radius: var(--radius);
-  padding: 16px;
+/* ── Full-screen dark scanner shell ── */
+.camscanner-container {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
   display: flex;
   flex-direction: column;
-  transition: all 0.25s ease;
-  box-shadow: var(--shadow-card);
+  background: #0a0a0a;
+  overflow: hidden;
+  font-family: 'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-.card-side.has-image {
-  border-style: solid;
-  border-color: transparent;
-}
-
-.card-side-label {
+/* ── Frosted top bar ── */
+.camscanner-header {
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  margin-bottom: 16px;
-  font-size: 0.95rem;
+  justify-content: space-between;
+  padding: max(14px, env(safe-area-inset-top, 14px)) 18px 14px;
+  background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, transparent 100%);
 }
 
-.required-badge {
-  font-size: 0.65rem;
-  padding: 3px 8px;
+.camscanner-close-btn {
+  background: rgba(255,255,255,0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 50%;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.15s;
+}
+
+.camscanner-close-btn:active {
+  transform: scale(0.9);
+  background: rgba(255,255,255,0.2);
+}
+
+.camscanner-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border-radius: 99px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,0.08);
+  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.camscanner-status-pill.ready-0 {
   background: rgba(250, 206, 29, 0.15);
-  color: var(--accent-text);
-  border-radius: var(--radius-full);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  color: #FACE1D;
 }
 
-.optional-badge {
-  font-size: 0.65rem;
-  padding: 3px 8px;
-  background: var(--bg);
-  color: var(--text-secondary);
-  border-radius: var(--radius-full);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+.camscanner-status-pill.ready-1 {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
 }
 
-.card-side-empty {
+.camscanner-status-pill.ready-2 {
+  background: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+}
+
+/* ── Live viewfinder — fills the entire mid-section ── */
+.viewfinder-card-wrapper {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 200px;
+  overflow: hidden;
+  /* No border-radius — edge to edge like a real scanner */
 }
 
-.upload-zone {
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.upload-icon {
-  font-size: 2.5rem;
-  margin-bottom: 12px;
-  color: var(--text-tertiary);
-}
-
-.upload-text {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  margin: 0 0 16px;
-}
-
-.card-side-preview {
-  display: flex;
-  flex-direction: column;
-}
-
-.card-side-preview .preview-img {
+.viewfinder-video {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  max-height: 300px;
-  object-fit: contain;
-  background: var(--bg);
-  border-radius: var(--radius-sm);
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
 }
 
-.capture-bottom {
+/* ── Shutter flash overlay ── */
+.viewfinder-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  z-index: 30;
+  animation: shutterFlash 0.22s ease-out forwards;
+}
+
+@keyframes shutterFlash {
+  0% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+
+/* ── Subtle vignette around edges ── */
+.viewfinder-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 65%, rgba(0,0,0,0.2) 100%);
+}
+
+/* ── Card alignment frame (centered 86% width, card ratio) ── */
+.viewfinder-frame {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 86%;
+  aspect-ratio: 1.75 / 1;
+}
+
+/* Glow border around the frame */
+.viewfinder-frame::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 18px;
+  background: conic-gradient(
+    from 0deg,
+    rgba(250, 206, 29, 0.5),
+    rgba(124, 58, 237, 0.35),
+    rgba(250, 206, 29, 0.5),
+    rgba(124, 58, 237, 0.35),
+    rgba(250, 206, 29, 0.5)
+  );
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask-composite: xor;
+  padding: 2px;
+  opacity: 0.6;
+  animation: frameGlow 4s linear infinite;
+}
+
+@keyframes frameGlow {
+  0% { filter: hue-rotate(0deg); }
+  100% { filter: hue-rotate(360deg); }
+}
+
+/* Corner brackets — thicker, premium look */
+.viewfinder-corners {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.viewfinder-corners::before,
+.viewfinder-corners::after,
+.viewfinder-corner-bl,
+.viewfinder-corner-br {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-color: #FACE1D;
+  border-style: solid;
+}
+
+.viewfinder-corners::before {
+  content: "";
+  top: 0; left: 0;
+  border-width: 3px 0 0 3px;
+  border-top-left-radius: 12px;
+}
+
+.viewfinder-corners::after {
+  content: "";
+  top: 0; right: 0;
+  border-width: 3px 3px 0 0;
+  border-top-right-radius: 12px;
+}
+
+.viewfinder-corner-bl {
+  bottom: 0; left: 0;
+  border-width: 0 0 3px 3px;
+  border-bottom-left-radius: 12px;
+}
+
+.viewfinder-corner-br {
+  bottom: 0; right: 0;
+  border-width: 0 3px 3px 0;
+  border-bottom-right-radius: 12px;
+}
+
+/* ── Laser scan line ── */
+.viewfinder-scan-line {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  height: 2px;
+  z-index: 7;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    rgba(250, 206, 29, 0.15) 10%,
+    #FACE1D 50%,
+    rgba(250, 206, 29, 0.15) 90%,
+    transparent 100%
+  );
+  box-shadow: 0 0 20px 4px rgba(250, 206, 29, 0.2);
+  animation: laserSweep 3s ease-in-out infinite;
+}
+
+@keyframes laserSweep {
+  0%, 100% { top: 18%; opacity: 0.25; }
+  50% { top: 78%; opacity: 0.7; }
+}
+
+/* ── Instruction text overlay on the viewfinder ── */
+.viewfinder-instruction {
+  position: absolute;
+  z-index: 8;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 6px 16px;
+  border-radius: 20px;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+  border: 1px solid rgba(255,255,255,0.08);
+}
+
+/* ── Fallback prompt when camera is not available ── */
+.viewfinder-prompt {
+  z-index: 10;
+  text-align: center;
+  padding: 28px 24px;
+  color: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 6px;
 }
 
-@media (max-width: 768px) {
-  .card-sides {
-    grid-template-columns: 1fr;
-  }
+.viewfinder-prompt-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  margin-bottom: 6px;
+}
+
+/* ── Dual-side preview in viewfinder when 2 photos taken ── */
+.viewfinder-dual-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.dual-preview-item {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #111;
+  border: 1.5px solid rgba(255,255,255,0.15);
+  box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+}
+
+.dual-preview-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dual-preview-tag {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 8px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+/* ================================================================
+   Bottom Controls — Frosted glass bar docked at bottom
+   ================================================================ */
+.camscanner-bottom-bar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 20px 24px;
+  padding-bottom: max(20px, env(safe-area-inset-bottom, 20px));
+  background: linear-gradient(0deg, rgba(0,0,0,0.7) 0%, transparent 100%);
+}
+
+/* ── Thumbnail (bottom-left) ── */
+.thumbnail-stack-btn {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.08);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(255,255,255,0.15);
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: transform 0.2s ease, border-color 0.25s ease;
+  flex-shrink: 0;
+}
+
+.thumbnail-stack-btn:active {
+  transform: scale(0.92);
+}
+
+.thumbnail-stack-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.thumbnail-stack-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  background: #FACE1D;
+  color: #1a1a1a;
+  font-size: 10px;
+  font-weight: 800;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(250, 206, 29, 0.5);
+  border: 2px solid #0a0a0a;
+}
+
+/* ── Center shutter — double-ring design ── */
+.shutter-btn {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: transparent;
+  border: 3.5px solid rgba(255,255,255,0.35);
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.2s;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.shutter-btn::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.1);
+}
+
+.shutter-btn:active {
+  transform: scale(0.88);
+}
+
+.shutter-btn-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1a1a1a;
+  font-size: 1.3rem;
+  box-shadow: 0 0 20px rgba(255,255,255,0.15);
+  transition: background 0.15s, color 0.15s;
+}
+
+.shutter-btn:active .shutter-btn-inner {
+  background: #e5e5e5;
+}
+
+/* After first snap the inner ring pulses gold briefly */
+.shutter-btn.has-one .shutter-btn-inner {
+  background: #FACE1D;
+  color: #78350f;
+  box-shadow: 0 0 24px rgba(250, 206, 29, 0.35);
+}
+
+.shutter-btn.disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+  border-color: rgba(255,255,255,0.08);
+}
+
+.shutter-btn.disabled .shutter-btn-inner {
+  background: rgba(255,255,255,0.15);
+  color: rgba(255,255,255,0.3);
+  box-shadow: none;
+}
+
+/* ── Submit tick (bottom-right) ── */
+.tick-submit-btn {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255,255,255,0.1);
+  background: rgba(255,255,255,0.06);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(255,255,255,0.25);
+  font-size: 1.3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: not-allowed;
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  flex-shrink: 0;
+}
+
+.tick-submit-btn.active {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 6px 24px rgba(16, 185, 129, 0.45);
+}
+
+.tick-submit-btn.active:active {
+  transform: scale(0.9);
+}
+
+.tick-submit-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  background: #ffffff;
+  color: #059669;
+  font-size: 10px;
+  font-weight: 800;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  border: 2px solid #10b981;
+}
+
+/* ================================================================
+   "Scan More?" prompt card — uses the same full-screen shell
+   ================================================================ */
+.more-cards-card {
+  background: var(--card, #ffffff);
+  border-radius: 28px;
+  padding: 30px 24px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.1);
+  border: 1px solid var(--border, #e5e7eb);
+  text-align: center;
+}
+
+/* Overrides for the prompt view to not be full-screen dark */
+.camscanner-container.prompt-mode {
+  position: relative;
+  background: transparent;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 16px 16px 100px;
+  min-height: calc(100dvh - 70px);
 }

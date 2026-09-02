@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @import "./capture.css";
 @import "./processing.css";
+@import "./auth.css";
 
 /* ================================================================
    Design Tokens — JSG Yellow / Purple Theme

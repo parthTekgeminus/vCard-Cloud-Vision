@@ -3,6 +3,7 @@ import {
   sendOtp as apiSendOtp,
   verifyOtp as apiVerifyOtp,
   getCurrentUser,
+  updateUserProfile,
   logoutUser,
   deleteAccount as apiDeleteAccount,
 } from "../api";
@@ -15,6 +16,7 @@ interface AuthContextType {
   isLoading: boolean;
   sendOtp: (phone: string, countryCode?: string) => Promise<SendOtpResponse["data"]>;
   verifyOtp: (challengeId: string, otp: string, fullName?: string) => Promise<VerifyOtpResponse>;
+  updateProfile: (fullName: string) => Promise<void>;
   logout: () => Promise<void>;
   deleteAccount: () => Promise<void>;
 }
@@ -25,17 +27,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(localStorage.getItem("token"));
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const isAuthenticated = !!user || !!token;
+  const isAuthenticated = Boolean(user && token);
 
   useEffect(() => {
     async function loadUser() {
-      try {
-        // Tries token from localStorage, or HTTP-only persistent cookie automatically
-        const u = await getCurrentUser(token || undefined);
-        setUser(u);
-      } catch (err) {
-        setToken(null);
+      if (!token) {
         setUser(null);
+        setIsLoading(false);
+        return;
+      }
+      try {
+        const u = await getCurrentUser(token);
+        setUser(u);
+      } catch {
+        setUser(null);
+        setToken(null);
         localStorage.removeItem("token");
       } finally {
         setIsLoading(false);
@@ -55,6 +61,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
     localStorage.setItem("token", res.access_token);
     return res;
+  };
+
+  const updateProfile = async (fullName: string) => {
+    const updatedUser = await updateUserProfile({ full_name: fullName });
+    setUser(updatedUser);
   };
 
   const logout = async () => {
@@ -80,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         sendOtp,
         verifyOtp,
+        updateProfile,
         logout,
         deleteAccount,
       }}

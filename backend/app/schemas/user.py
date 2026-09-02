@@ -9,6 +9,12 @@ class UserBase(BaseModel):
     full_name: Optional[str] = None
 
 
+class UserUpdate(BaseModel):
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+
+
+
 class UserResponse(UserBase):
     id: str
     is_active: bool = True

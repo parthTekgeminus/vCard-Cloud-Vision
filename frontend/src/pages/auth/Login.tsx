@@ -103,264 +103,200 @@ export function Login() {
   };
 
   return (
-    <div style={{
-      minHeight: "100vh",
-      background: "linear-gradient(180deg, #fbfbfe 0%, #f4f4f8 100%)",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: "24px 16px",
-      fontFamily: "var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif)",
-    }}>
-      {/* Container Card */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-        style={{
-          width: "100%",
-          maxWidth: "420px",
-          background: "#ffffff",
-          borderRadius: "28px",
-          padding: "36px 28px",
-          boxShadow: "0 12px 40px rgba(0, 0, 0, 0.06)",
-          border: "1px solid rgba(0, 0, 0, 0.05)",
-        }}
-      >
-        {/* Logos Header */}
-        <div style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: "12px",
-          marginBottom: "28px",
-        }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, fontSize: "1.35rem", color: "#111827", letterSpacing: "-0.02em" }}>
-            <i className="fa-solid fa-id-card" style={{ color: "#facc15", fontSize: "1.4rem" }}></i>
-            BizScan
+    <div className="auth-page">
+      {/* Ambient background glows */}
+      <div className="auth-glow-blob auth-glow-1" />
+      <div className="auth-glow-blob auth-glow-2" />
+
+      {/* Main Container */}
+      <div className="auth-container">
+        {/* Header & Branding */}
+        <motion.div 
+          className="auth-header"
+          initial={{ opacity: 0, y: -16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: "easeOut" }}
+        >
+          {/* Brand pill */}
+          <div className="auth-brand-badge">
+            <img 
+              src={`${import.meta.env.BASE_URL}vcard-logo.svg`} 
+              alt="BizScan" 
+              className="auth-brand-icon"
+              onError={(e) => {
+                // Fallback icon if SVG not loaded
+                (e.currentTarget as HTMLElement).style.display = "none";
+              }} 
+            />
+            <span className="auth-brand-title">BizScan</span>
           </div>
-          <div style={{ width: "1px", height: "24px", background: "#e5e7eb" }}></div>
-          <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" style={{ height: "30px", objectFit: "contain" }} />
-          <div style={{ width: "1px", height: "24px", background: "#e5e7eb" }}></div>
-          <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" style={{ height: "30px", objectFit: "contain" }} />
-        </div>
+
+          {/* Partner Organization strip */}
+          <div>
+            <div className="auth-partner-strip">
+              <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" className="auth-partner-logo" />
+              <div className="auth-partner-divider" />
+              <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" className="auth-partner-logo" />
+            </div>
+          </div>
+        </motion.div>
 
         <AnimatePresence mode="wait">
           {step === "phone_entry" ? (
             /* ── STEP 1: Phone Entry ── */
             <motion.div
               key="step1"
-              initial={{ opacity: 0, x: -20 }}
+              initial={{ opacity: 0, x: -16 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 20 }}
-              transition={{ duration: 0.25 }}
+              exit={{ opacity: 0, x: 16 }}
+              transition={{ duration: 0.28, ease: "easeOut" }}
             >
               <div style={{ textAlign: "center", marginBottom: "24px" }}>
-                <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#111827", marginBottom: "6px", letterSpacing: "-0.02em" }}>
-                  One-Time Sign In
+                <h1 className="auth-heading">
+                  Sign In to BizScan
                 </h1>
-                <p style={{ fontSize: "0.875rem", color: "#6b7280", margin: 0, lineHeight: 1.45 }}>
-                  Enter your mobile number to receive a verification OTP on WhatsApp.
+                <p className="auth-subheading">
+                  Scan and organize business cards with instant AI extraction
                 </p>
               </div>
 
+              {/* Error banner */}
               {error && (
-                <div style={{
-                  background: "rgba(239, 68, 68, 0.08)",
-                  border: "1px solid rgba(239, 68, 68, 0.2)",
-                  color: "#dc2626",
-                  padding: "10px 14px",
-                  borderRadius: "12px",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  marginBottom: "18px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                }}>
-                  <i className="fa-solid fa-circle-exclamation" />
-                  {error}
-                </div>
+                <motion.div 
+                  className="auth-error-banner"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                >
+                  <i className="fa-solid fa-circle-exclamation" style={{ fontSize: "1.1rem" }} />
+                  <span>{error}</span>
+                </motion.div>
               )}
 
-              <form onSubmit={handleSendOtp} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                {/* Full Name (Optional) */}
-                <div>
-                  <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 700, color: "#374151", marginBottom: "6px", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                    Your Name <span style={{ color: "#9ca3af", fontWeight: 500 }}>(Optional)</span>
+              <form onSubmit={handleSendOtp} className="auth-form">
+                {/* Full Name Field (Optional) */}
+                <div className="auth-field">
+                  <label className="auth-label">
+                    <span>Your Full Name</span>
+                    <span className="auth-label-badge">Optional</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Rahul Jain"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: "12px 14px",
-                      borderRadius: "12px",
-                      border: "1.5px solid #e5e7eb",
-                      background: "#f9fafb",
-                      fontSize: "0.95rem",
-                      color: "#111827",
-                      outline: "none",
-                      boxSizing: "border-box",
-                      transition: "border-color 0.2s",
-                    }}
-                  />
+                  <div className="auth-input-wrapper">
+                    <i className="fa-regular fa-user auth-input-icon" />
+                    <input
+                      type="text"
+                      className="auth-input"
+                      placeholder="e.g. Rahul Jain"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                    />
+                  </div>
                 </div>
 
-                {/* Phone Number with +91 Prefix */}
-                <div>
-                  <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 700, color: "#374151", marginBottom: "6px", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                    WhatsApp Mobile Number
+                {/* WhatsApp Mobile Number Field */}
+                <div className="auth-field">
+                  <label className="auth-label">
+                    <span>WhatsApp Mobile Number</span>
+                    <span style={{ color: "#22c55e", fontSize: "0.72rem", fontWeight: 700 }}>
+                      <i className="fa-brands fa-whatsapp" style={{ marginRight: "3px" }} /> OTP Ready
+                    </span>
                   </label>
-                  <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    border: "1.5px solid #e5e7eb",
-                    borderRadius: "12px",
-                    background: "#f9fafb",
-                    overflow: "hidden",
-                    transition: "border-color 0.2s",
-                  }}>
-                    <div style={{
-                      padding: "12px 12px",
-                      background: "#f3f4f6",
-                      color: "#374151",
-                      fontWeight: 700,
-                      fontSize: "0.95rem",
-                      borderRight: "1px solid #e5e7eb",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                    }}>
+                  <div className="auth-input-wrapper">
+                    <div className="auth-phone-prefix">
                       <span>🇮🇳</span>
                       <span>+91</span>
                     </div>
                     <input
                       type="tel"
+                      className="auth-phone-input"
                       placeholder="98765 43210"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       maxLength={14}
                       required
                       autoFocus
-                      style={{
-                        flex: 1,
-                        padding: "12px 14px",
-                        border: "none",
-                        background: "transparent",
-                        fontSize: "1.05rem",
-                        fontWeight: 600,
-                        letterSpacing: "0.03em",
-                        color: "#111827",
-                        outline: "none",
-                        boxSizing: "border-box",
-                      }}
                     />
                   </div>
                 </div>
 
-                {/* Submit Button */}
-                <button
+                {/* Primary CTA Button with interactive hover physics */}
+                <motion.button
+                  className="auth-submit-btn"
+                  whileHover={!isLoading && phone.trim().length >= 10 ? { scale: 1.015, y: -2 } : {}}
+                  whileTap={!isLoading && phone.trim().length >= 10 ? { scale: 0.98, y: 1 } : {}}
                   type="submit"
-                  disabled={isLoading || !phone.trim()}
-                  style={{
-                    width: "100%",
-                    padding: "14px",
-                    borderRadius: "14px",
-                    border: "none",
-                    background: "linear-gradient(135deg, #25D366 0%, #128C7E 100%)",
-                    color: "#ffffff",
-                    fontSize: "1rem",
-                    fontWeight: 700,
-                    cursor: isLoading ? "not-allowed" : "pointer",
-                    boxShadow: "0 6px 20px rgba(37, 211, 102, 0.35)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "10px",
-                    marginTop: "8px",
-                    transition: "transform 0.15s, box-shadow 0.15s",
-                    opacity: isLoading ? 0.7 : 1,
-                  }}
+                  disabled={isLoading || phone.replace(/\D/g, "").length < 10}
                 >
                   {isLoading ? (
                     <div className="spinner" style={{ width: "20px", height: "20px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff" }} />
                   ) : (
                     <>
-                      <i className="fa-brands fa-whatsapp" style={{ fontSize: "1.25rem" }} />
-                      Get OTP on WhatsApp
+                      <i className="fa-brands fa-whatsapp btn-icon" />
+                      <span>Get WhatsApp OTP</span>
+                      <i className="fa-solid fa-arrow-right" style={{ fontSize: "0.9rem", marginLeft: "4px" }} />
                     </>
                   )}
-                </button>
+                </motion.button>
               </form>
 
-              {/* One-time Login Note */}
-              <div style={{
-                marginTop: "24px",
-                padding: "12px 14px",
-                background: "rgba(124, 58, 237, 0.06)",
-                borderRadius: "14px",
-                border: "1px solid rgba(124, 58, 237, 0.12)",
-                display: "flex",
-                alignItems: "flex-start",
-                gap: "10px",
-              }}>
-                <i className="fa-solid fa-shield-halved" style={{ color: "#7c3aed", marginTop: "2px", fontSize: "0.95rem" }} />
-                <p style={{ margin: 0, fontSize: "0.78rem", color: "#4b5563", lineHeight: 1.4 }}>
-                  <strong style={{ color: "#111827" }}>Permanent Sign-In:</strong> Once verified, your device stays logged in automatically so you won't be asked again.
-                </p>
+              {/* Trust Footer */}
+              <div className="auth-trust-footer">
+                <div className="auth-features-row">
+                  <span className="auth-feature-pill">
+                    <i className="fa-solid fa-bolt" style={{ color: "#eab308" }} />
+                    AI Card OCR
+                  </span>
+                  <span className="auth-feature-pill">
+                    <i className="fa-solid fa-shield-check" style={{ color: "#22c55e" }} />
+                    Secure Auto-Sync
+                  </span>
+                  <span className="auth-feature-pill">
+                    <i className="fa-solid fa-address-book" style={{ color: "#7c3aed" }} />
+                    vCard Export
+                  </span>
+                </div>
+                <div className="auth-security-notice">
+                  <i className="fa-solid fa-lock" />
+                  <span>256-bit encrypted • Passwordless authentication</span>
+                </div>
               </div>
             </motion.div>
           ) : (
             /* ── STEP 2: WhatsApp OTP Verification ── */
             <motion.div
               key="step2"
-              initial={{ opacity: 0, x: 20 }}
+              initial={{ opacity: 0, x: 16 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.25 }}
+              exit={{ opacity: 0, x: -16 }}
+              transition={{ duration: 0.28, ease: "easeOut" }}
             >
-              <div style={{ textAlign: "center", marginBottom: "22px" }}>
-                <div style={{
-                  width: "52px",
-                  height: "52px",
-                  borderRadius: "50%",
-                  background: "rgba(37, 211, 102, 0.12)",
-                  color: "#25D366",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  margin: "0 auto 12px",
-                  fontSize: "1.5rem",
-                }}>
-                  <i className="fa-brands fa-whatsapp" />
-                </div>
-                <h1 style={{ fontSize: "1.45rem", fontWeight: 800, color: "#111827", marginBottom: "6px" }}>
-                  Verify OTP
-                </h1>
-                <p style={{ fontSize: "0.85rem", color: "#6b7280", margin: 0 }}>
-                  Enter the 6-digit code sent to{" "}
-                  <strong style={{ color: "#111827" }}>{formattedPhone}</strong>
-                </p>
-                <button
-                  type="button"
-                  onClick={handleEditPhone}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "#7c3aed",
-                    fontSize: "0.8rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    marginTop: "4px",
-                    padding: 0,
-                  }}
+              <div style={{ textAlign: "center", marginBottom: "28px" }}>
+                {/* Verified Avatar */}
+                <motion.div 
+                  className="auth-verify-avatar"
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.15, type: "spring", stiffness: 300, damping: 20 }}
                 >
-                  ✏️ Edit Phone Number
-                </button>
+                  <i className="fa-brands fa-whatsapp" />
+                </motion.div>
+
+                <h1 className="auth-heading">
+                  Verify WhatsApp OTP
+                </h1>
+                <p className="auth-subheading">
+                  We've sent a 6-digit verification code to <strong style={{ color: "#0f172a" }}>{formattedPhone}</strong>
+                </p>
+
+                {/* Edit Phone Number Pill */}
+                <div>
+                  <button
+                    type="button"
+                    className="auth-edit-btn"
+                    onClick={handleEditPhone}
+                  >
+                    <i className="fa-solid fa-pen-to-square" style={{ fontSize: "0.8rem" }} />
+                    <span>Change Number</span>
+                  </button>
+                </div>
               </div>
 
               {/* 6-box OTP Input */}
@@ -372,19 +308,36 @@ export function Login() {
                 onResend={() => handleSendOtp()}
               />
 
-              {/* Loading Indicator when verifying */}
-              {isLoading && (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", marginTop: "16px", color: "#7c3aed", fontSize: "0.85rem", fontWeight: 600 }}>
-                  <div className="spinner" style={{ width: "16px", height: "16px" }} />
-                  Verifying code & logging in...
-                </div>
-              )}
+              {/* Loading Indicator during Verification */}
+              <AnimatePresence>
+                {isLoading && (
+                  <motion.div 
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    style={{ 
+                      display: "flex", 
+                      alignItems: "center", 
+                      justifyContent: "center", 
+                      gap: "10px", 
+                      marginTop: "24px", 
+                      color: "#16a34a", 
+                      fontSize: "0.92rem", 
+                      fontWeight: 600 
+                    }}
+                  >
+                    <div className="spinner" style={{ width: "18px", height: "18px", borderColor: "rgba(22,163,74,0.2)", borderTopColor: "#16a34a" }} />
+                    Verifying OTP & Logging in...
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </div>
     </div>
   );
 }
 
 export default Login;
+

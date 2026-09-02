@@ -5,10 +5,11 @@ from datetime import datetime, timezone
 from app.core.security import create_access_token
 from app.repositories import user_repo
 from app.schemas.user import (
-    UserResponse,
     SendOtpRequest,
     VerifyOtpRequest,
     AuthResponse,
+    UserResponse,
+    UserUpdate,
 )
 from app.services.otp_service import generate_and_send_otp, verify_user_otp
 from app.api.dependencies import get_current_active_user
@@ -138,6 +139,38 @@ async def read_users_me(current_user: dict = Depends(get_current_active_user)) -
         full_name=current_user.get("full_name"),
         is_active=current_user.get("is_active", True),
         is_verified=current_user.get("is_verified", True),
+        created_at=created_at,
+    )
+
+
+@router.patch("/me", response_model=UserResponse)
+async def update_users_me(
+    updates: UserUpdate,
+    current_user: dict = Depends(get_current_active_user)
+) -> Any:
+    """Updates profile for currently authenticated user."""
+    update_data = updates.model_dump(exclude_unset=True)
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No updates provided.")
+    
+    updated_user = await user_repo.update_user_profile(current_user["id"], update_data)
+    if not updated_user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    
+    created_at = updated_user.get("created_at")
+    if isinstance(created_at, str):
+        try:
+            created_at = datetime.fromisoformat(created_at)
+        except Exception:
+            created_at = datetime.now(timezone.utc)
+
+    return UserResponse(
+        id=updated_user["id"],
+        phone=updated_user.get("phone"),
+        email=updated_user.get("email"),
+        full_name=updated_user.get("full_name"),
+        is_active=updated_user.get("is_active", True),
+        is_verified=updated_user.get("is_verified", True),
         created_at=created_at,
     )
 

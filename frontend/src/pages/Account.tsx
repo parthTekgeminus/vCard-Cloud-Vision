@@ -5,9 +5,12 @@ import { useNavigate } from "react-router-dom";
 import type { DashboardStats } from "../types";
 
 export default function Account() {
-  const { user, deleteAccount, logout } = useAuth();
+  const { user, deleteAccount, logout, updateProfile } = useAuth();
   const navigate = useNavigate();
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [editedName, setEditedName] = useState(user?.full_name || "");
+  const [isUpdating, setIsUpdating] = useState(false);
 
   useEffect(() => {
     getDashboardStats()
@@ -19,6 +22,23 @@ export default function Account() {
     if (confirm("Are you sure you want to delete your account? This action cannot be undone and will remove your saved business cards.")) {
       await deleteAccount();
       navigate("/login");
+    }
+  };
+
+  const handleSaveName = async () => {
+    if (!editedName.trim() || editedName.trim() === user?.full_name) {
+      setIsEditingName(false);
+      return;
+    }
+    try {
+      setIsUpdating(true);
+      await updateProfile(editedName.trim());
+      setIsEditingName(false);
+    } catch (error) {
+      console.error("Failed to update name", error);
+      alert("Failed to update name. Please try again.");
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -72,9 +92,98 @@ export default function Account() {
           {userInitial}
         </div>
 
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--text-primary, #111827)", marginBottom: "4px" }}>
-          {user?.full_name || "BizScan Member"}
-        </h1>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+          {isEditingName ? (
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <input
+                type="text"
+                value={editedName}
+                onChange={(e) => setEditedName(e.target.value)}
+                autoFocus
+                disabled={isUpdating}
+                style={{
+                  fontSize: "1.2rem",
+                  fontWeight: 700,
+                  color: "var(--text-primary, #111827)",
+                  border: "1px solid var(--border-color, #e5e7eb)",
+                  borderRadius: "8px",
+                  padding: "4px 8px",
+                  textAlign: "center",
+                  width: "180px",
+                  outline: "none"
+                }}
+              />
+              <button
+                onClick={handleSaveName}
+                disabled={isUpdating}
+                style={{
+                  background: "#10b981",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "50%",
+                  width: "28px",
+                  height: "28px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer"
+                }}
+              >
+                {isUpdating ? <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: "12px" }} /> : <i className="fa-solid fa-check" style={{ fontSize: "12px" }} />}
+              </button>
+              <button
+                onClick={() => {
+                  setEditedName(user?.full_name || "");
+                  setIsEditingName(false);
+                }}
+                disabled={isUpdating}
+                style={{
+                  background: "#ef4444",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "50%",
+                  width: "28px",
+                  height: "28px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer"
+                }}
+              >
+                <i className="fa-solid fa-xmark" style={{ fontSize: "12px" }} />
+              </button>
+            </div>
+          ) : (
+            <>
+              <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--text-primary, #111827)", margin: 0 }}>
+                {user?.full_name || "BizScan Member"}
+              </h1>
+              <button
+                onClick={() => {
+                  setEditedName(user?.full_name || "");
+                  setIsEditingName(true);
+                }}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#9ca3af",
+                  cursor: "pointer",
+                  fontSize: "1rem",
+                  padding: "4px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transition: "color 0.2s"
+                }}
+                title="Edit name"
+                onMouseOver={(e) => (e.currentTarget.style.color = "#4b5563")}
+                onMouseOut={(e) => (e.currentTarget.style.color = "#9ca3af")}
+              >
+                <i className="fa-solid fa-pen-to-square" />
+              </button>
+            </>
+          )}
+        </div>
         <div style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--text-secondary, #6b7280)", fontSize: "0.95rem", marginBottom: "16px" }}>
           <i className="fa-brands fa-whatsapp" style={{ color: "#25D366", fontSize: "1.1rem" }} />
           <span>{displayPhone}</span>
@@ -95,48 +204,6 @@ export default function Account() {
         }}>
           <i className="fa-solid fa-circle-check" style={{ fontSize: "0.7rem" }} />
           Verified WhatsApp Account
-        </div>
-      </div>
-
-      {/* Account Info Box */}
-      <div style={{
-        background: "#ffffff",
-        borderRadius: "20px",
-        padding: "22px 20px",
-        border: "1px solid var(--border-color, #e5e7eb)",
-        boxShadow: "0 2px 12px rgba(0,0,0,0.04)",
-        marginBottom: "20px"
-      }}>
-        <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-primary, #111827)", marginBottom: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
-          <i className="fa-solid fa-shield-halved" style={{ color: "#7c3aed" }} />
-          Authentication & Session
-        </h3>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "#f9fafb", borderRadius: "12px" }}>
-            <span style={{ fontSize: "0.85rem", color: "#6b7280", fontWeight: 600 }}>Login Method</span>
-            <span style={{ fontSize: "0.85rem", color: "#111827", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
-              <i className="fa-brands fa-whatsapp" style={{ color: "#25D366" }} />
-              WhatsApp OTP
-            </span>
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "#f9fafb", borderRadius: "12px" }}>
-            <span style={{ fontSize: "0.85rem", color: "#6b7280", fontWeight: 600 }}>Session Persistence</span>
-            <span style={{ fontSize: "0.85rem", color: "#059669", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
-              <i className="fa-solid fa-infinity" />
-              Permanent (1 Year)
-            </span>
-          </div>
-
-          {stats && (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "#f9fafb", borderRadius: "12px" }}>
-              <span style={{ fontSize: "0.85rem", color: "#6b7280", fontWeight: 600 }}>Total Cards Stored</span>
-              <span style={{ fontSize: "0.85rem", color: "#111827", fontWeight: 700 }}>
-                {stats.total_contacts} Contacts
-              </span>
-            </div>
-          )}
         </div>
       </div>
 

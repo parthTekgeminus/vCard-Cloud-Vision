@@ -342,6 +342,19 @@ export async function getCurrentUser(token?: string): Promise<any> {
   return res.json();
 }
 
+export async function updateUserProfile(updates: { full_name?: string }): Promise<any> {
+  const res = await fetchWithAuth(`${AUTH_BASE}/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updates),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || "Failed to update profile");
+  }
+  return res.json();
+}
+
 export async function logoutUser(): Promise<void> {
   await fetch(`${AUTH_BASE}/logout`, {
     method: "POST",

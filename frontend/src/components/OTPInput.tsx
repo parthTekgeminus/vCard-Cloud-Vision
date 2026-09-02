@@ -128,24 +128,36 @@ export default function OTPInput({
               inputsRef.current[i] = el;
             }}
             style={{
-              width: "46px",
-              height: "56px",
-              borderRadius: "14px",
+              width: "48px",
+              height: "58px",
+              borderRadius: "16px",
               border: error
                 ? "2px solid #ef4444"
                 : digit
-                ? "2px solid #7c3aed"
-                : "1.5px solid var(--border-color, #e5e7eb)",
-              background: error ? "rgba(239, 68, 68, 0.04)" : "#ffffff",
+                ? "2px solid #22c55e"
+                : "1.5px solid #e2e8f0",
+              background: error ? "#fef2f2" : digit ? "#f0fdf4" : "#ffffff",
               textAlign: "center",
-              fontSize: "1.5rem",
+              fontSize: "1.55rem",
               fontWeight: 800,
-              color: "var(--text-primary, #111827)",
+              color: "#0f172a",
               outline: "none",
               boxShadow: digit
-                ? "0 4px 12px rgba(124, 58, 237, 0.15)"
+                ? "0 4px 14px rgba(34, 197, 94, 0.18)"
                 : "0 2px 6px rgba(0,0,0,0.02)",
-              transition: "all 0.2s ease",
+              transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+            }}
+            onFocus={(e) => {
+              if (!error) {
+                e.target.style.borderColor = "#22c55e";
+                e.target.style.boxShadow = "0 0 0 4px rgba(34, 197, 94, 0.15)";
+              }
+            }}
+            onBlur={(e) => {
+              if (!digit && !error) {
+                e.target.style.borderColor = "#e2e8f0";
+                e.target.style.boxShadow = "0 2px 6px rgba(0,0,0,0.02)";
+              }
             }}
           />
         ))}
@@ -153,39 +165,44 @@ export default function OTPInput({
 
       {/* Error Message */}
       {error && (
-        <p style={{ color: "#ef4444", fontSize: "0.85rem", fontWeight: 600, margin: "0 0 12px 0", textAlign: "center" }}>
+        <p style={{ color: "#ef4444", fontSize: "0.85rem", fontWeight: 600, margin: "0 0 16px 0", textAlign: "center" }}>
           <i className="fa-solid fa-circle-exclamation" style={{ marginRight: "6px" }} />
           {error}
         </p>
       )}
 
       {/* Timer & Resend Button */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontSize: "0.85rem", color: "var(--text-secondary, #6b7280)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontSize: "0.88rem", color: "#64748b", marginTop: "6px" }}>
         {timer > 0 ? (
-          <span>
-            Resend code in <strong style={{ color: "var(--text-primary, #111827)" }}>0:{timer < 10 ? `0${timer}` : timer}</strong>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(241, 245, 249, 0.8)", padding: "6px 14px", borderRadius: "9999px", border: "1px solid #e2e8f0" }}>
+            <i className="fa-regular fa-clock" style={{ fontSize: "0.8rem", color: "#94a3b8" }} />
+            <span>Resend code in <strong style={{ color: "#0f172a" }}>0:{timer < 10 ? `0${timer}` : timer}</strong></span>
           </span>
         ) : (
-          <button
+          <motion.button
+            whileHover={{ scale: 1.03, y: -1 }}
+            whileTap={{ scale: 0.97 }}
             type="button"
             onClick={handleResendClick}
             disabled={isLoading}
             style={{
-              background: "none",
-              border: "none",
-              color: "#7c3aed",
+              background: "rgba(34, 197, 94, 0.1)",
+              border: "1px solid rgba(34, 197, 94, 0.3)",
+              color: "#16a34a",
               fontWeight: 700,
               cursor: "pointer",
-              display: "flex",
+              display: "inline-flex",
               alignItems: "center",
-              gap: "6px",
-              padding: "4px 8px",
+              gap: "8px",
+              padding: "8px 16px",
+              borderRadius: "9999px",
               fontSize: "0.85rem",
+              transition: "all 0.2s ease",
             }}
           >
-            <i className="fa-brands fa-whatsapp" style={{ color: "#25D366", fontSize: "1rem" }} />
-            Resend OTP on WhatsApp
-          </button>
+            <i className="fa-brands fa-whatsapp" style={{ color: "#22c55e", fontSize: "1.1rem" }} />
+            <span>Resend OTP on WhatsApp</span>
+          </motion.button>
         )}
       </div>
     </div>

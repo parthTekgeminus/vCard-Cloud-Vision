@@ -2,12 +2,14 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import tailwindcss from '@tailwindcss/vite'
+import basicSsl from '@vitejs/plugin-basic-ssl'
 
 export default defineConfig({
   base: "/",
   plugins: [
     react(),
     tailwindcss(),
+    basicSsl(),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: [
@@ -58,6 +60,7 @@ export default defineConfig({
     })
   ],
   server: {
+    https: true,
     proxy: {
       "/api": "http://localhost:8000"
     }
