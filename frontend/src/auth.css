@@ -248,13 +248,48 @@
   background: transparent !important;
 }
 
-/* Ensure no global focus rings override our custom auth input borders */
-.auth-page input,
-.auth-page input:focus,
-.auth-page input:focus-visible {
+/* Ensure no global focus rings override our custom auth input borders inside wrappers */
+.auth-input-wrapper input,
+.auth-input-wrapper input:focus,
+.auth-input-wrapper input:focus-visible {
   outline: none !important;
   box-shadow: none !important;
   border: none !important;
+}
+
+/* Clear visible OTP digit input blocks */
+.otp-digit-input {
+  width: 46px !important;
+  height: 56px !important;
+  border-radius: 14px !important;
+  border: 1.5px solid #cbd5e1 !important;
+  background: #f8fafc !important;
+  text-align: center !important;
+  font-size: 1.55rem !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+  outline: none !important;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.04) !important;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  box-sizing: border-box !important;
+}
+
+.otp-digit-input:focus {
+  border: 2px solid #22c55e !important;
+  background: #ffffff !important;
+  box-shadow: 0 0 0 3.5px rgba(34, 197, 94, 0.2) !important;
+}
+
+.otp-digit-input.has-value {
+  border: 2px solid #16a34a !important;
+  background: #f0fdf4 !important;
+  color: #15803d !important;
+}
+
+.otp-digit-input.has-error {
+  border: 2px solid #ef4444 !important;
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
 }
 
 /* Reset Webkit autofill yellow background/outline */
@@ -389,20 +424,20 @@
   box-shadow: 0 2px 8px rgba(239, 68, 68, 0.06);
 }
 
-/* WhatsApp Verified Avatar — Yellow & Purple Accent */
+/* WhatsApp Verified Avatar — Official WhatsApp Green Styling */
 .auth-verify-avatar {
-  width: 64px;
-  height: 64px;
+  width: 68px;
+  height: 68px;
   border-radius: 22px;
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.12) 0%, rgba(250, 206, 29, 0.18) 100%);
-  border: 2px solid rgba(124, 58, 237, 0.25);
-  color: #7c3aed;
+  background: linear-gradient(135deg, rgba(37, 211, 102, 0.15) 0%, rgba(22, 163, 74, 0.22) 100%);
+  border: 2px solid rgba(37, 211, 102, 0.4);
+  color: #25d366;
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0 auto 16px auto;
-  font-size: 2rem;
-  box-shadow: 0 8px 20px -4px rgba(124, 58, 237, 0.2);
+  font-size: 2.2rem;
+  box-shadow: 0 8px 24px -4px rgba(37, 211, 102, 0.3);
   position: relative;
 }
 
@@ -411,7 +446,7 @@
   position: absolute;
   inset: -6px;
   border-radius: 26px;
-  border: 1.5px dashed rgba(250, 206, 29, 0.6);
+  border: 1.5px dashed rgba(37, 211, 102, 0.6);
   animation: authPulse 3s linear infinite;
 }
 

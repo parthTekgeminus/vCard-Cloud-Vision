@@ -314,15 +314,77 @@ export default function Capture() {
 
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             {sourceMode === "camera" ? (
-              <button type="button" onClick={handleSnapNextCard} className="btn btn-primary btn-wide" style={{ borderRadius: "16px", padding: "15px 20px", fontSize: "1rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", boxShadow: "0 6px 20px rgba(250, 206, 29, 0.4)" }}>
+              <button
+                type="button"
+                onClick={handleSnapNextCard}
+                className="btn btn-secondary btn-wide"
+                style={{
+                  borderRadius: "16px",
+                  padding: "14px 20px",
+                  fontSize: "0.95rem",
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "10px",
+                  background: "var(--bg-secondary, #f3f4f6)",
+                  color: "var(--text-primary, #111827)",
+                  border: "1.5px solid #e5e7eb",
+                  cursor: "pointer",
+                }}
+              >
                 <i className="fa-solid fa-camera" /> Snap Next Card
               </button>
             ) : (
-              <button type="button" onClick={() => uploadInputRef.current?.click()} className="btn btn-primary btn-wide" style={{ borderRadius: "16px", padding: "15px 20px", fontSize: "1rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", background: "linear-gradient(135deg, var(--accent-secondary, #7c3aed), #6d28d9)", color: "#ffffff", boxShadow: "0 6px 20px rgba(124, 58, 237, 0.35)" }}>
+              <button
+                type="button"
+                onClick={() => uploadInputRef.current?.click()}
+                className="btn btn-secondary btn-wide"
+                style={{
+                  borderRadius: "16px",
+                  padding: "14px 20px",
+                  fontSize: "0.95rem",
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "10px",
+                  background: "var(--bg-secondary, #f3f4f6)",
+                  color: "var(--text-primary, #111827)",
+                  border: "1.5px solid #e5e7eb",
+                  cursor: "pointer",
+                }}
+              >
                 <i className="fa-solid fa-images" /> Upload Next Card ({sessionCount + 1})
               </button>
             )}
-            <button type="button" onClick={handleDoneScanning} style={{ borderRadius: "16px", padding: "14px 20px", fontSize: "0.92rem", fontWeight: 600, background: "var(--bg-secondary, #f3f4f6)", color: "var(--text-primary, #111827)", border: "none", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", cursor: "pointer" }}>
+
+            <button
+              type="button"
+              onClick={handleDoneScanning}
+              className="btn btn-primary btn-wide"
+              style={{
+                borderRadius: "16px",
+                padding: "15px 20px",
+                fontSize: "1rem",
+                fontWeight: 700,
+                border: "none",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "10px",
+                cursor: "pointer",
+                background:
+                  sourceMode === "camera"
+                    ? "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)"
+                    : "linear-gradient(135deg, var(--accent-secondary, #7c3aed), #6d28d9)",
+                color: sourceMode === "camera" ? "#111827" : "#ffffff",
+                boxShadow:
+                  sourceMode === "camera"
+                    ? "0 6px 20px rgba(250, 206, 29, 0.4)"
+                    : "0 6px 20px rgba(124, 58, 237, 0.35)",
+              }}
+            >
               <i className="fa-solid fa-chart-pie" /> Done Scanning
             </button>
           </div>

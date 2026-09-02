@@ -127,36 +127,41 @@ export default function OTPInput({
             ref={(el) => {
               inputsRef.current[i] = el;
             }}
+            className={`otp-digit-input ${error ? "has-error" : digit ? "has-value" : ""}`}
             style={{
-              width: "48px",
-              height: "58px",
-              borderRadius: "16px",
+              width: "46px",
+              height: "56px",
+              borderRadius: "14px",
               border: error
                 ? "2px solid #ef4444"
                 : digit
-                ? "2px solid #7c3aed"
-                : "1.5px solid #e2e8f0",
-              background: error ? "#fef2f2" : digit ? "#fbf8ff" : "#ffffff",
+                ? "2px solid #16a34a"
+                : "1.5px solid #cbd5e1",
+              background: error ? "#fef2f2" : digit ? "#f0fdf4" : "#f8fafc",
               textAlign: "center",
               fontSize: "1.55rem",
               fontWeight: 800,
-              color: "#0f172a",
+              color: error ? "#b91c1c" : digit ? "#15803d" : "#0f172a",
               outline: "none",
               boxShadow: digit
-                ? "0 4px 14px rgba(124, 58, 237, 0.18)"
-                : "0 2px 6px rgba(0,0,0,0.02)",
+                ? "0 3px 10px rgba(22, 163, 74, 0.15)"
+                : "0 2px 5px rgba(0, 0, 0, 0.04)",
               transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
             }}
             onFocus={(e) => {
               if (!error) {
-                e.target.style.borderColor = "#7c3aed";
-                e.target.style.boxShadow = "0 0 0 4px rgba(124, 58, 237, 0.15)";
+                e.target.style.borderColor = "#22c55e";
+                e.target.style.background = "#ffffff";
+                e.target.style.boxShadow = "0 0 0 3.5px rgba(34, 197, 94, 0.2)";
               }
             }}
             onBlur={(e) => {
-              if (!digit && !error) {
-                e.target.style.borderColor = "#e2e8f0";
-                e.target.style.boxShadow = "0 2px 6px rgba(0,0,0,0.02)";
+              if (!error) {
+                e.target.style.borderColor = digit ? "#16a34a" : "#cbd5e1";
+                e.target.style.background = digit ? "#f0fdf4" : "#f8fafc";
+                e.target.style.boxShadow = digit
+                  ? "0 3px 10px rgba(22, 163, 74, 0.15)"
+                  : "0 2px 5px rgba(0, 0, 0, 0.04)";
               }
             }}
           />

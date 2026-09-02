@@ -198,10 +198,14 @@ export function Login() {
                 {/* WhatsApp Mobile Number Field */}
                 <div className="auth-field">
                   <label className="auth-label">
-                    <span>WhatsApp Mobile Number</span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      <i className="fa-brands fa-whatsapp" style={{ color: "#25D366", fontSize: "1.1rem" }} />
+                      <span>WhatsApp Mobile Number</span>
+                    </span>
                   </label>
                   <div className="auth-input-wrapper">
                     <div className="auth-phone-prefix">
+                      <i className="fa-brands fa-whatsapp" style={{ color: "#25D366", fontSize: "1.2rem" }} />
                       <span>IN</span>
                       <span>+91</span>
                     </div>
@@ -230,7 +234,7 @@ export function Login() {
                     <div className="spinner" style={{ width: "20px", height: "20px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff" }} />
                   ) : (
                     <>
-                      <i className="fa-brands fa-whatsapp btn-icon" />
+                      <i className="fa-brands fa-whatsapp btn-icon" style={{ fontSize: "1.35rem", color: "#ffffff" }} />
                       <span>Continue</span>
                       <i className="fa-solid fa-arrow-right" style={{ fontSize: "0.9rem", marginLeft: "4px" }} />
                     </>
