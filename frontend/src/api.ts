@@ -33,6 +33,7 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
   
   if (response.status === 401) {
     localStorage.removeItem('token');
+    localStorage.removeItem('user');
     if (typeof window !== 'undefined' && window.location.pathname !== '/login' && window.location.pathname !== '/signup') {
       window.location.href = '/login';
     }
@@ -90,6 +91,24 @@ export async function validateCardImages(files: File[]): Promise<ValidationResul
       status: "fallback_pass",
       message: "Valid card detected.",
     };
+  }
+}
+
+/**
+ * Fire-and-forget: saves a single captured photo to DB + storage immediately,
+ * even if the user never submits or closes the camera.
+ */
+export async function saveCardSnapshot(file: File): Promise<void> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    await fetchWithAuth(`${BASE}/card-jobs/snapshot`, {
+      method: "POST",
+      body: form,
+    });
+  } catch (err) {
+    // Silently swallow — this is fire-and-forget; don't interrupt the user
+    console.warn("Snapshot save failed (non-blocking):", err);
   }
 }
 

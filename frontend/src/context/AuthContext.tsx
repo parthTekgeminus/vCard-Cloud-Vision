@@ -21,28 +21,50 @@ interface AuthContextType {
   deleteAccount: () => Promise<void>;
 }
 
+const MOCK_DEV_USER: User = {
+  id: "local-dev-user",
+  phone: "919876543210",
+  email: "dev@bizscan.jsgbiznetwork.com",
+  full_name: "Local Dev User",
+  is_verified: true,
+};
+
+function getStoredUser(): User | null {
+  try {
+    const raw = localStorage.getItem("user");
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return null;
+}
+
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(localStorage.getItem("token"));
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const isAuthenticated = Boolean(user && token);
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem("token"));
+  const [user, setUser] = useState<User | null>(() => getStoredUser() || (token ? null : null));
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(token && !getStoredUser()));
+
+  const isAuthenticated = Boolean(token);
 
   useEffect(() => {
     async function loadUser() {
       if (!token) {
-        setUser(null);
         setIsLoading(false);
         return;
       }
       try {
         const u = await getCurrentUser(token);
         setUser(u);
-      } catch {
-        setUser(null);
-        setToken(null);
-        localStorage.removeItem("token");
+        localStorage.setItem("user", JSON.stringify(u));
+      } catch (err: any) {
+        const msg = String(err?.message || "");
+        // Only clear credentials if explicitly unauthorized / token invalid
+        if (msg.includes("401") || msg.includes("Unauthorized") || msg.includes("Invalid token") || msg.includes("expired")) {
+          setUser(null);
+          setToken(null);
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+        }
       } finally {
         setIsLoading(false);
       }
@@ -60,12 +82,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(res.access_token);
     setUser(res.user);
     localStorage.setItem("token", res.access_token);
+    if (res.user) {
+      localStorage.setItem("user", JSON.stringify(res.user));
+    }
     return res;
   };
 
   const updateProfile = async (fullName: string) => {
     const updatedUser = await updateUserProfile({ full_name: fullName });
     setUser(updatedUser);
+    localStorage.setItem("user", JSON.stringify(updatedUser));
   };
 
   const logout = async () => {
@@ -73,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setToken(null);
     localStorage.removeItem("token");
+    localStorage.removeItem("user");
   };
 
   const deleteAccount = async () => {

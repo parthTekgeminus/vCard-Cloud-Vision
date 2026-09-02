@@ -510,6 +510,62 @@ from app.inngest_client import inngest_client
 from app.db.database import _get_db
 
 
+@router.post("/snapshot")
+async def save_card_snapshot(
+    file: UploadFile = File(..., description="A single captured card photo"),
+    current_user: dict = Depends(get_current_active_user)
+):
+    """
+    Fire-and-forget endpoint: saves a raw captured card photo to DB + storage
+    the moment it's taken, even if the user never submits or closes the camera.
+    """
+    user_id = current_user["id"]
+
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(400, f"Unsupported file type: {file.content_type}")
+
+    data = await file.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(400, "File must be under 10 MB.")
+
+    # EXIF orientation normalization
+    try:
+        with PIL.Image.open(io.BytesIO(data)) as img:
+            img_exif = PIL.ImageOps.exif_transpose(img)
+            if img_exif is not img:
+                out = io.BytesIO()
+                img_exif.save(out, format=img.format or "JPEG")
+                data = out.getvalue()
+    except Exception as e:
+        logger.warning(f"EXIF normalization failed for snapshot: {e}")
+
+    snapshot_id = f"snap_{uuid.uuid4().hex[:12]}"
+
+    # Persist to local disk / S3
+    storage_res = upload_card_image(data, snapshot_id, side="front")
+
+    db = _get_db()
+    from datetime import datetime, timezone
+    await db.card_snapshots.insert_one({
+        "snapshot_id": snapshot_id,
+        "user_id": user_id,
+        "filename": file.filename,
+        "content_type": file.content_type,
+        "size_bytes": len(data),
+        "storage_key": storage_res.get("front_image_storage_key"),
+        "image_url": storage_res.get("front_image_url"),
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "used_in_job": None,  # will be linked when/if user submits
+    })
+
+    logger.info("📸 Snapshot %s saved for user %s (%d bytes)", snapshot_id, user_id, len(data))
+
+    return {
+        "snapshot_id": snapshot_id,
+        "image_url": storage_res.get("front_image_url"),
+        "storage_key": storage_res.get("front_image_storage_key"),
+    }
+
 @router.post("")
 async def create_card_job(
     files: list[UploadFile] = File(..., description="One or two images"),
@@ -781,12 +837,26 @@ async def approve_job(
     contact_dict = approve_req.contact.model_dump()
 
     import uuid
+    import base64
+    from app.services.storage_service import upload_logo
+
     if approve_req.duplicate_action == "update_existing" and approve_req.existing_contact_id:
         contact_id = approve_req.existing_contact_id
     else:
         contact_id = f"contact_{uuid.uuid4().hex[:12]}"
 
     contact_dict["contact_id"] = contact_id
+
+    # If logo was rotated in the client, save new rotated logo image bytes
+    if contact_dict.get("logo_url") and str(contact_dict["logo_url"]).startswith("data:image"):
+        try:
+            _, b64data = contact_dict["logo_url"].split(",", 1)
+            raw_bytes = base64.b64decode(b64data)
+            up_res = upload_logo(raw_bytes, contact_id, content_type="image/png")
+            contact_dict["logo_url"] = up_res.get("logo_url")
+            contact_dict["logo_storage_key"] = up_res.get("logo_storage_key")
+        except Exception as e:
+            logger.warning("Failed to save rotated logo from data URL: %s", e)
 
     # Save duplicate info if needed, but for now just save the contact
     await contact_repo.save_contact(user_id, contact_id, contact_dict)

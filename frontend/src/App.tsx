@@ -7,6 +7,8 @@ type ScanAction = "camera" | "upload";
 
 export default function App() {
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
+  const [uploadToastVisible, setUploadToastVisible] = useState(false);
+
   const location = useLocation();
   const navigate = useNavigate();
   const { isAuthenticated, isLoading } = useAuth();
@@ -37,14 +39,18 @@ export default function App() {
     if (action === "camera") {
       navigate("/scan", { state: { mode: "camera" } });
     } else {
+      // Show brief toast hint, then open file picker
+      setUploadToastVisible(true);
+      setTimeout(() => setUploadToastVisible(false), 3000);
       uploadInputRef.current?.click();
     }
   };
 
   const handleUploadSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadToastVisible(false);
     const rawFiles = Array.from(e.target.files || []);
-    if (rawFiles.length > 0) {
-      // Allow at least 1 and at most 2 cards
+    if (rawFiles.length >= 1) {
+      // Silently enforce max 2 images — take the first 2, ignore the rest
       const files = rawFiles.slice(0, 2);
       navigate('/scan', { state: { mode: "upload", uploadedFiles: files } });
     }
@@ -115,7 +121,7 @@ export default function App() {
                     Scan Business Cards
                   </h3>
                   <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary, #6b7280)', margin: '4px 0 0' }}>
-                    Choose camera capture or upload files
+                    1 photo (Single-sided) or 2 photos (Double-sided)
                   </p>
                 </div>
 
@@ -144,9 +150,6 @@ export default function App() {
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary, #111827)' }}>
                       Camera
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-secondary, #6b7280)' }}>
-                      Snap 1 photo (Single) or 2 photos (Double-sided)
                     </div>
                   </div>
                   <i className="fa-solid fa-chevron-right" style={{ color: '#94a3b8', fontSize: '12px' }} />
@@ -178,9 +181,6 @@ export default function App() {
                     <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary, #111827)' }}>
                       Upload
                     </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-secondary, #6b7280)' }}>
-                      Upload 1 (Single) or 2 images (Double-sided)
-                    </div>
                   </div>
                   <i className="fa-solid fa-chevron-right" style={{ color: '#94a3b8', fontSize: '12px' }} />
                 </button>
@@ -189,6 +189,8 @@ export default function App() {
           </>
         )}
       </AnimatePresence>
+
+
 
       {/* Hidden input for direct upload gesture */}
       <input
@@ -199,6 +201,40 @@ export default function App() {
         onChange={handleUploadSelected}
         style={{ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0, pointerEvents: 'none' }}
       />
+
+      {/* Upload limit toast */}
+      <AnimatePresence>
+        {uploadToastVisible && (
+          <motion.div
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 30 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+            style={{
+              position: 'fixed',
+              bottom: '100px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 999,
+              background: 'rgba(15, 23, 42, 0.92)',
+              backdropFilter: 'blur(12px)',
+              color: '#ffffff',
+              padding: '10px 20px',
+              borderRadius: '14px',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              boxShadow: '0 8px 30px rgba(0,0,0,0.3)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <i className="fa-solid fa-images" style={{ color: '#FACE1D' }} />
+            Select up to 2 images (Front & Back)
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Center Floating Action Button — hidden on scanner */}
       {!isOnScanRoute && (

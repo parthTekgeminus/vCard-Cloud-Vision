@@ -153,9 +153,15 @@ async def update_users_me(
     if not update_data:
         raise HTTPException(status_code=400, detail="No updates provided.")
     
-    updated_user = await user_repo.update_user_profile(current_user["id"], update_data)
-    if not updated_user:
-        raise HTTPException(status_code=404, detail="User not found.")
+    if current_user["id"] == "local-dev-user":
+        from app.api.dependencies import MOCK_DEV_USER
+        if "full_name" in update_data:
+            MOCK_DEV_USER["full_name"] = update_data["full_name"]
+        updated_user = MOCK_DEV_USER
+    else:
+        updated_user = await user_repo.update_user_profile(current_user["id"], update_data)
+        if not updated_user:
+            raise HTTPException(status_code=404, detail="User not found.")
     
     created_at = updated_user.get("created_at")
     if isinstance(created_at, str):

@@ -9,7 +9,7 @@ type Step = "phone_entry" | "otp_verify";
 const OTP_SESSION_KEY = "bizscan_otp_challenge";
 
 export function Login() {
-  const { sendOtp, verifyOtp } = useAuth();
+  const { isAuthenticated, sendOtp, verifyOtp } = useAuth();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<Step>("phone_entry");
@@ -20,6 +20,13 @@ export function Login() {
   
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Auto-redirect if already logged in
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate("/", { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
 
   // Restore any ongoing OTP challenge on mount (protects against browser refresh or app switching)
   useEffect(() => {
@@ -104,38 +111,35 @@ export function Login() {
 
   return (
     <div className="auth-page">
-      {/* Ambient background glows */}
-      <div className="auth-glow-blob auth-glow-1" />
-      <div className="auth-glow-blob auth-glow-2" />
-
       {/* Main Container */}
       <div className="auth-container">
-        {/* Header & Branding */}
+        {/* Header & Single-Row Unified Logos */}
         <motion.div 
           className="auth-header"
           initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, ease: "easeOut" }}
         >
-          {/* Brand pill */}
-          <div className="auth-brand-badge">
-            <img 
-              src={`${import.meta.env.BASE_URL}vcard-logo.svg`} 
-              alt="BizScan" 
-              className="auth-brand-icon"
-              onError={(e) => {
-                // Fallback icon if SVG not loaded
-                (e.currentTarget as HTMLElement).style.display = "none";
-              }} 
-            />
-            <span className="auth-brand-title">BizScan</span>
-          </div>
+          <div className="auth-logos-row">
+            {/* BizScan Brand */}
+            <div className="auth-brand-badge">
+              <img 
+                src={`${import.meta.env.BASE_URL}vcard-logo.svg`} 
+                alt="BizScan" 
+                className="auth-brand-icon"
+                onError={(e) => {
+                  (e.currentTarget as HTMLElement).style.display = "none";
+                }} 
+              />
+              <span className="auth-brand-title">BizScan</span>
+            </div>
 
-          {/* Partner Organization strip */}
-          <div>
-            <div className="auth-partner-strip">
+            <div className="auth-logos-divider" />
+
+            {/* Partner Organization Logos */}
+            <div className="auth-partner-logos-group">
               <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" className="auth-partner-logo" />
-              <div className="auth-partner-divider" />
+              <div className="auth-logos-divider" style={{ height: "16px" }} />
               <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" className="auth-partner-logo" />
             </div>
           </div>
@@ -156,7 +160,7 @@ export function Login() {
                   Sign In to BizScan
                 </h1>
                 <p className="auth-subheading">
-                  Scan and organize business cards with instant AI extraction
+                  Instant AI extraction for your business cards
                 </p>
               </div>
 
@@ -176,7 +180,7 @@ export function Login() {
                 {/* Full Name Field (Optional) */}
                 <div className="auth-field">
                   <label className="auth-label">
-                    <span>Your Full Name</span>
+                    <span>Full Name</span>
                     <span className="auth-label-badge">Optional</span>
                   </label>
                   <div className="auth-input-wrapper">
@@ -195,13 +199,10 @@ export function Login() {
                 <div className="auth-field">
                   <label className="auth-label">
                     <span>WhatsApp Mobile Number</span>
-                    <span style={{ color: "#22c55e", fontSize: "0.72rem", fontWeight: 700 }}>
-                      <i className="fa-brands fa-whatsapp" style={{ marginRight: "3px" }} /> OTP Ready
-                    </span>
                   </label>
                   <div className="auth-input-wrapper">
                     <div className="auth-phone-prefix">
-                      <span>🇮🇳</span>
+                      <span>IN</span>
                       <span>+91</span>
                     </div>
                     <input
@@ -230,7 +231,7 @@ export function Login() {
                   ) : (
                     <>
                       <i className="fa-brands fa-whatsapp btn-icon" />
-                      <span>Get WhatsApp OTP</span>
+                      <span>Continue</span>
                       <i className="fa-solid fa-arrow-right" style={{ fontSize: "0.9rem", marginLeft: "4px" }} />
                     </>
                   )}
@@ -239,23 +240,19 @@ export function Login() {
 
               {/* Trust Footer */}
               <div className="auth-trust-footer">
-                <div className="auth-features-row">
+                <div className="auth-features-row flex justify-evenly w-100">
                   <span className="auth-feature-pill">
-                    <i className="fa-solid fa-bolt" style={{ color: "#eab308" }} />
+                    <i className="fa-solid fa-bolt" style={{ color: "#7C3AED" }} />
                     AI Card OCR
                   </span>
                   <span className="auth-feature-pill">
-                    <i className="fa-solid fa-shield-check" style={{ color: "#22c55e" }} />
+                    <i className="fa-solid fa-shield" style={{ color: "#7C3AED" }} />
                     Secure Auto-Sync
                   </span>
                   <span className="auth-feature-pill">
-                    <i className="fa-solid fa-address-book" style={{ color: "#7c3aed" }} />
+                    <i className="fa-solid fa-address-book" style={{ color: "#7C3AED" }} />
                     vCard Export
                   </span>
-                </div>
-                <div className="auth-security-notice">
-                  <i className="fa-solid fa-lock" />
-                  <span>256-bit encrypted • Passwordless authentication</span>
                 </div>
               </div>
             </motion.div>

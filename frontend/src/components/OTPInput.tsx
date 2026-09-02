@@ -134,23 +134,23 @@ export default function OTPInput({
               border: error
                 ? "2px solid #ef4444"
                 : digit
-                ? "2px solid #22c55e"
+                ? "2px solid #7c3aed"
                 : "1.5px solid #e2e8f0",
-              background: error ? "#fef2f2" : digit ? "#f0fdf4" : "#ffffff",
+              background: error ? "#fef2f2" : digit ? "#fbf8ff" : "#ffffff",
               textAlign: "center",
               fontSize: "1.55rem",
               fontWeight: 800,
               color: "#0f172a",
               outline: "none",
               boxShadow: digit
-                ? "0 4px 14px rgba(34, 197, 94, 0.18)"
+                ? "0 4px 14px rgba(124, 58, 237, 0.18)"
                 : "0 2px 6px rgba(0,0,0,0.02)",
               transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
             }}
             onFocus={(e) => {
               if (!error) {
-                e.target.style.borderColor = "#22c55e";
-                e.target.style.boxShadow = "0 0 0 4px rgba(34, 197, 94, 0.15)";
+                e.target.style.borderColor = "#7c3aed";
+                e.target.style.boxShadow = "0 0 0 4px rgba(124, 58, 237, 0.15)";
               }
             }}
             onBlur={(e) => {

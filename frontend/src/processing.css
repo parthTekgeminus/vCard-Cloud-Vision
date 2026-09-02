@@ -1,84 +1,108 @@
 /* ================================================================
-   Processing View — Animated Pipeline Visualization
+   Processing View — White + Yellow & Purple Theme
    ================================================================ */
 
 .processing-view {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20px;
-  min-height: 70vh;
+  padding: clamp(20px, 4vh, 36px) 20px 48px;
+  min-height: 80vh;
+  min-height: 80dvh;
+  background: #ffffff;
   animation: fadeIn 0.4s ease;
+  box-sizing: border-box;
 }
 
 .processing-header {
   text-align: center;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
+}
+
+.processing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: rgba(124, 58, 237, 0.08);
+  border: 1.5px solid rgba(124, 58, 237, 0.2);
+  color: #7c3aed;
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-bottom: 12px;
 }
 
 .processing-header h1 {
-  font-size: 1.75rem;
+  font-size: 1.65rem;
   font-weight: 800;
   letter-spacing: -0.03em;
+  color: #0f172a;
   margin: 0 0 6px;
 }
 
 .processing-header p {
-  color: var(--text-secondary);
-  font-size: 0.95rem;
+  color: #64748b;
+  font-size: 0.92rem;
   margin: 0;
+  font-weight: 500;
 }
 
 /* ── Card Preview Container ── */
 .processing-card-container {
   position: relative;
   width: 100%;
-  max-width: 480px;
-  margin: 0 auto 32px;
+  max-width: 440px;
+  margin: 0 auto 28px;
   display: flex;
-  gap: 16px;
+  gap: 14px;
   justify-content: center;
 }
 
 .processing-card-wrapper {
   position: relative;
   flex: 1;
-  max-width: 230px;
-  border-radius: var(--radius);
+  max-width: 210px;
+  border-radius: 18px;
   overflow: hidden;
-  background: var(--card);
-  box-shadow: var(--shadow-card-hover);
+  background: #ffffff;
+  border: 2px solid #f1f5f9;
+  box-shadow: 0 8px 24px -4px rgba(124, 58, 237, 0.12), 0 2px 8px rgba(0,0,0,0.04);
 }
 
 .processing-card-wrapper img {
   width: 100%;
+  height: 130px;
+  object-fit: cover;
   display: block;
-  border-radius: var(--radius);
+  border-radius: 16px;
 }
 
 .processing-card-label {
   position: absolute;
   top: 8px;
   left: 8px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(15, 23, 42, 0.75);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: #fff;
+  color: #ffffff;
   font-size: 0.65rem;
   font-weight: 700;
-  padding: 3px 10px;
-  border-radius: var(--radius-full);
+  padding: 3px 9px;
+  border-radius: 9999px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  z-index: 5;
 }
 
-/* ── Scan Line Animation ── */
+/* ── Scan Line Animation (Yellow & Purple Laser) ── */
 .scan-line-overlay {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: var(--radius);
+  border-radius: 16px;
   pointer-events: none;
+  z-index: 4;
 }
 
 .scan-line {
@@ -88,12 +112,12 @@
   height: 3px;
   background: linear-gradient(90deg,
     transparent 0%,
-    var(--accent) 20%,
-    var(--accent-light) 50%,
-    var(--accent) 80%,
+    #FACE1D 20%,
+    #ffffff 50%,
+    #7C3AED 80%,
     transparent 100%
   );
-  box-shadow: 0 0 20px var(--accent), 0 0 60px rgba(250, 206, 29, 0.3);
+  box-shadow: 0 0 16px #FACE1D, 0 0 30px rgba(124, 58, 237, 0.6);
   animation: scanSweep 2s ease-in-out infinite;
 }
 
@@ -108,50 +132,57 @@
 .crop-frame-overlay {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius);
+  border-radius: 16px;
   pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 4;
 }
 
 .crop-frame {
-  border: 2.5px solid var(--accent);
-  border-radius: 8px;
-  box-shadow: 0 0 0 3000px rgba(0, 0, 0, 0.35);
-  animation: cropPulse 1.5s ease-in-out infinite;
+  border: 2.5px solid #FACE1D;
+  border-radius: 12px;
+  box-shadow: 0 0 0 2000px rgba(15, 23, 42, 0.4);
+  animation: cropPulse 1.6s ease-in-out infinite;
 }
 
 @keyframes cropPulse {
-  0%   { transform: scale(1); border-color: var(--accent); }
-  50%  { transform: scale(0.97); border-color: var(--accent-light); }
-  100% { transform: scale(1); border-color: var(--accent); }
+  0%   { transform: scale(1); border-color: #FACE1D; }
+  50%  { transform: scale(0.97); border-color: #7C3AED; }
+  100% { transform: scale(1); border-color: #FACE1D; }
 }
 
-/* ── Field Highlight Dots ── */
+/* ── Field Highlight Dots (Purple & Yellow) ── */
 .field-highlights-overlay {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius);
+  border-radius: 16px;
   pointer-events: none;
+  z-index: 4;
 }
 
 .field-highlight-dot {
   position: absolute;
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: var(--accent-secondary);
-  box-shadow: 0 0 12px var(--accent-secondary), 0 0 24px rgba(124, 58, 237, 0.3);
+  background: #7C3AED;
+  box-shadow: 0 0 12px #7C3AED, 0 0 20px #FACE1D;
 }
 
-/* ── Step Timeline ── */
+/* ── Step Timeline (White, Yellow & Purple) ── */
 .processing-timeline {
   width: 100%;
   max-width: 360px;
   display: flex;
   flex-direction: column;
   gap: 0;
+  background: #ffffff;
+  padding: 18px 20px;
+  border-radius: 20px;
+  border: 1.5px solid #f1f5f9;
+  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.04);
 }
 
 .timeline-step {
@@ -159,7 +190,11 @@
   align-items: flex-start;
   gap: 14px;
   position: relative;
-  padding-bottom: 4px;
+  padding-bottom: 8px;
+}
+
+.timeline-step:last-child {
+  padding-bottom: 0;
 }
 
 .timeline-step:last-child .timeline-connector {
@@ -181,216 +216,92 @@
   align-items: center;
   justify-content: center;
   font-size: 0.85rem;
-  transition: all 0.4s ease;
+  transition: all 0.35s ease;
   position: relative;
   z-index: 1;
 }
 
 .timeline-icon.pending {
-  background: var(--bg-secondary);
-  color: var(--text-tertiary);
-  border: 2px solid var(--border);
+  background: #f8fafc;
+  color: #94a3b8;
+  border: 2px solid #e2e8f0;
 }
 
 .timeline-icon.active {
-  background: var(--accent);
-  color: var(--text-on-accent);
-  border: 2px solid var(--accent);
-  box-shadow: 0 0 16px var(--accent-glow), 0 0 32px rgba(250, 206, 29, 0.2);
-  animation: iconPulse 1.2s ease-in-out infinite;
+  background: #FACE1D;
+  color: #1e1b4b;
+  border: 2px solid #FACE1D;
+  box-shadow: 0 0 16px rgba(250, 206, 29, 0.45);
+  animation: iconPulse 1.4s ease-in-out infinite;
 }
 
 .timeline-icon.complete {
-  background: var(--success);
-  color: #fff;
-  border: 2px solid var(--success);
+  background: #7C3AED;
+  color: #ffffff;
+  border: 2px solid #7C3AED;
+  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.25);
 }
 
 .timeline-icon.error {
-  background: var(--danger);
-  color: #fff;
-  border: 2px solid var(--danger);
+  background: #ef4444;
+  color: #ffffff;
+  border: 2px solid #ef4444;
 }
 
 @keyframes iconPulse {
-  0%   { box-shadow: 0 0 0 0 rgba(250, 206, 29, 0.4); }
-  50%  { box-shadow: 0 0 0 10px rgba(250, 206, 29, 0); }
+  0%   { box-shadow: 0 0 0 0 rgba(250, 206, 29, 0.5); }
+  50%  { box-shadow: 0 0 0 8px rgba(250, 206, 29, 0); }
   100% { box-shadow: 0 0 0 0 rgba(250, 206, 29, 0); }
 }
 
 .timeline-connector {
   width: 2px;
-  height: 20px;
-  background: var(--border);
-  margin: 4px 0;
-  transition: background 0.4s ease;
+  height: 22px;
+  background: #e2e8f0;
+  margin: 3px 0;
+  transition: background 0.35s ease;
 }
 
 .timeline-connector.filled {
-  background: var(--success);
+  background: #7C3AED;
 }
 
 .timeline-content {
-  padding-top: 6px;
+  padding-top: 5px;
   flex: 1;
 }
 
 .timeline-step-label {
   font-weight: 700;
-  font-size: 0.92rem;
-  color: var(--text-primary);
+  font-size: 0.9rem;
+  color: #0f172a;
   transition: color 0.3s ease;
 }
 
 .timeline-step-label.pending {
-  color: var(--text-tertiary);
+  color: #94a3b8;
 }
 
 .timeline-step-label.active {
-  color: var(--text-primary);
+  color: #0f172a;
 }
 
 .timeline-step-label.complete {
-  color: var(--success);
+  color: #7C3AED;
 }
 
 .timeline-step-label.error {
-  color: var(--danger);
+  color: #ef4444;
 }
 
 .timeline-step-desc {
   font-size: 0.78rem;
-  color: var(--text-secondary);
+  color: #64748b;
   margin-top: 2px;
-}
-
-/* ── Not-a-Card Error ── */
-.not-a-card-error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 40px 24px;
-  animation: fadeIn 0.4s ease;
-}
-
-.not-a-card-icon {
-  font-size: 3.5rem;
-  margin-bottom: 16px;
-  color: var(--warning);
-}
-
-.not-a-card-error h2 {
-  font-size: 1.3rem;
-  font-weight: 800;
-  margin: 0 0 10px;
-}
-
-.not-a-card-error p {
-  color: var(--text-secondary);
-  font-size: 0.95rem;
-  max-width: 340px;
-  line-height: 1.5;
-  margin: 0 0 24px;
+  font-weight: 450;
 }
 
 /* ── Single-card view (no back side) ── */
 .processing-card-container.single-card .processing-card-wrapper {
-  max-width: 320px;
+  max-width: 280px;
 }
-
-/* ── Responsive ── */
-@media (max-width: 480px) {
-  .processing-card-container {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .processing-card-wrapper {
-    max-width: 280px;
-  }
-}
-
-/* -- OpenCV Scanner Animation -- */
-.opencv-scanner-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  width: 100%;
-  margin: 20px 0;
-}
-
-.opencv-scanner-wrapper {
-  position: relative;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: #000;
-  box-shadow: 0 0 20px rgba(250, 206, 29, 0.2);
-}
-
-.opencv-canvas {
-  display: block;
-  max-width: 100%;
-  height: auto;
-}
-
-.opencv-laser {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #0ff;
-  box-shadow: 0 0 10px #0ff, 0 0 20px #0ff;
-  z-index: 10;
-}
-
-.opencv-crosshair {
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  border-color: #0ff;
-  border-style: solid;
-  z-index: 5;
-}
-
-.opencv-crosshair.top-left {
-  top: 10px;
-  left: 10px;
-  border-width: 2px 0 0 2px;
-}
-
-.opencv-crosshair.top-right {
-  top: 10px;
-  right: 10px;
-  border-width: 2px 2px 0 0;
-}
-
-.opencv-crosshair.bottom-left {
-  bottom: 10px;
-  left: 10px;
-  border-width: 0 0 2px 2px;
-}
-
-.opencv-crosshair.bottom-right {
-  bottom: 10px;
-  right: 10px;
-  border-width: 0 2px 2px 0;
-}
-
-.opencv-status-text {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  color: #0ff;
-  font-family: monospace;
-  font-size: 0.8rem;
-  letter-spacing: 2px;
-  text-shadow: 0 0 5px #0ff;
-  z-index: 10;
-  background: rgba(0, 0, 0, 0.5);
-  padding: 2px 8px;
-  border-radius: 4px;
-}
-

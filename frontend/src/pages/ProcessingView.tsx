@@ -14,36 +14,36 @@ interface ProcessingViewProps {
 const PIPELINE_STEPS = [
   {
     key: "quality_check",
-    label: "Quality Check",
-    desc: "Analyzing image clarity & lighting",
+    label: "Validating Card Image",
+    desc: "Analyzing clarity, lighting & orientation",
     icon: "fa-solid fa-magnifying-glass",
     overlay: "scan",
   },
   {
     key: "cropping",
     label: "Cropping Card",
-    desc: "Detecting and isolating the card",
+    desc: "Detecting card edges & perspective",
     icon: "fa-solid fa-crop-simple",
     overlay: "crop",
   },
   {
     key: "ocr_processing",
-    label: "Reading Text",
-    desc: "Extracting text with OCR engine",
+    label: "Reading Text (OCR)",
+    desc: "Extracting raw text from card images",
     icon: "fa-solid fa-font",
     overlay: "scan",
   },
   {
     key: "extracting",
     label: "AI Extraction",
-    desc: "Identifying fields with AI model",
+    desc: "Structuring contact fields with AI model",
     icon: "fa-solid fa-wand-magic-sparkles",
     overlay: "fields",
   },
   {
     key: "review_required",
-    label: "Done!",
-    desc: "Contact data extracted successfully",
+    label: "Extraction Complete!",
+    desc: "Opening contact review form...",
     icon: "fa-solid fa-check",
     overlay: "none",
   },
@@ -93,7 +93,7 @@ export default function ProcessingView({
   }, []);
 
   useEffect(() => {
-    if (!jobId || jobId === "uploading") return; // Wait until job is created before polling
+    if (!jobId || jobId === "uploading") return;
 
     let cancelled = false;
 
@@ -109,10 +109,11 @@ export default function ProcessingView({
           );
         } else {
           setIsFinished(true);
-          // Brief delay to show "Done!" before navigating
+          setCurrentStatus("review_required");
+          // Brief smooth delay before seamlessly opening form
           setTimeout(() => {
             if (!cancelled) onComplete(job);
-          }, 1200);
+          }, 900);
         }
       })
       .catch((err) => {
@@ -138,8 +139,12 @@ export default function ProcessingView({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        <h1>{isFinished ? "Extraction Complete!" : "Processing Card…"}</h1>
-        <p>{activeStep?.desc ?? "Working on it…"}</p>
+        <div className="processing-badge">
+          <i className="fa-solid fa-bolt" />
+          <span>Real-Time AI OCR</span>
+        </div>
+        <h1>{isFinished ? "Extraction Complete!" : "Processing Card Images…"}</h1>
+        <p>{activeStep?.desc ?? "Extracting business information…"}</p>
       </motion.div>
 
       {/* Card Preview(s) with animated overlays */}
@@ -149,16 +154,18 @@ export default function ProcessingView({
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.5, delay: 0.1 }}
       >
-        <CardPreview
-          url={frontPreviewUrl}
-          label="Front"
-          overlayType={activeOverlay}
-          isFinished={isFinished}
-        />
+        {frontPreviewUrl ? (
+          <CardPreview
+            url={frontPreviewUrl}
+            label="Front Side"
+            overlayType={activeOverlay}
+            isFinished={isFinished}
+          />
+        ) : null}
         {backPreviewUrl && (
           <CardPreview
             url={backPreviewUrl}
-            label="Back"
+            label="Back Side"
             overlayType={activeOverlay}
             isFinished={isFinished}
           />
@@ -170,7 +177,7 @@ export default function ProcessingView({
         className="processing-timeline"
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.3 }}
+        transition={{ duration: 0.5, delay: 0.2 }}
       >
         {PIPELINE_STEPS.map((step, idx) => (
           <div className="timeline-step" key={step.key}>
@@ -237,7 +244,7 @@ function CardPreview({
 }) {
   return (
     <div className="processing-card-wrapper">
-      <img src={url} alt={`${label} side preview`} />
+      <img src={url} alt={`${label} preview`} />
       <span className="processing-card-label">{label}</span>
 
       <AnimatePresence>
@@ -293,14 +300,14 @@ function CardPreview({
           </div>
         )}
 
-        {/* Done checkmark */}
+        {/* Done checkmark in Purple / Yellow theme */}
         {isFinished && (
           <motion.div
             className="crop-frame-overlay"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.4 }}
-            style={{ background: "rgba(52, 199, 89, 0.15)" }}
+            style={{ background: "rgba(124, 58, 237, 0.15)" }}
           >
             <motion.div
               initial={{ scale: 0 }}
@@ -310,13 +317,14 @@ function CardPreview({
                 width: 56,
                 height: 56,
                 borderRadius: "50%",
-                background: "var(--success)",
+                background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#fff",
+                color: "#ffffff",
                 fontSize: "1.5rem",
-                boxShadow: "0 4px 20px rgba(52, 199, 89, 0.4)",
+                boxShadow: "0 4px 20px rgba(124, 58, 237, 0.45)",
+                border: "2px solid #FACE1D",
               }}
             >
               <i className="fa-solid fa-check" />

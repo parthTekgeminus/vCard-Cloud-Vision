@@ -17,7 +17,8 @@ from app.services.parsers import run_deterministic_parsers
 from app.services.extraction import extract_ambiguous_fields
 from app.services.validation import validate_is_card, validate_card_image
 from app.services.logo_extractor import extract_logo_from_image
-from app.services.storage_service import get_card_image_bytes
+from app.services.storage_service import get_card_image_bytes, upload_card_image
+from app.services.orientation import detect_text_orientation_from_vertices, rotate_image_to_upright
 from app.schemas.contact import DraftContact, Source, ProcessingMeta
 
 logger = logging.getLogger(__name__)
@@ -153,7 +154,7 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
             )
             return {"status": "failed", "reason": val_res["validation_status"], "error_code": val_res["error_code"], "job_id": job_id}
 
-    # 4. Multilingual Google Cloud Vision OCR
+    # 4. Multilingual Google Cloud Vision OCR with Auto-Orientation Normalization
     await job_repo.update_job_status(user_id, job_id, "ocr_processing")
 
     ocr_results = await asyncio.gather(*[
@@ -161,15 +162,48 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         for img_bytes in images
     ])
 
+    normalized_images = []
     ocr_texts = []
     front_fields_bboxes = []
     back_fields_bboxes = []
+    updated_front_url = None
+    updated_front_key = None
+    updated_back_url = None
+    updated_back_key = None
+
     for idx, (text, fields_bboxes) in enumerate(ocr_results):
+        img_bytes = images[idx]
+        side = "front" if idx == 0 else "back"
+
+        # Detect if text reading orientation was rotated (90°, 180°, 270°)
+        orientation_angle = detect_text_orientation_from_vertices(fields_bboxes)
+        if orientation_angle != 0:
+            logger.info("📐 Card %s side detected at %d° rotation. Auto-orienting to upright 0°...", side, orientation_angle)
+            upright_bytes, rotated = rotate_image_to_upright(img_bytes, orientation_angle)
+            if rotated:
+                img_bytes = upright_bytes
+                # Re-extract OCR & bounding boxes on the upright image for 100% accurate coordinates
+                text, fields_bboxes = await asyncio.to_thread(extract_text_from_image, upright_bytes)
+                # Re-upload upright image to storage so dashboard & review previews are also upright
+                try:
+                    reup = upload_card_image(upright_bytes, job_id, side=side)
+                    if side == "front":
+                        updated_front_key = reup.get("front_image_storage_key")
+                        updated_front_url = reup.get("front_image_url")
+                    else:
+                        updated_back_key = reup.get("back_image_storage_key")
+                        updated_back_url = reup.get("back_image_url")
+                except Exception as up_err:
+                    logger.warning("Failed to re-upload auto-oriented card image: %s", up_err)
+
+        normalized_images.append(img_bytes)
         ocr_texts.append(text)
         if idx == 0:
             front_fields_bboxes = fields_bboxes
         elif idx == 1:
             back_fields_bboxes = fields_bboxes
+
+    images = normalized_images
 
     if len(ocr_texts) == 2:
         combined_text = f"[FRONT SIDE]\n{ocr_texts[0]}\n\n[BACK SIDE]\n{ocr_texts[1]}"
@@ -255,10 +289,10 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
             existing_emails.add(e_val)
 
     # 8. Build Draft Contact & Update MongoDB
-    front_image_url = data.get("front_image_url") or source_info.get("front_image_url")
-    front_image_storage_key = data.get("front_image_key") or source_info.get("front_image_storage_key")
-    back_image_url = data.get("back_image_url") or source_info.get("back_image_url")
-    back_image_storage_key = data.get("back_image_key") or source_info.get("back_image_storage_key")
+    front_image_url = updated_front_url or data.get("front_image_url") or source_info.get("front_image_url")
+    front_image_storage_key = updated_front_key or data.get("front_image_key") or source_info.get("front_image_storage_key")
+    back_image_url = updated_back_url or data.get("back_image_url") or source_info.get("back_image_url")
+    back_image_storage_key = updated_back_key or data.get("back_image_key") or source_info.get("back_image_storage_key")
 
     draft = DraftContact(
         person=llm_fields["person"],

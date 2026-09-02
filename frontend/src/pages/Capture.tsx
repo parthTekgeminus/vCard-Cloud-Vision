@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { createCardJob } from "../api";
+import { createCardJob, saveCardSnapshot } from "../api";
+import ProcessingView from "./ProcessingView";
 
 interface CapturedPhoto {
   file: File;
@@ -10,7 +11,7 @@ interface CapturedPhoto {
 }
 
 type SourceMode = "camera" | "upload";
-type CaptureStage = "camera" | "more_cards_prompt";
+type CaptureStage = "camera" | "more_cards_prompt" | "processing";
 
 export default function Capture() {
   const location = useLocation();
@@ -25,6 +26,7 @@ export default function Capture() {
   const [photos, setPhotos] = useState<CapturedPhoto[]>([]);
   const [sessionCount, setSessionCount] = useState<number>(0);
   const [lastQueuedCard, setLastQueuedCard] = useState<{ count: number; previews: string[] } | null>(null);
+  const [lastQueuedJobId, setLastQueuedJobId] = useState<string | null>(null);
   const [showPhotoPreviewModal, setShowPhotoPreviewModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -92,8 +94,13 @@ export default function Capture() {
     return () => stopCameraStream();
   }, [stage, startCameraStream, stopCameraStream]);
 
+  const initialUploadProcessedRef = useRef(false);
+  const initialPhotoProcessedRef = useRef(false);
+
   useEffect(() => {
-    if (initialPhoto) {
+    if (initialPhoto && !initialPhotoProcessedRef.current) {
+      initialPhotoProcessedRef.current = true;
+      window.history.replaceState({}, document.title);
       setSourceMode("camera");
       const pUrl = URL.createObjectURL(initialPhoto);
       setPhotos([{ file: initialPhoto, previewUrl: pUrl, id: "front-1" }]);
@@ -114,7 +121,8 @@ export default function Capture() {
       setStage("more_cards_prompt");
       setIsSubmitting(false);
       try {
-        await createCardJob(files);
+        const res = await createCardJob(files);
+        setLastQueuedJobId(res.job_id);
       } catch (err) {
         console.error("Card extraction queue error:", err);
       }
@@ -133,7 +141,8 @@ export default function Capture() {
       setSourceMode("upload");
       setStage("more_cards_prompt");
       try {
-        await createCardJob(validFiles);
+        const res = await createCardJob(validFiles);
+        setLastQueuedJobId(res.job_id);
       } catch (err) {
         console.error("Upload card queue error:", err);
       }
@@ -142,10 +151,14 @@ export default function Capture() {
   );
 
   useEffect(() => {
-    if (uploadedFiles && uploadedFiles.length > 0) {
+    if (uploadedFiles && uploadedFiles.length > 0 && !initialUploadProcessedRef.current) {
+      initialUploadProcessedRef.current = true;
+      window.history.replaceState({}, document.title);
       processUploadFiles(uploadedFiles);
     }
   }, [uploadedFiles, processUploadFiles]);
+
+
 
   // ── Live shutter snap from video stream ──
   const handleLiveShutterSnap = () => {
@@ -166,6 +179,8 @@ export default function Capture() {
               const file = new File([blob], `card_side_${photos.length + 1}.jpg`, { type: "image/jpeg" });
               const pUrl = URL.createObjectURL(blob);
               setPhotos((prev) => (prev.length >= 2 ? prev : [...prev, { file, previewUrl: pUrl, id: `photo-${prev.length + 1}` }]));
+              // Fire-and-forget: save snapshot to DB immediately
+              saveCardSnapshot(file);
             }
           },
           "image/jpeg",
@@ -183,13 +198,18 @@ export default function Capture() {
       const f = files[0];
       const pUrl = URL.createObjectURL(f);
       setPhotos((prev) => (prev.length >= 2 ? prev : [...prev, { file: f, previewUrl: pUrl, id: `photo-${prev.length + 1}` }]));
+      // Fire-and-forget: save snapshot to DB immediately
+      saveCardSnapshot(f);
     }
     e.target.value = "";
   };
 
   const handleUploadChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawFiles = Array.from(e.target.files || []);
-    if (rawFiles.length > 0) processUploadFiles(rawFiles.slice(0, 2));
+    if (rawFiles.length >= 1) {
+      // Silently enforce max 2 images — take the first 2, ignore the rest
+      processUploadFiles(rawFiles.slice(0, 2));
+    }
     e.target.value = "";
   };
 
@@ -209,8 +229,39 @@ export default function Capture() {
     if (photos.length <= 1) setShowPhotoPreviewModal(false);
   };
 
+  const handleDoneScanning = () => {
+    if (sessionCount <= 1 && (lastQueuedJobId || lastQueuedCard)) {
+      // Single card session: Show real-time loading screen, then directly open form!
+      setStage("processing");
+    } else {
+      // Multiple cards session: Redirect to dashboard for batch review!
+      navigate("/", { replace: true });
+    }
+  };
+
   // ═══════════════════════════════════════════════════════════
-  // VIEW 1 — "Want to scan more cards?" prompt
+  // VIEW 1 — Real-time Loading & Processing Screen (Single Card)
+  // ═══════════════════════════════════════════════════════════
+  if (stage === "processing") {
+    return (
+      <ProcessingView
+        frontPreviewUrl={lastQueuedCard?.previews[0] || ""}
+        backPreviewUrl={lastQueuedCard?.previews[1] || null}
+        jobId={lastQueuedJobId || "uploading"}
+        onComplete={(job) => {
+          // Extraction complete: directly open the form!
+          navigate(`/review/${job.job_id}`, { replace: true });
+        }}
+        onError={(msg) => {
+          console.error("Processing failed:", msg);
+          navigate("/", { replace: true });
+        }}
+      />
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // VIEW 2 — "Want to scan more cards?" prompt
   // ═══════════════════════════════════════════════════════════
   if (stage === "more_cards_prompt" && lastQueuedCard) {
     return (
@@ -219,12 +270,12 @@ export default function Capture() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" }}>
           <button
             type="button"
-            onClick={() => navigate("/", { replace: true })}
+            onClick={handleDoneScanning}
             style={{ background: "none", border: "none", color: "var(--text-secondary, #6b7280)", cursor: "pointer", fontSize: "14px", display: "flex", alignItems: "center", gap: "6px", fontWeight: 600 }}
           >
-            <i className="fa-solid fa-arrow-left" /> Dashboard
+            <i className="fa-solid fa-arrow-left" /> {sessionCount <= 1 ? "Review Form" : "Dashboard"}
           </button>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(16, 185, 129, 0.12)", color: "#059669", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700 }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(124, 58, 237, 0.1)", color: "#7c3aed", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700 }}>
             <i className="fa-solid fa-circle-check" />
             {lastQueuedCard.count === 1 ? "Single-Sided Queued" : "Double-Sided Queued"}
           </div>
@@ -257,22 +308,22 @@ export default function Capture() {
           </h2>
           <p style={{ fontSize: "0.85rem", color: "var(--text-secondary, #6b7280)", marginBottom: "24px", lineHeight: 1.45 }}>
             {sourceMode === "camera"
-              ? "Snap another business card with your camera or go to the dashboard."
-              : "Upload another business card from your files or go to the dashboard."}
+              ? "Snap another business card with your camera or finish scanning."
+              : "Upload another business card from your files or finish scanning."}
           </p>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             {sourceMode === "camera" ? (
               <button type="button" onClick={handleSnapNextCard} className="btn btn-primary btn-wide" style={{ borderRadius: "16px", padding: "15px 20px", fontSize: "1rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", boxShadow: "0 6px 20px rgba(250, 206, 29, 0.4)" }}>
-                <i className="fa-solid fa-camera" /> Snap Next Card ({sessionCount + 1})
+                <i className="fa-solid fa-camera" /> Snap Next Card
               </button>
             ) : (
               <button type="button" onClick={() => uploadInputRef.current?.click()} className="btn btn-primary btn-wide" style={{ borderRadius: "16px", padding: "15px 20px", fontSize: "1rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", background: "linear-gradient(135deg, var(--accent-secondary, #7c3aed), #6d28d9)", color: "#ffffff", boxShadow: "0 6px 20px rgba(124, 58, 237, 0.35)" }}>
                 <i className="fa-solid fa-images" /> Upload Next Card ({sessionCount + 1})
               </button>
             )}
-            <button type="button" onClick={() => navigate("/", { replace: true })} style={{ borderRadius: "16px", padding: "14px 20px", fontSize: "0.92rem", fontWeight: 600, background: "var(--bg-secondary, #f3f4f6)", color: "var(--text-primary, #111827)", border: "none", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", cursor: "pointer" }}>
-              <i className="fa-solid fa-chart-pie" /> Done Scanning • Go to Dashboard
+            <button type="button" onClick={handleDoneScanning} style={{ borderRadius: "16px", padding: "14px 20px", fontSize: "0.92rem", fontWeight: 600, background: "var(--bg-secondary, #f3f4f6)", color: "var(--text-primary, #111827)", border: "none", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", cursor: "pointer" }}>
+              <i className="fa-solid fa-chart-pie" /> Done Scanning
             </button>
           </div>
         </motion.div>
@@ -348,50 +399,6 @@ export default function Capture() {
               : photos.length === 1
               ? "Front saved — tap to snap the back side"
               : "2/2 captured — tap ✓ to submit"}
-          </div>
-        )}
-
-        {/* Fallback prompt when camera is denied or unsupported */}
-        {!isCameraActive && (
-          <div className="viewfinder-prompt">
-            <div
-              className="viewfinder-prompt-icon"
-              style={{
-                background: cameraPermissionState === "denied" ? "rgba(239,68,68,0.15)" : "rgba(250,206,29,0.12)",
-                color: cameraPermissionState === "denied" ? "#ef4444" : "#FACE1D",
-              }}
-            >
-              <i className={cameraPermissionState === "denied" ? "fa-solid fa-video-slash" : "fa-solid fa-camera"} />
-            </div>
-            <h3 style={{ margin: "0 0 4px", fontSize: "1.05rem", fontWeight: 700 }}>
-              {cameraPermissionState === "denied" ? "Camera Blocked" : photos.length === 0 ? "Align Front Side" : "Align Back Side"}
-            </h3>
-            <p style={{ margin: "0 0 14px", fontSize: "0.82rem", color: "#a1a1aa", lineHeight: 1.5 }}>
-              {cameraPermissionState === "denied"
-                ? "Enable camera in your browser settings, or use the system camera."
-                : "Tap anywhere in the frame or the shutter button below."}
-            </p>
-            {cameraPermissionState === "denied" && (
-              <button
-                type="button"
-                onClick={() => cameraInputRef.current?.click()}
-                style={{
-                  background: "#FACE1D",
-                  color: "#1a1a1a",
-                  border: "none",
-                  padding: "10px 20px",
-                  borderRadius: "12px",
-                  fontWeight: 700,
-                  fontSize: "0.88rem",
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                }}
-              >
-                <i className="fa-solid fa-camera" /> Open System Camera
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -520,6 +527,8 @@ export default function Capture() {
           </>
         )}
       </AnimatePresence>
+
+
 
       {/* Hidden fallback input */}
       <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />

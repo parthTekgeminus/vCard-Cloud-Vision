@@ -134,19 +134,19 @@ body {
 .top-bar-badge {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   background: rgba(250, 206, 29, 0.16);
   color: var(--accent-text);
-  padding: 7px 16px;
+  padding: 8px 18px;
   border-radius: var(--radius-full);
-  font-size: 1.02rem;
+  font-size: 1.25rem;
   font-weight: 800;
   letter-spacing: -0.01em;
   box-shadow: 0 1px 4px rgba(250, 206, 29, 0.2);
 }
 
 .top-bar-badge i {
-  font-size: 1.05rem;
+  font-size: 1.35rem;
   color: #eab308;
 }
 
@@ -1455,22 +1455,22 @@ textarea {
 .nav-partner-logos {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 5px;
 }
 
 .nav-logo-image {
-  height: 38px;
+  height: 54px;
   width: auto;
   object-fit: contain;
   display: block;
 }
 
 .jsgif-logo {
-  height: 38px;
+  height: 54px;
 }
 
 .jsgbnf-logo {
-  height: 38px;
+  height: 54px;
 }
 
 /* Prevent iOS zoom */
