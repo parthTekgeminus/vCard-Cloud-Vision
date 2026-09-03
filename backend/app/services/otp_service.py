@@ -33,7 +33,7 @@ async def generate_and_send_otp(phone_no: str, country_code: str = "+91") -> dic
     # Clean phone number
     clean_cc = country_code.replace("+", "").strip()
     clean_phone = "".join(filter(str.isdigit, phone_no)).lstrip("0")
-    
+
     # If phone doesn't already start with country code, prepend it
     if not clean_phone.startswith(clean_cc):
         full_phone = f"{clean_cc}{clean_phone}"
@@ -47,7 +47,8 @@ async def generate_and_send_otp(phone_no: str, country_code: str = "+91") -> dic
     msg_res = await send_msg91_whatsapp_otp(full_phone, otp)
     if not msg_res.get("success", False):
         if settings.DEV_AUTH_BYPASS:
-            logger.warning("DEV_AUTH_BYPASS is active: ignoring MSG91 failure and permitting dev login. OTP is %s (or %s)", otp, settings.DEV_FIXED_OTP)
+            logger.warning(
+                "DEV_AUTH_BYPASS is active: ignoring MSG91 failure and permitting dev login. OTP is %s (or %s)", otp, settings.DEV_FIXED_OTP)
         else:
             return {
                 "success": False,
@@ -99,7 +100,8 @@ async def verify_user_otp(challenge_id: str, otp: str) -> dict:
     provided_hash = hash_otp(otp.strip(), challenge["phone"])
 
     dev_otp = settings.DEV_FIXED_OTP
-    is_valid = (expected_hash == provided_hash) or (dev_otp and otp.strip() == dev_otp)
+    is_valid = (expected_hash == provided_hash) or (
+        dev_otp and otp.strip() == dev_otp)
 
     if not is_valid:
         new_attempts = await otp_repo.record_failed_attempt(challenge_id)

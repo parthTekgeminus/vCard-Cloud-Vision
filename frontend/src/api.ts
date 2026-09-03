@@ -382,9 +382,10 @@ export async function logoutUser(): Promise<void> {
 }
 
 export async function deleteAccount(token?: string): Promise<void> {
+  const activeToken = token || localStorage.getItem("token");
   const headers = new Headers();
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
+  if (activeToken) {
+    headers.set("Authorization", `Bearer ${activeToken}`);
   }
   const res = await fetch(`${AUTH_BASE}/delete-account`, {
     method: "DELETE",

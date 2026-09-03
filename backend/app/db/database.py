@@ -7,6 +7,8 @@ from app.core.config import settings
 
 _client: Optional[motor.motor_asyncio.AsyncIOMotorClient] = None
 _db: Optional[motor.motor_asyncio.AsyncIOMotorDatabase] = None
+_deleted_client: Optional[motor.motor_asyncio.AsyncIOMotorClient] = None
+_deleted_db: Optional[motor.motor_asyncio.AsyncIOMotorDatabase] = None
 
 
 async def init_db() -> None:
@@ -45,9 +47,41 @@ def _get_db() -> motor.motor_asyncio.AsyncIOMotorDatabase:
     return _db
 
 
+def get_deleted_db() -> motor.motor_asyncio.AsyncIOMotorDatabase:
+    """
+    Returns the separate MongoDB database used for archiving deleted user data.
+    If MONGODB_DELETED_URI is set, connects to that URI; otherwise reuses the main client
+    or connects to the same cluster with MONGODB_DELETED_DB_NAME.
+    """
+    global _deleted_client, _deleted_db
+    if _deleted_db is not None:
+        return _deleted_db
+
+    deleted_db_name = settings.MONGODB_DELETED_DB_NAME
+    deleted_uri = settings.MONGODB_DELETED_URI
+
+    if deleted_uri:
+        _deleted_client = motor.motor_asyncio.AsyncIOMotorClient(deleted_uri)
+        _deleted_db = _deleted_client[deleted_db_name]
+    elif _client is not None:
+        _deleted_db = _client[deleted_db_name]
+    else:
+        uri = settings.MONGODB_URI
+        if not uri:
+            raise RuntimeError("MONGODB_URI is not set.")
+        _deleted_client = motor.motor_asyncio.AsyncIOMotorClient(uri)
+        _deleted_db = _deleted_client[deleted_db_name]
+
+    return _deleted_db
+
+
 async def close_db() -> None:
-    global _client, _db
+    global _client, _db, _deleted_client, _deleted_db
     if _client:
         _client.close()
+    if _deleted_client and _deleted_client != _client:
+        _deleted_client.close()
     _client = None
     _db = None
+    _deleted_client = None
+    _deleted_db = None

@@ -187,3 +187,49 @@ async def logout(response: Response) -> Any:
     response.delete_cookie("access_token")
     response.delete_cookie("user_phone")
     return {"success": True, "message": "Logged out successfully."}
+
+
+@router.delete("/delete-account")
+async def delete_account(
+    response: Response,
+    current_user: dict = Depends(get_current_active_user),
+) -> Any:
+    """
+    Deletes the current user's active account.
+    Per data retention requirements, all user data (user document, contacts, and card jobs)
+    is moved/archived to the separate deleted MongoDB database before being removed
+    from the active database.
+    """
+    user_id = current_user.get("id")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User ID is missing.",
+        )
+
+    # If dev bypass mock user
+    if user_id == "local-dev-user":
+        response.delete_cookie("access_token")
+        response.delete_cookie("user_phone")
+        return {
+            "success": True,
+            "message": "Dev mock user account reset successfully.",
+            "data": {"archived": False, "is_dev": True},
+        }
+
+    result = await user_repo.archive_and_delete_user(user_id)
+    if not result.get("success", False):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=result.get("message", "User account could not be found or deleted."),
+        )
+
+    # Clear authentication cookies so the session is terminated
+    response.delete_cookie("access_token")
+    response.delete_cookie("user_phone")
+
+    return {
+        "success": True,
+        "message": "Account successfully deleted and safely archived.",
+        "data": result,
+    }

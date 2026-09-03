@@ -32,7 +32,6 @@ export default function Capture() {
   const [showPhotoPreviewModal, setShowPhotoPreviewModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [offlineToastVisible, setOfflineToastVisible] = useState(false);
-  const [gracefulToast, setGracefulToast] = useState(false);
 
   // Live camera
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -317,113 +316,19 @@ export default function Capture() {
   // ═══════════════════════════════════════════════════════════
   if (stage === "processing") {
     return (
-      <>
-        <ProcessingView
-          frontPreviewUrl={lastQueuedCard?.previews[0] || ""}
-          backPreviewUrl={lastQueuedCard?.previews[1] || null}
-          jobId={lastQueuedJobId || "uploading"}
-          onComplete={(job) => {
-            navigate(`/review/${job.job_id}`, { replace: true });
-          }}
-          onError={() => {
-            setGracefulToast(true);
-            setTimeout(() => {
-              setGracefulToast(false);
-              navigate("/", { replace: true });
-            }, 3500);
-          }}
-        />
-
-        {/* ── Graceful "Thank You" overlay when processing fails ── */}
-        <AnimatePresence>
-          {gracefulToast && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.4 }}
-              style={{
-                position: "fixed",
-                inset: 0,
-                zIndex: 9999,
-                background: "linear-gradient(160deg, #1e1b4b 0%, #312e81 40%, #4c1d95 100%)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "20px",
-                padding: "32px",
-                textAlign: "center",
-              }}
-            >
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: "spring", stiffness: 200, damping: 15, delay: 0.15 }}
-                style={{
-                  width: 72,
-                  height: 72,
-                  borderRadius: "50%",
-                  background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "#FACE1D",
-                  fontSize: "2rem",
-                  boxShadow: "0 8px 32px rgba(124, 58, 237, 0.5)",
-                  border: "3px solid rgba(250, 206, 29, 0.5)",
-                }}
-              >
-                <i className="fa-solid fa-check" />
-              </motion.div>
-              <motion.h2
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3 }}
-                style={{
-                  color: "#ffffff",
-                  fontSize: "1.35rem",
-                  fontWeight: 800,
-                  margin: 0,
-                  lineHeight: 1.3,
-                }}
-              >
-                Thank You!
-              </motion.h2>
-              <motion.p
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.45 }}
-                style={{
-                  color: "rgba(255, 255, 255, 0.8)",
-                  fontSize: "0.95rem",
-                  margin: 0,
-                  maxWidth: "300px",
-                  lineHeight: 1.5,
-                }}
-              >
-                Your card has been received and will be reviewed shortly. We'll notify you once it's ready.
-              </motion.p>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.7 }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  marginTop: "8px",
-                  color: "rgba(255, 255, 255, 0.5)",
-                  fontSize: "0.82rem",
-                }}
-              >
-                <i className="fa-solid fa-arrow-right" style={{ fontSize: "0.7rem" }} />
-                <span>Redirecting to dashboard…</span>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </>
+      <ProcessingView
+        frontPreviewUrl={lastQueuedCard?.previews[0] || ""}
+        backPreviewUrl={lastQueuedCard?.previews[1] || null}
+        jobId={lastQueuedJobId || "uploading"}
+        onComplete={(job) => {
+          // Extraction complete: directly open the form!
+          navigate(`/review/${job.job_id}`, { replace: true });
+        }}
+        onError={(msg) => {
+          console.error("Processing failed:", msg);
+          navigate("/", { replace: true });
+        }}
+      />
     );
   }
 
@@ -465,10 +370,10 @@ export default function Capture() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" }}>
           <button
             type="button"
-            onClick={handleDoneScanning}
+            onClick={() => navigate("/", { replace: true })}
             style={{ background: "none", border: "none", color: "var(--text-secondary, #6b7280)", cursor: "pointer", fontSize: "14px", display: "flex", alignItems: "center", gap: "6px", fontWeight: 600 }}
           >
-            <i className="fa-solid fa-arrow-left" /> {sessionCount <= 1 ? "Review Form" : "Dashboard"}
+            <i className="fa-solid fa-arrow-left" /> Back
           </button>
           <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(124, 58, 237, 0.1)", color: "#7c3aed", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700 }}>
             <i className="fa-solid fa-circle-check" />
@@ -507,7 +412,7 @@ export default function Capture() {
               : "Upload another business card from your files or finish scanning."}
           </p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div style={{ display: "flex", flexDirection: "column"}}>
             {sourceMode === "camera" ? (
               <button
                 type="button"
@@ -810,7 +715,7 @@ export default function Capture() {
                 border: "1px solid rgba(255, 255, 255, 0.2)",
               }}
             >
-              <i className="fa-solid fa-cloud-arrow-up" style={{ color: "#facc15" }} />
+              <i className="fa-solid fa-cloud" style={{ color: "#facc15" }} />
               <span>Offline: Saved to device outbox. Uploads when online!</span>
             </motion.div>
           </div>

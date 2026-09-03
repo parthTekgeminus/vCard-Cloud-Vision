@@ -316,110 +316,63 @@ export default function Dashboard() {
           style={{
             background: "linear-gradient(135deg, #0f172a, #1e293b)",
             color: "#ffffff",
-            borderRadius: "20px",
-            padding: "18px 20px",
+            borderRadius: "16px",
+            padding: "12px 16px",
             marginBottom: "20px",
             boxShadow: "0 8px 24px rgba(15, 23, 42, 0.25)",
             border: "1px solid rgba(255, 255, 255, 0.12)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <div style={{
-                width: "40px",
-                height: "40px",
-                borderRadius: "12px",
-                background: isOnline ? "rgba(250, 204, 21, 0.2)" : "rgba(239, 68, 68, 0.2)",
-                color: isOnline ? "#facc15" : "#f87171",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "1.1rem",
-                flexShrink: 0,
-              }}>
-                <i className={isOnline ? "fa-solid fa-cloud-arrow-up" : "fa-solid fa-cloud-slash"} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span>Offline Outbox ({offlineCount})</span>
-                  <span style={{
-                    fontSize: "0.75rem",
-                    padding: "2px 8px",
-                    borderRadius: "10px",
-                    background: isOnline ? "rgba(34, 197, 94, 0.2)" : "rgba(239, 68, 68, 0.2)",
-                    color: isOnline ? "#4ade80" : "#fca5a5",
-                    fontWeight: 600,
-                  }}>
-                    {isOnline ? "Online — Ready to Sync" : "Offline Mode"}
-                  </span>
-                </div>
-                <div style={{ fontSize: "0.82rem", color: "rgba(255, 255, 255, 0.75)", marginTop: "2px" }}>
-                  {isOnline
-                    ? `${offlineCount} ${offlineCount === 1 ? "card" : "cards"} waiting to upload to cloud.`
-                    : "Cards are safely stored on this device. They will auto-upload when back online."}
-                </div>
-              </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            {/* Icon */}
+            <div style={{
+              width: "32px",
+              height: "32px",
+              borderRadius: "10px",
+              background: isOnline ? "rgba(250, 204, 21, 0.2)" : "rgba(239, 68, 68, 0.2)",
+              color: isOnline ? "#facc15" : "#f87171",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "0.9rem",
+              flexShrink: 0,
+            }}>
+              <i className={isOnline ? "fa-solid fa-cloud-arrow-up" : "fa-solid fa-cloud-arrow-down"} />
             </div>
 
-            {isOnline && (
-              <div
-                style={{
-                  background: "rgba(250, 204, 21, 0.15)",
-                  color: "#facc15",
-                  border: "1px solid rgba(250, 204, 21, 0.3)",
-                  borderRadius: "14px",
-                  padding: "8px 16px",
-                  fontSize: "0.85rem",
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                }}
-              >
-                <div style={{ position: "relative", width: "16px", height: "16px", flexShrink: 0 }}>
-                  {/* Stationary track */}
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    style={{ width: "16px", height: "16px", position: "absolute", inset: 0 }}
-                  >
-                    <circle
-                      cx="12"
-                      cy="12"
-                      r="9.5"
-                      stroke="rgba(250, 204, 21, 0.25)"
-                      strokeWidth="2.5"
-                    />
-                  </svg>
-                  {/* Smooth rotating indicator */}
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    style={{
-                      width: "16px",
-                      height: "16px",
-                      position: "absolute",
-                      inset: 0,
-                      animation: "spin 0.9s linear infinite",
-                      transformOrigin: "center center",
-                    }}
-                  >
-                    <circle
-                      cx="12"
-                      cy="12"
-                      r="9.5"
-                      stroke="#facc15"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeDasharray="45 15"
-                    />
-                  </svg>
-                </div>
-                <span>Syncing…</span>
-              </div>
-            )}
+            {/* Title */}
+            <span style={{ fontWeight: 700, fontSize: "0.88rem", whiteSpace: "nowrap" }}>Outbox</span>
+
+            {/* Count badge */}
+            <span style={{
+              fontSize: "0.72rem",
+              padding: "2px 8px",
+              borderRadius: "10px",
+              background: "rgba(250, 204, 21, 0.2)",
+              color: "#facc15",
+              fontWeight: 700,
+              lineHeight: 1.4,
+            }}>
+              {offlineCount} {offlineCount === 1 ? "card" : "cards"}
+            </span>
+
+            {/* Status pill */}
+            <span style={{
+              fontSize: "0.72rem",
+              padding: "2px 8px",
+              borderRadius: "10px",
+              background: isOnline ? "rgba(34, 197, 94, 0.2)" : "rgba(239, 68, 68, 0.2)",
+              color: isOnline ? "#4ade80" : "#fca5a5",
+              fontWeight: 600,
+              lineHeight: 1.4,
+            }}>
+              {isOnline ? "Online" : "Offline"}
+            </span>
+
+            {/* Brief description pushed to right */}
+            <span style={{ fontSize: "0.78rem", color: "rgba(255, 255, 255, 0.55)", marginLeft: "auto" }}>
+              {isOnline ? "Auto-syncing…" : "Stored on device"}
+            </span>
           </div>
         </motion.section>
       )}

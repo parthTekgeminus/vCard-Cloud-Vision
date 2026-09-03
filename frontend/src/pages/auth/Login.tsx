@@ -299,7 +299,7 @@ export function Login() {
                   </span>
                   <span className="auth-feature-pill">
                     <i className="fa-solid fa-address-book" style={{ color: "#7C3AED" }} />
-                    vCard Export
+                    BizScan Export
                   </span>
                 </div>
               </div>
@@ -380,6 +380,21 @@ export function Login() {
           )}
         </AnimatePresence>
       </div>
+      {/* Version Footer — Centered at bottom of screen */}
+      <footer
+        className="auth-version-footer"
+        style={{
+          marginTop: "auto",
+          paddingTop: "24px",
+          paddingBottom: "8px",
+          textAlign: "center",
+          width: "100%",
+        }}
+      >
+        <span style={{ fontSize: "0.75rem", color: "#9ca3af", letterSpacing: "0.025em" }}>
+          Version: 1.0.1
+        </span>
+      </footer>
     </div>
   );
 }

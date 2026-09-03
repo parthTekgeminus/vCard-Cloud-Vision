@@ -11,6 +11,7 @@ export default function Account() {
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(user?.full_name || "");
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     getDashboardStats()
@@ -20,8 +21,16 @@ export default function Account() {
 
   const handleDelete = async () => {
     if (confirm("Are you sure you want to delete your account? This action cannot be undone and will remove your saved business cards.")) {
-      await deleteAccount();
-      navigate("/login");
+      try {
+        setIsDeleting(true);
+        await deleteAccount();
+        navigate("/login", { replace: true });
+      } catch (err: any) {
+        console.error("Failed to delete account:", err);
+        alert(err.message || "Failed to delete account. Please try again.");
+      } finally {
+        setIsDeleting(false);
+      }
     }
   };
 
@@ -250,18 +259,30 @@ export default function Account() {
         </p>
         <button
           onClick={handleDelete}
+          disabled={isDeleting}
           style={{
             padding: "8px 16px",
             borderRadius: "10px",
-            background: "#ffffff",
-            color: "#e53e3e",
+            background: isDeleting ? "#fee2e2" : "#ffffff",
+            color: isDeleting ? "#991b1b" : "#e53e3e",
             border: "1px solid #feb2b2",
             fontSize: "0.8rem",
             fontWeight: 600,
-            cursor: "pointer"
+            cursor: isDeleting ? "not-allowed" : "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            transition: "all 0.2s",
           }}
         >
-          Delete Account
+          {isDeleting ? (
+            <>
+              <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: "12px" }} />
+              <span>Deleting Account…</span>
+            </>
+          ) : (
+            <span>Delete Account</span>
+          )}
         </button>
       </div>
     </div>

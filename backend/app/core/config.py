@@ -16,6 +16,10 @@ class Settings(BaseModel):
         "MONGODB_URI", "mongodb://localhost:27017")
     MONGODB_DB_NAME: str = os.environ.get(
         "MONGODB_DB_NAME", "visiting_card_extractor")
+    MONGODB_DELETED_URI: Optional[str] = os.environ.get(
+        "MONGODB_DELETED_URI")
+    MONGODB_DELETED_DB_NAME: str = os.environ.get(
+        "MONGODB_DELETED_DB_NAME", "visiting_card_extractor_deleted")
 
     # Security & Long-Lived Auth (One-Time Login)
     DEV_AUTH_BYPASS: bool = os.environ.get(

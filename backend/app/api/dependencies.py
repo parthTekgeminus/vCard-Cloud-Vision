@@ -45,7 +45,7 @@ async def get_current_user(
 
     user = await user_repo.get_user_by_id(user_id)
     if user is None:
-        if settings.DEV_AUTH_BYPASS:
+        if settings.DEV_AUTH_BYPASS or user_id == "local-dev-user":
             return MOCK_DEV_USER
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
