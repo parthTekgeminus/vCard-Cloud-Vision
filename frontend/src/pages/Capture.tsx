@@ -355,7 +355,7 @@ export default function Capture() {
                   cursor: "pointer",
                 }}
               >
-                <i className="fa-solid fa-images" /> Upload Next Card ({sessionCount + 1})
+                <i className="fa-solid fa-images" /> Upload Next Card
               </button>
             )}
 

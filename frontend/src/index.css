@@ -1050,11 +1050,13 @@ h3 {
 .spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid var(--bg-secondary);
+  box-sizing: border-box;
+  border: 2.5px solid rgba(0, 0, 0, 0.08);
   border-top-color: var(--accent);
   border-radius: 50%;
+  transform-origin: 50% 50%;
   animation: spin 0.7s linear infinite;
-  margin-bottom: 16px;
+  will-change: transform;
 }
 
 /* ================================================================
@@ -1265,10 +1267,13 @@ textarea {
 .spinner-premium {
   width: 40px;
   height: 40px;
-  border: 3px solid var(--bg-secondary);
+  box-sizing: border-box;
+  border: 3px solid rgba(0, 0, 0, 0.08);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  transform-origin: 50% 50%;
+  animation: spin 0.9s linear infinite;
+  will-change: transform;
 }
 
 /* ================================================================
@@ -1426,7 +1431,12 @@ textarea {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes fabPulse {

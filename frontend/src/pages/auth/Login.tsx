@@ -17,7 +17,7 @@ export function Login() {
   const [fullName, setFullName] = useState("");
   const [challengeId, setChallengeId] = useState("");
   const [formattedPhone, setFormattedPhone] = useState("");
-  
+
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,7 +114,7 @@ export function Login() {
       {/* Main Container */}
       <div className="auth-container">
         {/* Header & Single-Row Unified Logos */}
-        <motion.div 
+        <motion.div
           className="auth-header"
           initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -123,13 +123,13 @@ export function Login() {
           <div className="auth-logos-row">
             {/* BizScan Brand */}
             <div className="auth-brand-badge">
-              <img 
-                src={`${import.meta.env.BASE_URL}vcard-logo.svg`} 
-                alt="BizScan" 
+              <img
+                src={`${import.meta.env.BASE_URL}vcard-logo.svg`}
+                alt="BizScan"
                 className="auth-brand-icon"
                 onError={(e) => {
                   (e.currentTarget as HTMLElement).style.display = "none";
-                }} 
+                }}
               />
               <span className="auth-brand-title">BizScan</span>
             </div>
@@ -166,7 +166,7 @@ export function Login() {
 
               {/* Error banner */}
               {error && (
-                <motion.div 
+                <motion.div
                   className="auth-error-banner"
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -198,10 +198,7 @@ export function Login() {
                 {/* WhatsApp Mobile Number Field */}
                 <div className="auth-field">
                   <label className="auth-label">
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                      <i className="fa-brands fa-whatsapp" style={{ color: "#25D366", fontSize: "1.1rem" }} />
-                      <span>WhatsApp Mobile Number</span>
-                    </span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>WhatsApp Mobile Number</span>
                   </label>
                   <div className="auth-input-wrapper">
                     <div className="auth-phone-prefix">
@@ -231,10 +228,12 @@ export function Login() {
                   disabled={isLoading || phone.replace(/\D/g, "").length < 10}
                 >
                   {isLoading ? (
-                    <div className="spinner" style={{ width: "20px", height: "20px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff" }} />
+                    <div className="spinner" style={{
+                      width: "20px", height: "20px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff"
+
+                    }} />
                   ) : (
                     <>
-                      <i className="fa-brands fa-whatsapp btn-icon" style={{ fontSize: "1.35rem", color: "#ffffff" }} />
                       <span>Continue</span>
                       <i className="fa-solid fa-arrow-right" style={{ fontSize: "0.9rem", marginLeft: "4px" }} />
                     </>
@@ -271,7 +270,7 @@ export function Login() {
             >
               <div style={{ textAlign: "center", marginBottom: "28px" }}>
                 {/* Verified Avatar */}
-                <motion.div 
+                <motion.div
                   className="auth-verify-avatar"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
@@ -312,19 +311,19 @@ export function Login() {
               {/* Loading Indicator during Verification */}
               <AnimatePresence>
                 {isLoading && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
-                    style={{ 
-                      display: "flex", 
-                      alignItems: "center", 
-                      justifyContent: "center", 
-                      gap: "10px", 
-                      marginTop: "24px", 
-                      color: "#16a34a", 
-                      fontSize: "0.92rem", 
-                      fontWeight: 600 
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "10px",
+                      marginTop: "24px",
+                      color: "#16a34a",
+                      fontSize: "0.92rem",
+                      fontWeight: 600
                     }}
                   >
                     <div className="spinner" style={{ width: "18px", height: "18px", borderColor: "rgba(22,163,74,0.2)", borderTopColor: "#16a34a" }} />

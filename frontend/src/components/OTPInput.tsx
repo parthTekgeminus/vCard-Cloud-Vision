@@ -39,8 +39,26 @@ export default function OTPInput({
     const cleanValue = value.replace(/\D/g, "");
     if (!cleanValue && value !== "") return;
 
+    // Handle multi-digit input (e.g. mobile keyboard autofill or paste into input)
+    if (cleanValue.length > 1) {
+      const digits = cleanValue.slice(0, length).split("");
+      const newOtp = [...otp];
+      digits.forEach((d, idx) => {
+        if (index + idx < length) {
+          newOtp[index + idx] = d;
+        }
+      });
+      setOtp(newOtp);
+      const nextFocus = Math.min(index + digits.length, length - 1);
+      inputsRef.current[nextFocus]?.focus();
+      if (newOtp.every((digit) => digit !== "")) {
+        onComplete(newOtp.join(""));
+      }
+      return;
+    }
+
     const newOtp = [...otp];
-    newOtp[index] = cleanValue.slice(-1);
+    newOtp[index] = cleanValue;
     setOtp(newOtp);
 
     // Auto-advance to next box
@@ -76,16 +94,17 @@ export default function OTPInput({
     if (isLoading) return;
     const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, length);
     if (pasted.length > 0) {
-      const otpArray = Array(length).fill("");
-      pasted.split("").forEach((char, idx) => {
-        if (idx < length) otpArray[idx] = char;
+      const digits = pasted.split("");
+      const newOtp = Array(length).fill("");
+      digits.forEach((char, idx) => {
+        if (idx < length) newOtp[idx] = char;
       });
-      setOtp(otpArray);
-      const nextFocus = Math.min(pasted.length, length - 1);
+      setOtp(newOtp);
+      const nextFocus = Math.min(digits.length, length - 1);
       inputsRef.current[nextFocus]?.focus();
 
-      if (pasted.length === length) {
-        onComplete(pasted);
+      if (newOtp.every((digit) => digit !== "")) {
+        onComplete(newOtp.join(""));
       }
     }
   };
@@ -107,9 +126,10 @@ export default function OTPInput({
         style={{
           display: "flex",
           justifyContent: "center",
-          gap: "8px",
+          gap: "min(8px, 2vw)",
           marginBottom: "16px",
           width: "100%",
+          maxWidth: "340px",
         }}
       >
         {otp.map((digit, i) => (
@@ -118,7 +138,8 @@ export default function OTPInput({
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
-            maxLength={1}
+            maxLength={6}
+            autoComplete={i === 0 ? "one-time-code" : "off"}
             value={digit}
             disabled={isLoading}
             onChange={(e) => handleChange(i, e.target.value)}
@@ -129,9 +150,11 @@ export default function OTPInput({
             }}
             className={`otp-digit-input ${error ? "has-error" : digit ? "has-value" : ""}`}
             style={{
-              width: "46px",
-              height: "56px",
+              width: "min(44px, 12vw)",
+              height: "min(52px, 14vw)",
               borderRadius: "14px",
+              padding: "0",
+              margin: "0",
               border: error
                 ? "2px solid #ef4444"
                 : digit
@@ -139,7 +162,7 @@ export default function OTPInput({
                 : "1.5px solid #cbd5e1",
               background: error ? "#fef2f2" : digit ? "#f0fdf4" : "#f8fafc",
               textAlign: "center",
-              fontSize: "1.55rem",
+              fontSize: "1.35rem",
               fontWeight: 800,
               color: error ? "#b91c1c" : digit ? "#15803d" : "#0f172a",
               outline: "none",
@@ -147,6 +170,8 @@ export default function OTPInput({
                 ? "0 3px 10px rgba(22, 163, 74, 0.15)"
                 : "0 2px 5px rgba(0, 0, 0, 0.04)",
               transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+              lineHeight: "normal",
+              boxSizing: "border-box",
             }}
             onFocus={(e) => {
               if (!error) {

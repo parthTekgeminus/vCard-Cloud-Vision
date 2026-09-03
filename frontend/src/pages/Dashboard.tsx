@@ -66,8 +66,50 @@ export default function Dashboard() {
   if (loading && !stats) {
     return (
       <div className="page-loading-premium">
-        <div className="spinner-premium" />
-        <p>Loading your dashboard…</p>
+        <div style={{ position: "relative", width: "44px", height: "44px" }}>
+          {/* Stationary track — anchors the spinner frame firmly */}
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            style={{ width: "44px", height: "44px", position: "absolute", inset: 0 }}
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="9.5"
+              stroke="var(--border-color, #e5e7eb)"
+              strokeWidth="2.5"
+            />
+          </svg>
+          {/* Smooth rotating indicator — only the loader arc moves */}
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            style={{
+              width: "44px",
+              height: "44px",
+              position: "absolute",
+              inset: 0,
+              animation: "spin 0.9s linear infinite",
+              transformOrigin: "center center",
+            }}
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="9.5"
+              stroke="var(--accent, #FACE1D)"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeDasharray="45 15"
+            />
+          </svg>
+        </div>
+        <p style={{ fontWeight: 600, color: "var(--text-secondary, #6b7280)", margin: 0 }}>
+          Loading your dashboard…
+        </p>
       </div>
     );
   }
@@ -272,7 +314,47 @@ export default function Dashboard() {
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <div className="spinner" style={{ width: "18px", height: "18px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#facc15" }} />
+              <div style={{ position: "relative", width: "18px", height: "18px", flexShrink: 0 }}>
+                {/* Stationary track */}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  style={{ width: "18px", height: "18px", position: "absolute", inset: 0 }}
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9.5"
+                    stroke="rgba(255, 255, 255, 0.25)"
+                    strokeWidth="2.5"
+                  />
+                </svg>
+                {/* Smooth rotating indicator */}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  style={{
+                    width: "18px",
+                    height: "18px",
+                    position: "absolute",
+                    inset: 0,
+                    animation: "spin 0.9s linear infinite",
+                    transformOrigin: "center center",
+                  }}
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9.5"
+                    stroke="#facc15"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeDasharray="45 15"
+                  />
+                </svg>
+              </div>
               <span style={{ fontWeight: 700, fontSize: "0.95rem" }}>
                 Sequential Batch Processing Active
               </span>
