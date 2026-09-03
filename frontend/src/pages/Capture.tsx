@@ -2,6 +2,8 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { createCardJob, saveCardSnapshot } from "../api";
+import { enqueueOfflineJob } from "../services/offlineQueue";
+import { notifyQueueChanged } from "../services/syncEngine";
 import ProcessingView from "./ProcessingView";
 
 interface CapturedPhoto {
@@ -29,6 +31,8 @@ export default function Capture() {
   const [lastQueuedJobId, setLastQueuedJobId] = useState<string | null>(null);
   const [showPhotoPreviewModal, setShowPhotoPreviewModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [offlineToastVisible, setOfflineToastVisible] = useState(false);
+  const [gracefulToast, setGracefulToast] = useState(false);
 
   // Live camera
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -120,11 +124,44 @@ export default function Capture() {
       setSourceMode("camera");
       setStage("more_cards_prompt");
       setIsSubmitting(false);
-      try {
-        const res = await createCardJob(files);
-        setLastQueuedJobId(res.job_id);
-      } catch (err) {
-        console.error("Card extraction queue error:", err);
+
+      const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+      if (isOffline) {
+        try {
+          const offlineId = await enqueueOfflineJob(
+            files[0],
+            files[1] || null,
+            files[0].name,
+            files[1]?.name
+          );
+          setLastQueuedJobId(offlineId);
+          notifyQueueChanged();
+          setOfflineToastVisible(true);
+          setTimeout(() => setOfflineToastVisible(false), 4000);
+        } catch (queueErr) {
+          console.error("Failed to queue card offline:", queueErr);
+        }
+      } else {
+        try {
+          const res = await createCardJob(files);
+          setLastQueuedJobId(res.job_id);
+        } catch (err) {
+          console.warn("Card upload failed, saving to offline queue:", err);
+          try {
+            const offlineId = await enqueueOfflineJob(
+              files[0],
+              files[1] || null,
+              files[0].name,
+              files[1]?.name
+            );
+            setLastQueuedJobId(offlineId);
+            notifyQueueChanged();
+            setOfflineToastVisible(true);
+            setTimeout(() => setOfflineToastVisible(false), 4000);
+          } catch (queueErr) {
+            console.error("Failed to queue card offline:", queueErr);
+          }
+        }
       }
     },
     [isSubmitting, stopCameraStream]
@@ -140,11 +177,44 @@ export default function Capture() {
       setSessionCount((prev) => prev + 1);
       setSourceMode("upload");
       setStage("more_cards_prompt");
-      try {
-        const res = await createCardJob(validFiles);
-        setLastQueuedJobId(res.job_id);
-      } catch (err) {
-        console.error("Upload card queue error:", err);
+
+      const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+      if (isOffline) {
+        try {
+          const offlineId = await enqueueOfflineJob(
+            validFiles[0],
+            validFiles[1] || null,
+            validFiles[0].name,
+            validFiles[1]?.name
+          );
+          setLastQueuedJobId(offlineId);
+          notifyQueueChanged();
+          setOfflineToastVisible(true);
+          setTimeout(() => setOfflineToastVisible(false), 4000);
+        } catch (queueErr) {
+          console.error("Failed to queue upload offline:", queueErr);
+        }
+      } else {
+        try {
+          const res = await createCardJob(validFiles);
+          setLastQueuedJobId(res.job_id);
+        } catch (err) {
+          console.warn("Upload card queue error, saving to offline queue:", err);
+          try {
+            const offlineId = await enqueueOfflineJob(
+              validFiles[0],
+              validFiles[1] || null,
+              validFiles[0].name,
+              validFiles[1]?.name
+            );
+            setLastQueuedJobId(offlineId);
+            notifyQueueChanged();
+            setOfflineToastVisible(true);
+            setTimeout(() => setOfflineToastVisible(false), 4000);
+          } catch (queueErr) {
+            console.error("Failed to queue upload offline:", queueErr);
+          }
+        }
       }
     },
     [stopCameraStream]
@@ -230,11 +300,14 @@ export default function Capture() {
   };
 
   const handleDoneScanning = () => {
-    if (sessionCount <= 1 && (lastQueuedJobId || lastQueuedCard)) {
-      // Single card session: Show real-time loading screen, then directly open form!
+    const isOfflineJob = lastQueuedJobId?.startsWith("offline-");
+    const isDeviceOffline = typeof navigator !== "undefined" && !navigator.onLine;
+
+    if (sessionCount <= 1 && (lastQueuedJobId || lastQueuedCard) && !isOfflineJob && !isDeviceOffline) {
+      // Single card session online: Show real-time loading screen, then directly open form!
       setStage("processing");
     } else {
-      // Multiple cards session: Redirect to dashboard for batch review!
+      // Multiple cards session OR offline: Redirect to dashboard for batch review / sync!
       navigate("/", { replace: true });
     }
   };
@@ -244,19 +317,113 @@ export default function Capture() {
   // ═══════════════════════════════════════════════════════════
   if (stage === "processing") {
     return (
-      <ProcessingView
-        frontPreviewUrl={lastQueuedCard?.previews[0] || ""}
-        backPreviewUrl={lastQueuedCard?.previews[1] || null}
-        jobId={lastQueuedJobId || "uploading"}
-        onComplete={(job) => {
-          // Extraction complete: directly open the form!
-          navigate(`/review/${job.job_id}`, { replace: true });
-        }}
-        onError={(msg) => {
-          console.error("Processing failed:", msg);
-          navigate("/", { replace: true });
-        }}
-      />
+      <>
+        <ProcessingView
+          frontPreviewUrl={lastQueuedCard?.previews[0] || ""}
+          backPreviewUrl={lastQueuedCard?.previews[1] || null}
+          jobId={lastQueuedJobId || "uploading"}
+          onComplete={(job) => {
+            navigate(`/review/${job.job_id}`, { replace: true });
+          }}
+          onError={() => {
+            setGracefulToast(true);
+            setTimeout(() => {
+              setGracefulToast(false);
+              navigate("/", { replace: true });
+            }, 3500);
+          }}
+        />
+
+        {/* ── Graceful "Thank You" overlay when processing fails ── */}
+        <AnimatePresence>
+          {gracefulToast && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.4 }}
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 9999,
+                background: "linear-gradient(160deg, #1e1b4b 0%, #312e81 40%, #4c1d95 100%)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "20px",
+                padding: "32px",
+                textAlign: "center",
+              }}
+            >
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: "spring", stiffness: 200, damping: 15, delay: 0.15 }}
+                style={{
+                  width: 72,
+                  height: 72,
+                  borderRadius: "50%",
+                  background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#FACE1D",
+                  fontSize: "2rem",
+                  boxShadow: "0 8px 32px rgba(124, 58, 237, 0.5)",
+                  border: "3px solid rgba(250, 206, 29, 0.5)",
+                }}
+              >
+                <i className="fa-solid fa-check" />
+              </motion.div>
+              <motion.h2
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3 }}
+                style={{
+                  color: "#ffffff",
+                  fontSize: "1.35rem",
+                  fontWeight: 800,
+                  margin: 0,
+                  lineHeight: 1.3,
+                }}
+              >
+                Thank You!
+              </motion.h2>
+              <motion.p
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.45 }}
+                style={{
+                  color: "rgba(255, 255, 255, 0.8)",
+                  fontSize: "0.95rem",
+                  margin: 0,
+                  maxWidth: "300px",
+                  lineHeight: 1.5,
+                }}
+              >
+                Your card has been received and will be reviewed shortly. We'll notify you once it's ready.
+              </motion.p>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.7 }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  marginTop: "8px",
+                  color: "rgba(255, 255, 255, 0.5)",
+                  fontSize: "0.82rem",
+                }}
+              >
+                <i className="fa-solid fa-arrow-right" style={{ fontSize: "0.7rem" }} />
+                <span>Redirecting to dashboard…</span>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </>
     );
   }
 
@@ -266,6 +433,34 @@ export default function Capture() {
   if (stage === "more_cards_prompt" && lastQueuedCard) {
     return (
       <div className="camscanner-container prompt-mode">
+        {/* Offline Queued Notification Toast */}
+        <AnimatePresence>
+          {offlineToastVisible && (
+            <motion.div
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              style={{
+                background: "linear-gradient(135deg, #1e1b4b, #312e81)",
+                color: "#ffffff",
+                padding: "10px 16px",
+                borderRadius: "14px",
+                fontSize: "0.85rem",
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                marginBottom: "16px",
+                boxShadow: "0 8px 24px rgba(49, 46, 129, 0.35)",
+                border: "1px solid rgba(255, 255, 255, 0.15)",
+              }}
+            >
+              <i className="fa-solid fa-cloud-arrow-up" style={{ color: "#facc15" }} />
+              <span>Offline: Saved to device outbox. Uploads when online!</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" }}>
           <button
@@ -591,6 +786,36 @@ export default function Capture() {
       </AnimatePresence>
 
 
+
+      {/* Floating Offline Notification Toast for Camera Mode */}
+      <AnimatePresence>
+        {offlineToastVisible && (
+          <div style={{ position: "fixed", top: "24px", left: 0, right: 0, display: "flex", justifyContent: "center", zIndex: 1000, pointerEvents: "none" }}>
+            <motion.div
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -20, scale: 0.95 }}
+              style={{
+                pointerEvents: "auto",
+                background: "linear-gradient(135deg, #1e1b4b, #312e81)",
+                color: "#ffffff",
+                padding: "12px 20px",
+                borderRadius: "16px",
+                fontSize: "0.88rem",
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+                boxShadow: "0 10px 30px rgba(49, 46, 129, 0.45)",
+                border: "1px solid rgba(255, 255, 255, 0.2)",
+              }}
+            >
+              <i className="fa-solid fa-cloud-arrow-up" style={{ color: "#facc15" }} />
+              <span>Offline: Saved to device outbox. Uploads when online!</span>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Hidden fallback input */}
       <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />

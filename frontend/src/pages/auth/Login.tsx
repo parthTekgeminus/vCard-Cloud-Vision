@@ -56,8 +56,32 @@ export function Login() {
     setError(null);
 
     const cleanDigits = phone.replace(/\D/g, "");
-    if (!cleanDigits || cleanDigits.length < 10) {
-      setError("Please enter a valid 10-digit mobile number.");
+
+    // ── Phone number validation ──
+    if (!cleanDigits) {
+      setError("Please enter your mobile number.");
+      return;
+    }
+    if (cleanDigits.length < 10) {
+      setError("Mobile number is too short. Please enter a valid 10-digit number.");
+      return;
+    }
+    if (cleanDigits.length > 10) {
+      setError("Mobile number is too long. Please enter exactly 10 digits (without country code).");
+      return;
+    }
+    if (!/^[6-9]/.test(cleanDigits)) {
+      setError("Invalid mobile number. Indian numbers must start with 6, 7, 8, or 9.");
+      return;
+    }
+    if (/^(\d)\1{9}$/.test(cleanDigits)) {
+      setError("Please enter a real mobile number.");
+      return;
+    }
+
+    // ── Connectivity check ──
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setError("You appear to be offline. Please check your internet connection and try again.");
       return;
     }
 
@@ -78,7 +102,13 @@ export function Login() {
         timestamp: Date.now(),
       }));
     } catch (err: any) {
-      setError(err.message || "Failed to send WhatsApp OTP. Please try again.");
+      // Provide user-friendly error messages
+      const msg = err.message || "";
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError") || msg.includes("ERR_NETWORK")) {
+        setError("Unable to reach server. Please check your internet connection and try again.");
+      } else {
+        setError(msg || "Failed to send WhatsApp OTP. Please try again.");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -88,6 +118,13 @@ export function Login() {
   const handleVerifyOtp = async (otp: string) => {
     if (!challengeId || otp.length !== 6) return;
     setError(null);
+
+    // ── Connectivity check ──
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setError("You appear to be offline. Please check your internet connection and try again.");
+      return;
+    }
+
     setIsLoading(true);
 
     try {
@@ -97,7 +134,14 @@ export function Login() {
       // Seamlessly redirect to Dashboard upon success
       navigate("/", { replace: true });
     } catch (err: any) {
-      setError(err.message || "Invalid or expired OTP. Please try again.");
+      const msg = err.message || "";
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError") || msg.includes("ERR_NETWORK")) {
+        setError("Unable to reach server. Please check your internet connection and try again.");
+      } else if (msg.includes("expired")) {
+        setError("This OTP has expired. Please request a new one.");
+      } else {
+        setError(msg || "Invalid or expired OTP. Please try again.");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -210,6 +254,7 @@ export function Login() {
                       type="tel"
                       className="auth-phone-input"
                       placeholder="98765 43210"
+                      pattern="[6-9][0-9]{9}"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       maxLength={14}

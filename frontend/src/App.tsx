@@ -2,12 +2,14 @@ import { useState, useEffect, useRef } from "react";
 import { Outlet, NavLink, useLocation, useNavigate, Navigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "./context/AuthContext";
+import { useOfflineSync } from "./hooks/useOfflineSync";
 
 type ScanAction = "camera" | "upload";
 
 export default function App() {
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
   const [uploadToastVisible, setUploadToastVisible] = useState(false);
+  const { isOnline, offlineCount } = useOfflineSync();
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -29,7 +31,11 @@ export default function App() {
     );
   }
 
-  if (!isAuthenticated) {
+  const isDevAuthBypass =
+    import.meta.env.VITE_DEV_AUTH_BYPASS === "true" ||
+    import.meta.env.DEV_AUTH_BYPASS === "true";
+
+  if (!isAuthenticated && !isDevAuthBypass) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
@@ -61,6 +67,38 @@ export default function App() {
 
   return (
     <div className="app-layout">
+      {/* Discreet Global Offline Banner */}
+      <AnimatePresence>
+        {!isOnline && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            style={{
+              background: "#0f172a",
+              color: "#ffffff",
+              padding: "7px 16px",
+              fontSize: "0.8rem",
+              fontWeight: 700,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
+              zIndex: 999,
+              position: "sticky",
+              top: 0,
+              overflow: "hidden",
+            }}
+          >
+            <i className="fa-solid fa-cloud-slash" style={{ color: "#f87171", fontSize: "0.85rem" }} />
+            <span>
+              Offline Mode {offlineCount > 0 ? `(${offlineCount} ${offlineCount === 1 ? "card" : "cards"} queued)` : "— Scans will be saved locally"}
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Top Bar — hidden on full-screen scanner */}
       {!isOnScanRoute && (
         <header className="app-top-bar">

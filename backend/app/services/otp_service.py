@@ -46,10 +46,13 @@ async def generate_and_send_otp(phone_no: str, country_code: str = "+91") -> dic
     # 1. Send OTP via MSG91 WhatsApp
     msg_res = await send_msg91_whatsapp_otp(full_phone, otp)
     if not msg_res.get("success", False):
-        return {
-            "success": False,
-            "message": msg_res.get("error", "Failed to send WhatsApp OTP"),
-        }
+        if settings.DEV_AUTH_BYPASS:
+            logger.warning("DEV_AUTH_BYPASS is active: ignoring MSG91 failure and permitting dev login. OTP is %s (or %s)", otp, settings.DEV_FIXED_OTP)
+        else:
+            return {
+                "success": False,
+                "message": msg_res.get("error", "Failed to send WhatsApp OTP"),
+            }
 
     # 2. Store server-side hashed challenge
     challenge_id = str(uuid.uuid4())

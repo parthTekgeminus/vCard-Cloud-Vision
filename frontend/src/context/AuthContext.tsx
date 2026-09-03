@@ -29,26 +29,33 @@ const MOCK_DEV_USER: User = {
   is_verified: true,
 };
 
+const isDevAuthBypass =
+  import.meta.env.VITE_DEV_AUTH_BYPASS === "true" ||
+  import.meta.env.DEV_AUTH_BYPASS === "true";
+
 function getStoredUser(): User | null {
   try {
     const raw = localStorage.getItem("user");
     if (raw) return JSON.parse(raw);
   } catch {}
-  return null;
+  return isDevAuthBypass ? MOCK_DEV_USER : null;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem("token"));
-  const [user, setUser] = useState<User | null>(() => getStoredUser() || (token ? null : null));
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(token && !getStoredUser()));
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem("token") || (isDevAuthBypass ? "dev-bypass-token" : null));
+  const [user, setUser] = useState<User | null>(() => getStoredUser());
+  const [isLoading, setIsLoading] = useState<boolean>(() => isDevAuthBypass ? false : Boolean(token && !getStoredUser()));
 
-  const isAuthenticated = Boolean(token);
+  const isAuthenticated = isDevAuthBypass || Boolean(token);
 
   useEffect(() => {
     async function loadUser() {
-      if (!token) {
+      if (!token || isDevAuthBypass) {
+        if (isDevAuthBypass && !user) {
+          setUser(MOCK_DEV_USER);
+        }
         setIsLoading(false);
         return;
       }
@@ -57,6 +64,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(u);
         localStorage.setItem("user", JSON.stringify(u));
       } catch (err: any) {
+        if (isDevAuthBypass) {
+          setUser(MOCK_DEV_USER);
+          setIsLoading(false);
+          return;
+        }
         const msg = String(err?.message || "");
         // Only clear credentials if explicitly unauthorized / token invalid
         if (msg.includes("401") || msg.includes("Unauthorized") || msg.includes("Invalid token") || msg.includes("expired")) {

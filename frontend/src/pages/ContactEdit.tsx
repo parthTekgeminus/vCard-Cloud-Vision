@@ -830,6 +830,7 @@ export default function ContactEdit() {
 
 function RepeatedList<T>({
   title,
+  itemName,
   items,
   render,
   level,
@@ -837,12 +838,15 @@ function RepeatedList<T>({
   onAdd,
 }: {
   title: string;
+  itemName?: string;
   items: T[];
   render: (item: T, i: number) => React.ReactNode;
   level: (item: T) => ConfidenceLevel;
   onRemove: (i: number) => void;
   onAdd: () => void;
 }) {
+  const singular = itemName || (title.toLowerCase() === "addresses" ? "address" : title.endsWith("s") ? title.slice(0, -1).toLowerCase() : title.toLowerCase());
+
   return (
     <section className="field-group">
       <h2 className="group-title">{title}</h2>
@@ -850,13 +854,13 @@ function RepeatedList<T>({
         <div className="repeated-row" key={i}>
           <ConfidenceDot level={level(item)} />
           {render(item, i)}
-          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${title.slice(0, -1)}`}>
+          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${singular}`}>
             <i className="fa-solid fa-xmark" />
           </button>
         </div>
       ))}
       <button className="btn btn-ghost btn-sm" onClick={onAdd}>
-        + Add {title.slice(0, -1).toLowerCase()}
+        + Add {singular}
       </button>
     </section>
   );
