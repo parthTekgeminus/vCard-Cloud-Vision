@@ -5,7 +5,7 @@ import { createCardJob, saveCardSnapshot } from "../api";
 import { enqueueOfflineJob } from "../services/offlineQueue";
 import { notifyQueueChanged } from "../services/syncEngine";
 import ProcessingView from "./ProcessingView";
-import { playShutterSound } from "../utils/audio";
+import { playShutterSound, preloadShutterSound } from "../utils/audio";
 
 interface CapturedPhoto {
   file: File;
@@ -38,6 +38,11 @@ export default function Capture() {
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraPermissionState, setCameraPermissionState] = useState<"prompt" | "granted" | "denied" | "unsupported">("prompt");
   const [isShutterFlashing, setIsShutterFlashing] = useState(false);
+
+  // Preload shutter sound on mount
+  useEffect(() => {
+    preloadShutterSound();
+  }, []);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
