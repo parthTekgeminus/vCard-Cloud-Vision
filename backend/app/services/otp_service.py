@@ -55,12 +55,13 @@ async def generate_and_send_otp(phone_no: str, country_code: str = "+91") -> dic
                 "message": msg_res.get("error", "Failed to send WhatsApp OTP"),
             }
 
+    is_dev = bool(msg_res.get("is_dev", False) or settings.DEV_AUTH_BYPASS or settings.SKIP_WHATSAPP_OTP)
+    active_otp = settings.DEV_FIXED_OTP if (is_dev and settings.DEV_FIXED_OTP) else otp
+
     # 2. Store server-side hashed challenge
     challenge_id = str(uuid.uuid4())
-    otp_hashed = hash_otp(otp, full_phone)
+    otp_hashed = hash_otp(active_otp, full_phone)
     await otp_repo.create_otp_challenge(challenge_id, full_phone, otp_hashed)
-
-    is_dev = bool(msg_res.get("is_dev", False) or settings.DEV_AUTH_BYPASS)
 
     return {
         "success": True,

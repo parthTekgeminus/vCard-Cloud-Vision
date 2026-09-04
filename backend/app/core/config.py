@@ -27,7 +27,8 @@ class Settings(BaseModel):
 
     # Security & Long-Lived Auth (One-Time Login)
     DEV_AUTH_BYPASS: bool = os.environ.get(
-        "DEV_AUTH_BYPASS", "false").lower() in ("true", "1", "yes")
+        "DEV_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false")
+    ).lower() in ("true", "1", "yes")
     SECRET_KEY: str = os.environ.get(
         "SECRET_KEY", "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7")
     ALGORITHM: str = "HS256"
@@ -40,7 +41,12 @@ class Settings(BaseModel):
     MSG91_INTEGRATED_NUMBER: Optional[str] = os.environ.get("MSG91_INTEGRATED_NUMBER")
     MSG91_OTP_NAMESPACE: Optional[str] = os.environ.get("MSG91_OTP_NAMESPACE")
     MSG91_TEMPLATE_NAME: str = os.environ.get("MSG91_TEMPLATE_NAME", "otp")
-    DEV_FIXED_OTP: Optional[str] = os.environ.get("DEV_FIXED_OTP", "123456")
+    DEV_FIXED_OTP: Optional[str] = os.environ.get(
+        "DEV_FIXED_OTP", os.environ.get("TEST_FIXED_OTP", "123456")
+    )
+    SKIP_WHATSAPP_OTP: bool = os.environ.get(
+        "SKIP_WHATSAPP_OTP", "false"
+    ).lower() in ("true", "1", "yes")
 
     # Groq (extraction.py — ambiguous field resolution)
     GROQ_API_KEY: Optional[str] = os.environ.get("GROQ_API_KEY")

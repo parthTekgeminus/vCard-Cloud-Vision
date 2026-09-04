@@ -19,17 +19,24 @@ async def send_msg91_whatsapp_otp(mobile: str, otp: str) -> dict:
     # Sanitize phone number (digits only, e.g. 919226051984)
     clean_mobile = "".join(filter(str.isdigit, mobile))
 
-    # Dev mode fallback if MSG91 auth key is unset
-    if not auth_key:
+    # Dev / Load-test mode fallback: skip real WhatsApp API delivery if bypass is enabled or auth key is unset
+    should_skip = (
+        not auth_key
+        or settings.DEV_AUTH_BYPASS
+        or settings.SKIP_WHATSAPP_OTP
+        or os.environ.get("TEST_AUTH_BYPASS", "false").lower() in ("true", "1", "yes")
+    )
+    if should_skip:
+        fixed_otp = settings.DEV_FIXED_OTP or otp
         logger.info(
-            "[DEV / MSG91 MOCK] WhatsApp OTP for %s: %s (MSG91_AUTHKEY not set in .env)",
+            "[DEV / TEST MODE] WhatsApp OTP delivery bypassed for %s. Code: %s (MSG91 API call skipped)",
             clean_mobile,
-            otp,
+            fixed_otp,
         )
         return {
             "success": True,
-            "message": "OTP generated (Dev Mode)",
-            "otp": otp,
+            "message": "OTP generated (Dev/Test Mode)",
+            "otp": fixed_otp,
             "is_dev": True,
         }
 
