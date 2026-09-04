@@ -240,38 +240,6 @@ export default function App() {
         style={{ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0, pointerEvents: 'none' }}
       />
 
-      {/* Upload limit toast */}
-      <AnimatePresence>
-        {uploadToastVisible && (
-          <div style={{ position: "fixed", bottom: "96px", left: 0, right: 0, display: "flex", justifyContent: "center", zIndex: 999, pointerEvents: "none" }}>
-            <motion.div
-              initial={{ opacity: 0, y: 25, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 15, scale: 0.95 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-              style={{
-                pointerEvents: 'auto',
-                background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)',
-                color: '#ffffff',
-                padding: '12px 22px',
-                borderRadius: '16px',
-                fontSize: '0.88rem',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                boxShadow: '0 10px 30px rgba(124, 58, 237, 0.45)',
-                border: '1.5px solid rgba(255, 255, 255, 0.25)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <i className="fa-solid fa-images" style={{ fontSize: '1rem', color: '#ffffff' }} />
-              <span>Select up to 2 images (Front & Back)</span>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
       {/* Center Floating Action Button — hidden on scanner */}
       {!isOnScanRoute && (
         <div className="fab-container">

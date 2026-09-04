@@ -385,16 +385,26 @@ export default function Dashboard() {
           style={{
             background: "linear-gradient(135deg, #1e1b4b, #312e81)",
             color: "#ffffff",
-            borderRadius: "20px",
-            padding: "20px",
-            marginBottom: "28px",
+            borderRadius: "16px",
+            padding: "12px 16px",
+            marginBottom: "20px",
             boxShadow: "0 8px 24px rgba(49, 46, 129, 0.25)",
-            border: "1px solid rgba(255, 255, 255, 0.1)"
+            border: "1px solid rgba(255, 255, 255, 0.12)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <div style={{ position: "relative", width: "18px", height: "18px", flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            {/* Animated Processing Icon */}
+            <div style={{
+              width: "32px",
+              height: "32px",
+              borderRadius: "10px",
+              background: "rgba(250, 204, 21, 0.15)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}>
+              <div style={{ position: "relative", width: "18px", height: "18px" }}>
                 {/* Stationary track */}
                 <svg
                   viewBox="0 0 24 24"
@@ -406,7 +416,7 @@ export default function Dashboard() {
                     cx="12"
                     cy="12"
                     r="9.5"
-                    stroke="rgba(255, 255, 255, 0.25)"
+                    stroke="rgba(255, 255, 255, 0.2)"
                     strokeWidth="2.5"
                   />
                 </svg>
@@ -435,17 +445,27 @@ export default function Dashboard() {
                   />
                 </svg>
               </div>
-              <span style={{ fontWeight: 700, fontSize: "0.95rem" }}>
-                Sequential Batch Processing Active
-              </span>
             </div>
-            <span style={{ fontSize: "0.8rem", background: "rgba(250, 204, 21, 0.2)", color: "#facc15", padding: "4px 10px", borderRadius: "12px", fontWeight: 700 }}>
+
+            {/* Title */}
+            <span style={{ fontWeight: 700, fontSize: "0.88rem", whiteSpace: "nowrap" }}>
+              Batch Processing
+            </span>
+
+            {/* Count badge */}
+            <span style={{
+              fontSize: "0.72rem",
+              padding: "2px 8px",
+              borderRadius: "10px",
+              background: "rgba(250, 204, 21, 0.2)",
+              color: "#facc15",
+              fontWeight: 700,
+              lineHeight: 1.4,
+              whiteSpace: "nowrap",
+            }}>
               {s.queued_count} {s.queued_count === 1 ? "card in queue" : "cards in queue"}
             </span>
           </div>
-          <p style={{ fontSize: "0.825rem", color: "rgba(255, 255, 255, 0.85)", margin: 0, lineHeight: 1.4 }}>
-            Processing cards in the background. Ready contacts will appear below automatically.
-          </p>
         </motion.section>
       ) : null}
 

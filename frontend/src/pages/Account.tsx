@@ -106,6 +106,7 @@ export default function Account() {
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
               <input
                 type="text"
+                maxLength={30}
                 value={editedName}
                 onChange={(e) => setEditedName(e.target.value)}
                 autoFocus
