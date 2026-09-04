@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { getDashboardStats, deleteCardJob } from "../api";
 import type { DashboardStats, CardJob } from "../types";
 import { useAuth } from "../context/AuthContext";
@@ -13,6 +13,16 @@ export default function Dashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [previewModalData, setPreviewModalData] = useState<{
+    frontUrl: string;
+    backUrl?: string | null;
+    title: string;
+    reason?: string;
+    isMultiple?: boolean;
+    jobId?: string;
+    status?: "review_required" | "failed";
+  } | null>(null);
+  const [previewSide, setPreviewSide] = useState<"front" | "back">("front");
   const prevSyncingRef = useRef(isSyncing);
 
   const loadDashboard = useCallback(async () => {
@@ -51,8 +61,8 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, [loadDashboard]);
 
-  const handleDeleteDraft = async (jobId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteDraft = async (jobId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     setDeletingId(jobId);
     try {
       await deleteCardJob(jobId);
@@ -163,150 +173,6 @@ export default function Dashboard() {
           </p>
         </div>
       </div>
-
-      {/* ── Key Metrics Grid (Stats on top) ── */}
-      <section style={{ marginBottom: "28px" }}>
-        <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-primary, #111827)", marginBottom: "12px" }}>
-          Overview
-        </h2>
-
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: "12px"
-        }}>
-          {/* Total Cards */}
-          <Link to="/cards" style={{
-            background: "#ffffff",
-            borderRadius: "20px",
-            padding: "18px",
-            border: "1px solid var(--border-color, #e5e7eb)",
-            boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
-            textDecoration: "none",
-            color: "inherit",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px",
-            transition: "transform 0.2s"
-          }}>
-            <div style={{
-              width: "38px",
-              height: "38px",
-              borderRadius: "12px",
-              background: "rgba(124, 58, 237, 0.12)",
-              color: "#7c3aed",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "1.1rem"
-            }}>
-              <i className="fa-regular fa-id-badge" />
-            </div>
-            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              My Cards
-            </span>
-            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
-              {s.total_contacts}
-            </span>
-          </Link>
-
-          {/* Review Required Count */}
-          <div style={{
-            background: totalReviewCount > 0 ? "linear-gradient(135deg, #f5f3ff, #ffffff)" : "#ffffff",
-            borderRadius: "20px",
-            padding: "18px",
-            border: totalReviewCount > 0 ? "1.5px solid #ddd6fe" : "1px solid var(--border-color, #e5e7eb)",
-            boxShadow: totalReviewCount > 0 ? "0 4px 16px rgba(124, 58, 237, 0.08)" : "0 2px 10px rgba(0,0,0,0.03)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px"
-          }}>
-            <div style={{
-              width: "38px",
-              height: "38px",
-              borderRadius: "12px",
-              background: totalReviewCount > 0 ? "rgba(124, 58, 237, 0.18)" : "rgba(124, 58, 237, 0.12)",
-              color: "#7c3aed",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "1.1rem"
-            }}>
-              <i className="fa-solid fa-clock-rotate-left" />
-            </div>
-            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              Review Required
-            </span>
-            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: totalReviewCount > 0 ? "#6d28d9" : "var(--text-primary, #111827)", lineHeight: 1 }}>
-              {totalReviewCount}
-            </span>
-          </div>
-
-          {/* Failed Scans Count */}
-          <div style={{
-            background: totalFailedCount > 0 ? "linear-gradient(135deg, #fef2f2, #ffffff)" : "#ffffff",
-            borderRadius: "20px",
-            padding: "18px",
-            border: totalFailedCount > 0 ? "1.5px solid #fecaca" : "1px solid var(--border-color, #e5e7eb)",
-            boxShadow: totalFailedCount > 0 ? "0 4px 16px rgba(239, 68, 68, 0.08)" : "0 2px 10px rgba(0,0,0,0.03)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px"
-          }}>
-            <div style={{
-              width: "38px",
-              height: "38px",
-              borderRadius: "12px",
-              background: totalFailedCount > 0 ? "rgba(239, 68, 68, 0.15)" : "rgba(124, 58, 237, 0.12)",
-              color: totalFailedCount > 0 ? "#dc2626" : "#7c3aed",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "1.1rem"
-            }}>
-              <i className={totalFailedCount > 0 ? "fa-solid fa-triangle-exclamation" : "fa-solid fa-circle-check"} />
-            </div>
-            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              Failed Scans
-            </span>
-            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: totalFailedCount > 0 ? "#b91c1c" : "var(--text-primary, #111827)", lineHeight: 1 }}>
-              {totalFailedCount}
-            </span>
-          </div>
-
-          {/* Scanned Today */}
-          <div style={{
-            background: "#ffffff",
-            borderRadius: "20px",
-            padding: "18px",
-            border: "1px solid var(--border-color, #e5e7eb)",
-            boxShadow: "0 2px 10px rgba(0,0,0,0.03)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px"
-          }}>
-            <div style={{
-              width: "38px",
-              height: "38px",
-              borderRadius: "12px",
-              background: "rgba(124, 58, 237, 0.12)",
-              color: "#7c3aed",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "1.1rem"
-            }}>
-              <i className="fa-solid fa-calendar-day" />
-            </div>
-            <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              Scanned Today
-            </span>
-            <span style={{ fontSize: "1.65rem", fontWeight: 800, color: "var(--text-primary, #111827)", lineHeight: 1 }}>
-              {s.scans_today}
-            </span>
-          </div>
-        </div>
-      </section>
 
       {/* ── Offline Outbox Status Banner ── */}
       {offlineCount > 0 && (
@@ -535,18 +401,36 @@ export default function Dashboard() {
                   }}
                 >
                   {/* Card Thumbnail */}
-                  <div style={{
-                    width: "60px",
-                    height: "40px",
-                    borderRadius: "8px",
-                    overflow: "hidden",
-                    background: "var(--bg-secondary, #f3f4f6)",
-                    flexShrink: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    border: "1px solid #e5e7eb"
-                  }}>
+                  <div
+                    onClick={(e) => {
+                      if (frontUrl) {
+                        e.stopPropagation();
+                        setPreviewSide("front");
+                        setPreviewModalData({
+                          frontUrl,
+                          backUrl: draft?.source?.back_image_url,
+                          title: name,
+                          reason: company,
+                          jobId: job.job_id,
+                          status: "review_required"
+                        });
+                      }
+                    }}
+                    style={{
+                      width: "60px",
+                      height: "40px",
+                      borderRadius: "8px",
+                      overflow: "hidden",
+                      background: "var(--bg-secondary, #f3f4f6)",
+                      flexShrink: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      border: "1px solid #e5e7eb",
+                      cursor: frontUrl ? "zoom-in" : "default"
+                    }}
+                    title={frontUrl ? "Click to view full preview" : undefined}
+                  >
                     {frontUrl ? (
                       <img src={frontUrl} alt="Card Scan" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     ) : (
@@ -695,8 +579,12 @@ export default function Dashboard() {
 
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {failedJobs.map((job) => {
+              const draft = job.draft_contact;
+              const frontUrl = draft?.source?.front_image_url || (job as unknown as { front_image_url?: string }).front_image_url;
+              const backUrl = draft?.source?.back_image_url || (job as unknown as { back_image_url?: string }).back_image_url;
               const warning = job.warnings?.[0]?.message || "Validation check failed for this image.";
               const isMultiple = job.error === "multiple_cards" || job.warnings?.[0]?.code === "MULTIPLE_CARDS_DETECTED";
+              const title = isMultiple ? "Multiple Cards in Frame" : "Scan Rejected";
 
               return (
                 <div
@@ -712,28 +600,120 @@ export default function Dashboard() {
                     gap: "14px",
                   }}
                 >
-                  <div style={{
-                    width: "44px",
-                    height: "44px",
-                    borderRadius: "12px",
-                    background: isMultiple ? "rgba(245, 158, 11, 0.15)" : "rgba(239, 68, 68, 0.12)",
-                    color: isMultiple ? "#b45309" : "#dc2626",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: "1.1rem",
-                    flexShrink: 0
-                  }}>
-                    <i className={isMultiple ? "fa-solid fa-clone" : "fa-solid fa-triangle-exclamation"} />
+                  {/* Card Thumbnail Preview (as in review state) */}
+                  <div
+                    onClick={(e) => {
+                      if (frontUrl) {
+                        e.stopPropagation();
+                        setPreviewSide("front");
+                        setPreviewModalData({
+                          frontUrl,
+                          backUrl,
+                          title,
+                          reason: warning,
+                          isMultiple,
+                          jobId: job.job_id,
+                          status: "failed"
+                        });
+                      }
+                    }}
+                    style={{
+                      width: "60px",
+                      height: "40px",
+                      borderRadius: "8px",
+                      overflow: "hidden",
+                      background: "var(--bg-secondary, #f3f4f6)",
+                      flexShrink: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      border: "1px solid rgba(239, 68, 68, 0.35)",
+                      position: "relative",
+                      cursor: frontUrl ? "zoom-in" : "default"
+                    }}
+                    title={frontUrl ? "Click to view full image" : undefined}
+                  >
+                    {frontUrl ? (
+                      <>
+                        <img
+                          src={frontUrl}
+                          alt="Failed Scan Preview"
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        />
+                        <div
+                          style={{
+                            position: "absolute",
+                            bottom: "2px",
+                            right: "2px",
+                            background: isMultiple ? "#f59e0b" : "#dc2626",
+                            color: "#ffffff",
+                            borderRadius: "3px",
+                            width: "14px",
+                            height: "14px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: "7.5px",
+                            boxShadow: "0 1px 2px rgba(0,0,0,0.3)"
+                          }}
+                        >
+                          <i className={isMultiple ? "fa-solid fa-clone" : "fa-solid fa-triangle-exclamation"} />
+                        </div>
+                      </>
+                    ) : (
+                      <div
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          background: isMultiple ? "rgba(245, 158, 11, 0.15)" : "rgba(239, 68, 68, 0.12)",
+                          color: isMultiple ? "#b45309" : "#dc2626",
+                          fontSize: "1.05rem"
+                        }}
+                      >
+                        <i className={isMultiple ? "fa-solid fa-clone" : "fa-solid fa-triangle-exclamation"} />
+                      </div>
+                    )}
                   </div>
 
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--text-primary, #111827)", marginBottom: "2px" }}>
-                      {isMultiple ? "Multiple Cards in Frame" : "Scan Rejected"}
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "2px" }}>
+                      <h4 style={{
+                        fontSize: "0.95rem",
+                        fontWeight: 700,
+                        color: "var(--text-primary, #111827)",
+                        margin: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap"
+                      }}>
+                        {title}
+                      </h4>
+                      <span style={{
+                        fontSize: "0.65rem",
+                        fontWeight: 700,
+                        background: isMultiple ? "#fef3c7" : "#fee2e2",
+                        color: isMultiple ? "#92400e" : "#b91c1c",
+                        padding: "2px 8px",
+                        borderRadius: "9999px",
+                        flexShrink: 0
+                      }}>
+                        {isMultiple ? "Multiple Cards" : "Failed Scan"}
+                      </span>
                     </div>
-                    <div style={{ fontSize: "0.775rem", color: "var(--text-secondary, #6b7280)", lineHeight: 1.35 }}>
+                    <p style={{
+                      fontSize: "0.775rem",
+                      color: "var(--text-secondary, #6b7280)",
+                      margin: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      lineHeight: 1.35
+                    }}>
                       {warning}
-                    </div>
+                    </p>
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -774,6 +754,293 @@ export default function Dashboard() {
           </div>
         </section>
       )}
+
+      {/* ── Image Preview Lightbox Modal ── */}
+      <AnimatePresence>
+        {previewModalData && (
+          <div
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1000,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px",
+            }}
+          >
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setPreviewModalData(null)}
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: "rgba(0, 0, 0, 0.78)",
+                backdropFilter: "blur(6px)",
+                WebkitBackdropFilter: "blur(6px)",
+              }}
+            />
+
+            {/* Modal Dialog */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 16 }}
+              transition={{ type: "spring", damping: 26, stiffness: 320 }}
+              style={{
+                position: "relative",
+                width: "100%",
+                maxWidth: "520px",
+                background: "#ffffff",
+                borderRadius: "24px",
+                overflow: "hidden",
+                boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.4)",
+                display: "flex",
+                flexDirection: "column",
+                maxHeight: "90vh",
+              }}
+            >
+              {/* Modal Header */}
+              <div
+                style={{
+                  padding: "16px 20px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  borderBottom: "1px solid #f3f4f6",
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1, paddingRight: "12px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span
+                      style={{
+                        fontSize: "0.7rem",
+                        fontWeight: 700,
+                        padding: "2px 8px",
+                        borderRadius: "9999px",
+                        background: previewModalData.status === "failed" ? "#fee2e2" : "#fef3c7",
+                        color: previewModalData.status === "failed" ? "#b91c1c" : "#92400e",
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      {previewModalData.status === "failed" ? "Failed Scan" : "Scan Review"}
+                    </span>
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "1rem",
+                        fontWeight: 700,
+                        color: "#111827",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {previewModalData.title}
+                    </h3>
+                  </div>
+                  {previewModalData.reason && (
+                    <p
+                      style={{
+                        margin: "4px 0 0",
+                        fontSize: "0.775rem",
+                        color: "#6b7280",
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      {previewModalData.reason}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPreviewModalData(null)}
+                  style={{
+                    background: "#f3f4f6",
+                    border: "none",
+                    width: "32px",
+                    height: "32px",
+                    borderRadius: "50%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#4b5563",
+                    cursor: "pointer",
+                    fontSize: "0.95rem",
+                    flexShrink: 0,
+                  }}
+                  aria-label="Close image preview"
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+
+              {/* Side Switcher (if back image exists) */}
+              {previewModalData.backUrl && (
+                <div style={{ display: "flex", gap: "8px", padding: "10px 20px 10px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewSide("front")}
+                    style={{
+                      flex: 1,
+                      padding: "6px 12px",
+                      borderRadius: "10px",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      border: "none",
+                      background: previewSide === "front" ? "#7C3AED" : "#f3f4f6",
+                      color: previewSide === "front" ? "#ffffff" : "#4b5563",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Front Side
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewSide("back")}
+                    style={{
+                      flex: 1,
+                      padding: "6px 12px",
+                      borderRadius: "10px",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      border: "none",
+                      background: previewSide === "back" ? "#7C3AED" : "#f3f4f6",
+                      color: previewSide === "back" ? "#ffffff" : "#4b5563",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Back Side
+                  </button>
+                </div>
+              )}
+
+              {/* Image Preview Box */}
+              <div
+                style={{
+                  padding: "16px 20px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: "#0f172a",
+                  overflow: "hidden",
+                }}
+              >
+                <img
+                  src={
+                    previewSide === "back" && previewModalData.backUrl
+                      ? previewModalData.backUrl
+                      : previewModalData.frontUrl
+                  }
+                  alt={previewModalData.title}
+                  style={{
+                    maxWidth: "100%",
+                    maxHeight: "56vh",
+                    objectFit: "contain",
+                    borderRadius: "12px",
+                    display: "block",
+                    boxShadow: "0 10px 25px rgba(0,0,0,0.5)",
+                  }}
+                />
+              </div>
+
+              {/* Modal Footer Actions */}
+              <div
+                style={{
+                  padding: "14px 20px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "flex-end",
+                  gap: "10px",
+                  background: "#ffffff",
+                  borderTop: "1px solid #f3f4f6",
+                }}
+              >
+                {previewModalData.status === "failed" && (
+                  <>
+                    {previewModalData.jobId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const jid = previewModalData.jobId!;
+                          setPreviewModalData(null);
+                          handleDeleteDraft(jid);
+                        }}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: "10px",
+                          border: "1px solid #e5e7eb",
+                          background: "#ffffff",
+                          color: "#6b7280",
+                          fontSize: "0.82rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewModalData(null);
+                        navigate("/scan", { state: { autoStart: true, mode: "camera" } });
+                      }}
+                      style={{
+                        padding: "8px 16px",
+                        borderRadius: "10px",
+                        border: "none",
+                        background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
+                        color: "#78350f",
+                        fontSize: "0.82rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                      }}
+                    >
+                      <i className="fa-solid fa-camera" />
+                      Retake Photo
+                    </button>
+                  </>
+                )}
+
+                {previewModalData.status === "review_required" && previewModalData.jobId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const jid = previewModalData.jobId;
+                      setPreviewModalData(null);
+                      navigate(`/review/${jid}`);
+                    }}
+                    style={{
+                      padding: "8px 18px",
+                      borderRadius: "10px",
+                      border: "none",
+                      background: "linear-gradient(135deg, #f59e0b, #d97706)",
+                      color: "#ffffff",
+                      fontSize: "0.82rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                    }}
+                  >
+                    <i className="fa-solid fa-pen-to-square" />
+                    Open Review
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -21,6 +21,8 @@ export function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [initialTimer, setInitialTimer] = useState<number>(60);
+  const isVerifyingRef = useRef(false);
 
   // Auto-redirect if already logged in
   useEffect(() => {
@@ -42,6 +44,9 @@ export function Login() {
           setPhone(parsed.phone || "");
           if (parsed.fullName) setFullName(parsed.fullName);
           if (parsed.devOtp) setDevOtp(parsed.devOtp);
+          // Calculate remaining cooldown timer from challenge timestamp
+          const elapsed = Math.floor((Date.now() - parsed.timestamp) / 1000);
+          setInitialTimer(Math.max(0, 60 - elapsed));
           setStep("otp_verify");
         } else {
           sessionStorage.removeItem(OTP_SESSION_KEY);
@@ -53,7 +58,7 @@ export function Login() {
   }, []);
 
   // ── Step 1: Request WhatsApp OTP ──
-  const handleSendOtp = async (e?: React.FormEvent) => {
+  const handleSendOtp = async (e?: React.FormEvent): Promise<boolean> => {
     if (e) e.preventDefault();
     setError(null);
 
@@ -62,29 +67,29 @@ export function Login() {
     // ── Phone number validation ──
     if (!cleanDigits) {
       setError("Please enter your mobile number.");
-      return;
+      return false;
     }
     if (cleanDigits.length < 10) {
       setError("Mobile number is too short. Please enter a valid 10-digit number.");
-      return;
+      return false;
     }
     if (cleanDigits.length > 10) {
       setError("Mobile number is too long. Please enter exactly 10 digits (without country code).");
-      return;
+      return false;
     }
     if (!/^[6-9]/.test(cleanDigits)) {
       setError("Invalid mobile number. Indian numbers must start with 6, 7, 8, or 9.");
-      return;
+      return false;
     }
     if (/^(\d)\1{9}$/.test(cleanDigits)) {
       setError("Please enter a real mobile number.");
-      return;
+      return false;
     }
 
     // ── Connectivity check ──
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setError("You appear to be offline. Please check your internet connection and try again.");
-      return;
+      return false;
     }
 
     setIsLoading(true);
@@ -94,6 +99,7 @@ export function Login() {
       setChallengeId(data.challenge_id);
       setFormattedPhone(fmtPhone);
       if (data.dev_otp) setDevOtp(data.dev_otp);
+      setInitialTimer(60);
       setStep("otp_verify");
 
       // Save to sessionStorage to survive refreshes
@@ -105,6 +111,7 @@ export function Login() {
         devOtp: data.dev_otp,
         timestamp: Date.now(),
       }));
+      return true;
     } catch (err: any) {
       // Provide user-friendly error messages
       const msg = err.message || "";
@@ -113,6 +120,7 @@ export function Login() {
       } else {
         setError(msg || "Failed to send WhatsApp OTP. Please try again.");
       }
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -120,7 +128,8 @@ export function Login() {
 
   // ── Step 2: Verify OTP ──
   const handleVerifyOtp = async (otp: string) => {
-    if (!challengeId || otp.length !== 6) return;
+    if (!challengeId || otp.length !== 6 || isVerifyingRef.current || isLoading) return;
+    isVerifyingRef.current = true;
     setError(null);
 
     // ── Connectivity check ──
@@ -147,6 +156,7 @@ export function Login() {
         setError(msg || "Invalid or expired OTP. Please try again.");
       }
     } finally {
+      isVerifyingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -372,6 +382,7 @@ export function Login() {
                 length={6}
                 isLoading={isLoading}
                 error={error}
+                initialTimer={initialTimer}
                 onComplete={handleVerifyOtp}
                 onResend={() => handleSendOtp()}
               />

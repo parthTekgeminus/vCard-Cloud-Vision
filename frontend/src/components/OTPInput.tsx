@@ -4,9 +4,10 @@ import { motion } from "framer-motion";
 interface OTPInputProps {
   length?: number;
   onComplete: (otp: string) => void;
-  onResend: () => void;
+  onResend: () => Promise<boolean | void> | void;
   error?: string | null;
   isLoading?: boolean;
+  initialTimer?: number;
 }
 
 export default function OTPInput({
@@ -15,9 +16,11 @@ export default function OTPInput({
   onResend,
   error = null,
   isLoading = false,
+  initialTimer = 60,
 }: OTPInputProps) {
   const [otp, setOtp] = useState<string[]>(Array(length).fill(""));
-  const [timer, setTimer] = useState<number>(60);
+  const [timer, setTimer] = useState<number>(initialTimer);
+  const [isResending, setIsResending] = useState<boolean>(false);
   const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
@@ -25,11 +28,26 @@ export default function OTPInput({
     inputsRef.current[0]?.focus();
   }, []);
 
-  // 60-second countdown timer
+  // Sync initialTimer if restored from sessionStorage
   useEffect(() => {
-    if (timer === 0) return;
+    if (initialTimer !== undefined) {
+      setTimer(initialTimer);
+    }
+  }, [initialTimer]);
+
+  // Clear OTP boxes on verification error so user can retype immediately
+  useEffect(() => {
+    if (error) {
+      setOtp(Array(length).fill(""));
+      inputsRef.current[0]?.focus();
+    }
+  }, [error, length]);
+
+  // Countdown timer
+  useEffect(() => {
+    if (timer <= 0) return;
     const interval = setInterval(() => {
-      setTimer((prev) => prev - 1);
+      setTimer((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearInterval(interval);
   }, [timer]);
@@ -37,10 +55,33 @@ export default function OTPInput({
   const handleChange = (index: number, value: string) => {
     if (isLoading) return;
     const cleanValue = value.replace(/\D/g, "");
-    if (!cleanValue && value !== "") return;
 
-    // Handle multi-digit input (e.g. mobile keyboard autofill or paste into input)
-    if (cleanValue.length > 1) {
+    // 1. Cleared
+    if (!cleanValue) {
+      const newOtp = [...otp];
+      newOtp[index] = "";
+      setOtp(newOtp);
+      return;
+    }
+
+    // 2. Single digit typed into an already filled box: replace with the newly typed character
+    if (cleanValue.length === 2) {
+      const nextChar = cleanValue.slice(-1);
+      const newOtp = [...otp];
+      newOtp[index] = nextChar;
+      setOtp(newOtp);
+      if (index < length - 1) {
+        inputsRef.current[index + 1]?.focus();
+        inputsRef.current[index + 1]?.select();
+      }
+      if (newOtp.every((digit) => digit !== "")) {
+        onComplete(newOtp.join(""));
+      }
+      return;
+    }
+
+    // 3. Multi-digit paste or autofill (> 2 digits)
+    if (cleanValue.length > 2) {
       const digits = cleanValue.slice(0, length).split("");
       const newOtp = [...otp];
       digits.forEach((d, idx) => {
@@ -51,12 +92,14 @@ export default function OTPInput({
       setOtp(newOtp);
       const nextFocus = Math.min(index + digits.length, length - 1);
       inputsRef.current[nextFocus]?.focus();
+      inputsRef.current[nextFocus]?.select();
       if (newOtp.every((digit) => digit !== "")) {
         onComplete(newOtp.join(""));
       }
       return;
     }
 
+    // 4. Single digit typed into empty box
     const newOtp = [...otp];
     newOtp[index] = cleanValue;
     setOtp(newOtp);
@@ -64,6 +107,7 @@ export default function OTPInput({
     // Auto-advance to next box
     if (cleanValue && index < length - 1) {
       inputsRef.current[index + 1]?.focus();
+      inputsRef.current[index + 1]?.select();
     }
 
     // If all digits filled, trigger onComplete
@@ -74,9 +118,12 @@ export default function OTPInput({
 
   const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isLoading) return;
-    if (e.key === "Backspace") {
+    if (e.key === "Backspace" || e.keyCode === 8) {
       if (!otp[index] && index > 0) {
         inputsRef.current[index - 1]?.focus();
+        const newOtp = [...otp];
+        newOtp[index - 1] = "";
+        setOtp(newOtp);
       } else {
         const newOtp = [...otp];
         newOtp[index] = "";
@@ -84,8 +131,20 @@ export default function OTPInput({
       }
     } else if (e.key === "ArrowLeft" && index > 0) {
       inputsRef.current[index - 1]?.focus();
+      inputsRef.current[index - 1]?.select();
     } else if (e.key === "ArrowRight" && index < length - 1) {
       inputsRef.current[index + 1]?.focus();
+      inputsRef.current[index + 1]?.select();
+    }
+  };
+
+  // Android IME backspace support
+  const handleBeforeInput = (index: number, e: any) => {
+    if (e.inputType === "deleteContentBackward" && !otp[index] && index > 0) {
+      inputsRef.current[index - 1]?.focus();
+      const newOtp = [...otp];
+      newOtp[index - 1] = "";
+      setOtp(newOtp);
     }
   };
 
@@ -102,6 +161,7 @@ export default function OTPInput({
       setOtp(newOtp);
       const nextFocus = Math.min(digits.length, length - 1);
       inputsRef.current[nextFocus]?.focus();
+      inputsRef.current[nextFocus]?.select();
 
       if (newOtp.every((digit) => digit !== "")) {
         onComplete(newOtp.join(""));
@@ -109,12 +169,22 @@ export default function OTPInput({
     }
   };
 
-  const handleResendClick = () => {
-    if (timer > 0 || isLoading) return;
-    setOtp(Array(length).fill(""));
-    setTimer(60);
-    onResend();
-    inputsRef.current[0]?.focus();
+  const handleResendClick = async () => {
+    if (timer > 0 || isLoading || isResending) return;
+    setIsResending(true);
+    try {
+      const res = await onResend();
+      // Only restart the timer if resend succeeded (didn't return false)
+      if (res !== false) {
+        setOtp(Array(length).fill(""));
+        setTimer(60);
+        inputsRef.current[0]?.focus();
+      }
+    } catch {
+      // Error handled by parent
+    } finally {
+      setIsResending(false);
+    }
   };
 
   return (
@@ -141,9 +211,10 @@ export default function OTPInput({
             maxLength={6}
             autoComplete={i === 0 ? "one-time-code" : "off"}
             value={digit}
-            disabled={isLoading}
+            disabled={isLoading || isResending}
             onChange={(e) => handleChange(i, e.target.value)}
             onKeyDown={(e) => handleKeyDown(i, e)}
+            onBeforeInput={(e) => handleBeforeInput(i, e)}
             onPaste={handlePaste}
             ref={(el) => {
               inputsRef.current[i] = el;
@@ -174,6 +245,7 @@ export default function OTPInput({
               boxSizing: "border-box",
             }}
             onFocus={(e) => {
+              e.target.select();
               if (!error) {
                 e.target.style.borderColor = "#22c55e";
                 e.target.style.background = "#ffffff";
@@ -214,13 +286,13 @@ export default function OTPInput({
             whileTap={{ scale: 0.97 }}
             type="button"
             onClick={handleResendClick}
-            disabled={isLoading}
+            disabled={isLoading || isResending}
             style={{
               background: "rgba(34, 197, 94, 0.1)",
               border: "1px solid rgba(34, 197, 94, 0.3)",
               color: "#16a34a",
               fontWeight: 700,
-              cursor: "pointer",
+              cursor: isResending ? "default" : "pointer",
               display: "inline-flex",
               alignItems: "center",
               gap: "8px",
@@ -228,13 +300,24 @@ export default function OTPInput({
               borderRadius: "9999px",
               fontSize: "0.85rem",
               transition: "all 0.2s ease",
+              opacity: isResending ? 0.7 : 1,
             }}
           >
-            <i className="fa-brands fa-whatsapp" style={{ color: "#22c55e", fontSize: "1.1rem" }} />
-            <span>Resend OTP on WhatsApp</span>
+            {isResending ? (
+              <>
+                <div className="spinner" style={{ width: "14px", height: "14px", borderWidth: "2px", borderColor: "rgba(22, 163, 74, 0.2)", borderTopColor: "#16a34a" }} />
+                <span>Sending OTP…</span>
+              </>
+            ) : (
+              <>
+                <i className="fa-brands fa-whatsapp" style={{ color: "#22c55e", fontSize: "1.1rem" }} />
+                <span>Resend OTP on WhatsApp</span>
+              </>
+            )}
           </motion.button>
         )}
       </div>
     </div>
   );
 }
+

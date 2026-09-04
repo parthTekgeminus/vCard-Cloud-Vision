@@ -5,6 +5,7 @@ import { createCardJob, saveCardSnapshot } from "../api";
 import { enqueueOfflineJob } from "../services/offlineQueue";
 import { notifyQueueChanged } from "../services/syncEngine";
 import ProcessingView from "./ProcessingView";
+import { playShutterSound } from "../utils/audio";
 
 interface CapturedPhoto {
   file: File;
@@ -239,6 +240,7 @@ export default function Capture() {
       return; // Stream not ready yet — ignore the tap instead of falling back to native camera
     }
     const video = videoRef.current;
+    playShutterSound();
     setIsShutterFlashing(true);
     setTimeout(() => setIsShutterFlashing(false), 220);
     const canvas = document.createElement("canvas");
@@ -673,14 +675,14 @@ export default function Capture() {
 
                 <div style={{ display: "flex", gap: "10px" }}>
                   {photos.length < 2 && (
-                    <button type="button" onClick={() => setShowPhotoPreviewModal(false)} className="btn btn-secondary" style={{ flex: 1, borderRadius: "14px", padding: "12px", fontSize: "0.88rem", fontWeight: 600 }}>
+                    <button type="button" onClick={() => setShowPhotoPreviewModal(false)} className="btn btn-secondary flex items-center justify-center" style={{ flex: 1, borderRadius: "14px", padding: "12px", fontSize: "0.88rem", fontWeight: 600 }}>
                       <i className="fa-solid fa-camera" /> Snap Back
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => { setShowPhotoPreviewModal(false); submitCard(photos); }}
-                    className="btn btn-primary"
+                    className="btn btn-primary flex items-center justify-center"
                     style={{ flex: 1, borderRadius: "14px", padding: "12px", fontSize: "0.88rem", fontWeight: 700 }}
                   >
                     <i className="fa-solid fa-check" /> Submit {photos.length === 1 ? "Single" : "Double"}

@@ -53,10 +53,10 @@ async def record_failed_attempt(challenge_id: str) -> int:
 
 
 async def mark_otp_used(challenge_id: str) -> bool:
-    """Marks an OTP challenge as used to prevent replay attacks."""
+    """Marks an OTP challenge as used to prevent replay attacks, recording timestamp."""
     db = _get_db()
     result = await db.otp_challenges.update_one(
         {"challenge_id": challenge_id},
-        {"$set": {"used": True}}
+        {"$set": {"used": True, "used_at": datetime.now(timezone.utc)}}
     )
     return result.modified_count > 0

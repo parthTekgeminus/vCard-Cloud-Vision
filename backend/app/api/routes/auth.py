@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from typing import Any
 from datetime import datetime, timezone
 
@@ -49,7 +49,7 @@ async def send_otp(body: SendOtpRequest) -> Any:
 
 
 @router.post("/verify-otp", response_model=AuthResponse)
-async def verify_otp(body: VerifyOtpRequest, response: Response) -> Any:
+async def verify_otp(body: VerifyOtpRequest, response: Response, request: Request) -> Any:
     """
     Verifies the OTP against the stored challenge.
     Derives verified phone identity, creates or loads user, sets persistent 1-year cookies,
@@ -78,20 +78,25 @@ async def verify_otp(body: VerifyOtpRequest, response: Response) -> Any:
     access_token = create_access_token(subject=user["id"])
 
     # Set persistent 1-year cookies so user never has to log in again
+    is_secure = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto") == "https"
+    )
     response.set_cookie(
         key="access_token",
         value=access_token,
         max_age=COOKIE_MAX_AGE_SECONDS,
         httponly=True,
-        samesite="lax",
-        secure=False,  # Set to True on HTTPS production
+        samesite="none" if is_secure else "lax",
+        secure=is_secure,
     )
     response.set_cookie(
         key="user_phone",
         value=user.get("phone", ""),
         max_age=COOKIE_MAX_AGE_SECONDS,
         httponly=False,
-        samesite="lax",
+        samesite="none" if is_secure else "lax",
+        secure=is_secure,
     )
 
     # Format created_at if str

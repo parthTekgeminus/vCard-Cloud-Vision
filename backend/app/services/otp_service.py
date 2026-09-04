@@ -84,10 +84,27 @@ async def verify_user_otp(challenge_id: str, otp: str) -> dict:
     if not challenge:
         return {"ok": False, "reason": "Invalid or expired OTP session. Please request a new code."}
 
-    if challenge.get("used", False):
-        return {"ok": False, "reason": "This OTP has already been used. Please request a new code."}
-
     now = datetime.now(timezone.utc)
+    if challenge.get("used", False):
+        used_at = challenge.get("used_at")
+        if used_at:
+            if isinstance(used_at, str):
+                try:
+                    used_at = datetime.fromisoformat(used_at)
+                except Exception:
+                    used_at = None
+            if used_at and used_at.tzinfo is None:
+                used_at = used_at.replace(tzinfo=timezone.utc)
+            if used_at and (now - used_at).total_seconds() < 60:
+                expected_hash = challenge.get("otp_hash")
+                provided_hash = hash_otp(otp.strip(), challenge["phone"])
+                dev_otp = settings.DEV_FIXED_OTP
+                if (expected_hash == provided_hash) or (dev_otp and otp.strip() == dev_otp):
+                    return {
+                        "ok": True,
+                        "phone": challenge["phone"],
+                    }
+        return {"ok": False, "reason": "This OTP has already been used. Please request a new code."}
     expires_at = challenge.get("expires_at")
     if expires_at and expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
