@@ -60,13 +60,16 @@ async def generate_and_send_otp(phone_no: str, country_code: str = "+91") -> dic
     otp_hashed = hash_otp(otp, full_phone)
     await otp_repo.create_otp_challenge(challenge_id, full_phone, otp_hashed)
 
+    is_dev = bool(msg_res.get("is_dev", False) or settings.DEV_AUTH_BYPASS)
+
     return {
         "success": True,
-        "message": "OTP sent successfully via WhatsApp",
+        "message": "OTP sent successfully via WhatsApp" if not is_dev else "Development OTP ready",
         "data": {
             "challenge_id": challenge_id,
             "phone": full_phone,
-            "is_dev": msg_res.get("is_dev", False),
+            "is_dev": is_dev,
+            "dev_otp": settings.DEV_FIXED_OTP if is_dev else None,
         },
     }
 

@@ -3,8 +3,12 @@ from typing import Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
-# Automatically load environment variables from backend/.env
-load_dotenv()
+# Automatically load environment variables from backend/.env with override=True
+_env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+if os.path.exists(_env_path):
+    load_dotenv(_env_path, override=True)
+else:
+    load_dotenv(override=True)
 
 
 class Settings(BaseModel):

@@ -232,32 +232,34 @@ export default function Capture() {
   // ── Live shutter snap from video stream ──
   const handleLiveShutterSnap = () => {
     if (photos.length >= 2) return;
-    if (isCameraActive && videoRef.current && videoRef.current.videoWidth > 0) {
-      const video = videoRef.current;
-      setIsShutterFlashing(true);
-      setTimeout(() => setIsShutterFlashing(false), 220);
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(video, 0, 0);
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              const file = new File([blob], `card_side_${photos.length + 1}.jpg`, { type: "image/jpeg" });
-              const pUrl = URL.createObjectURL(blob);
-              setPhotos((prev) => (prev.length >= 2 ? prev : [...prev, { file, previewUrl: pUrl, id: `photo-${prev.length + 1}` }]));
-              // Fire-and-forget: save snapshot to DB immediately
-              saveCardSnapshot(file);
-            }
-          },
-          "image/jpeg",
-          0.95
-        );
-      }
-    } else {
-      cameraInputRef.current?.click();
+    // Guard: only allow capture when the live camera stream is fully ready.
+    // This prevents the native camera app from opening if the user taps
+    // the shutter before the video element has started playing.
+    if (!isCameraActive || !videoRef.current || videoRef.current.videoWidth === 0) {
+      return; // Stream not ready yet — ignore the tap instead of falling back to native camera
+    }
+    const video = videoRef.current;
+    setIsShutterFlashing(true);
+    setTimeout(() => setIsShutterFlashing(false), 220);
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(video, 0, 0);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            const file = new File([blob], `card_side_${photos.length + 1}.jpg`, { type: "image/jpeg" });
+            const pUrl = URL.createObjectURL(blob);
+            setPhotos((prev) => (prev.length >= 2 ? prev : [...prev, { file, previewUrl: pUrl, id: `photo-${prev.length + 1}` }]));
+            // Fire-and-forget: save snapshot to DB immediately
+            saveCardSnapshot(file);
+          }
+        },
+        "image/jpeg",
+        0.95
+      );
     }
   };
 
@@ -523,8 +525,8 @@ export default function Capture() {
       {/* ── Full-screen viewfinder ── */}
       <div
         className="viewfinder-card-wrapper"
-        onClick={photos.length < 2 ? handleLiveShutterSnap : undefined}
-        style={{ cursor: photos.length < 2 ? "pointer" : "default" }}
+        onClick={photos.length < 2 && isCameraActive ? handleLiveShutterSnap : undefined}
+        style={{ cursor: photos.length < 2 && isCameraActive ? "pointer" : "default" }}
       >
         {/* Live video stream — always visible */}
         <video
@@ -588,9 +590,9 @@ export default function Capture() {
         {/* Shutter */}
         <button
           type="button"
-          className={`shutter-btn ${photos.length >= 2 ? "disabled" : ""} ${photos.length === 1 ? "has-one" : ""}`}
+          className={`shutter-btn ${photos.length >= 2 || !isCameraActive ? "disabled" : ""} ${photos.length === 1 ? "has-one" : ""}`}
           onClick={handleLiveShutterSnap}
-          disabled={photos.length >= 2}
+          disabled={photos.length >= 2 || !isCameraActive}
         >
           <div className="shutter-btn-inner">
             <i className={photos.length === 1 ? "fa-solid fa-camera-rotate" : "fa-solid fa-camera"} />

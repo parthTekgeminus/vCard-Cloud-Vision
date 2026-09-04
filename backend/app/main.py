@@ -7,7 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 # Must load environment variables BEFORE importing local app modules
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
+_env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+if os.path.exists(_env_path):
+    load_dotenv(_env_path, override=True)
+else:
+    load_dotenv(override=True)
 
 from app.core.config import settings
 from app.api.routes import auth, contacts, jobs

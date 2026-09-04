@@ -165,6 +165,7 @@ export interface SendOtpResponse {
     challenge_id: string;
     phone: string;
     is_dev?: boolean;
+    dev_otp?: string;
   };
 }
 

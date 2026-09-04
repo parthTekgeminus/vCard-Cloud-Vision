@@ -20,6 +20,7 @@ export function Login() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [devOtp, setDevOtp] = useState<string | null>(null);
 
   // Auto-redirect if already logged in
   useEffect(() => {
@@ -40,6 +41,7 @@ export function Login() {
           setFormattedPhone(parsed.formattedPhone || "");
           setPhone(parsed.phone || "");
           if (parsed.fullName) setFullName(parsed.fullName);
+          if (parsed.devOtp) setDevOtp(parsed.devOtp);
           setStep("otp_verify");
         } else {
           sessionStorage.removeItem(OTP_SESSION_KEY);
@@ -91,6 +93,7 @@ export function Login() {
       const fmtPhone = `+91 ${cleanDigits.slice(-10)}`;
       setChallengeId(data.challenge_id);
       setFormattedPhone(fmtPhone);
+      if (data.dev_otp) setDevOtp(data.dev_otp);
       setStep("otp_verify");
 
       // Save to sessionStorage to survive refreshes
@@ -99,6 +102,7 @@ export function Login() {
         formattedPhone: fmtPhone,
         phone: cleanDigits,
         fullName: fullName.trim(),
+        devOtp: data.dev_otp,
         timestamp: Date.now(),
       }));
     } catch (err: any) {
@@ -332,7 +336,7 @@ export function Login() {
                 </p>
 
                 {/* Edit Phone Number Pill */}
-                <div>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
                   <button
                     type="button"
                     className="auth-edit-btn"
@@ -341,6 +345,25 @@ export function Login() {
                     <i className="fa-solid fa-pen-to-square" style={{ fontSize: "0.8rem" }} />
                     <span>Change Number</span>
                   </button>
+
+                  {devOtp && (
+                    <div
+                      style={{
+                        background: "#fef3c7",
+                        border: "1px dashed #f59e0b",
+                        borderRadius: "10px",
+                        padding: "6px 14px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        fontSize: "0.82rem",
+                        color: "#92400e",
+                      }}
+                    >
+                      <i className="fa-solid fa-code" />
+                      <span>Local Dev Code: <strong style={{ letterSpacing: "1.5px" }}>{devOtp}</strong></span>
+                    </div>
+                  )}
                 </div>
               </div>
 
