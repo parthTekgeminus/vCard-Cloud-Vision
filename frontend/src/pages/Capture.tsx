@@ -337,6 +337,13 @@ export default function Capture() {
           console.error("Processing failed:", msg);
           navigate("/", { replace: true });
         }}
+        onScanAnother={() => {
+          setPhotos([]);
+          setStage("camera");
+          setSessionCount(0);
+          setLastQueuedCard(null);
+          setLastQueuedJobId(null);
+        }}
       />
     );
   }

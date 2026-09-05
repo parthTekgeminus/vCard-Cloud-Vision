@@ -1,3 +1,4 @@
+import asyncio
 from typing import Optional
 from app.db.database import _get_db
 from datetime import datetime, timezone, timedelta
@@ -46,9 +47,6 @@ async def get_all_contacts(
         {"$limit": limit},
         {"$project": {"_id": 0}}
     ]
-    await db.contacts.create_index(
-        [("user_id", 1), ("created_at", -1)]
-    )
     cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
     return await cursor.to_list(length=limit)
 
@@ -88,9 +86,6 @@ async def get_starred_contacts(
         {"$limit": limit},
         {"$project": {"_id": 0}}
     ]
-    await db.contacts.create_index(
-        [("user_id", 1), ("is_starred", 1), ("starred_at", -1)]
-    )
     cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
     return await cursor.to_list(length=limit)
 
@@ -160,45 +155,74 @@ async def find_duplicate(
 
 async def get_dashboard_stats(user_id: str) -> dict:
     db = _get_db()
-    total_contacts = await db.contacts.count_documents({"user_id": user_id})
-    total_scans = await db.card_jobs.count_documents({"user_id": user_id})
 
-    today_start = datetime.now(timezone.utc).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    ).isoformat()
-    scans_today = await db.card_jobs.count_documents(
-        {"user_id": user_id, "created_at": {"$gte": today_start}}
-    )
-
-    review_required_count = await db.card_jobs.count_documents(
-        {"user_id": user_id, "status": "review_required"}
-    )
-
-    failed_count = await db.card_jobs.count_documents(
-        {"user_id": user_id, "status": "failed"}
-    )
-
-    queued_count = await db.card_jobs.count_documents(
-        {"user_id": user_id, "status": {"$in": ["queued", "quality_check", "cropping", "ocr_processing", "extracting"]}}
-    )
+    # Projection omitting intermediate_data and heavy OCR word bounding box polygons
+    dashboard_job_projection = {
+        "_id": 0,
+        "job_id": 1,
+        "status": 1,
+        "created_at": 1,
+        "updated_at": 1,
+        "error": 1,
+        "warnings": 1,
+        "draft_contact.person.display_name": 1,
+        "draft_contact.organization.name": 1,
+        "draft_contact.source.front_image_url": 1,
+        "draft_contact.source.back_image_url": 1,
+        "source_info.front_image_url": 1,
+        "source_info.back_image_url": 1,
+    }
 
     pending_jobs_cursor = db.card_jobs.find(
         {
             "user_id": user_id,
-            "status": {"$in": ["review_required", "failed", "queued", "quality_check", "cropping", "ocr_processing", "extracting"]}
+            "status": {
+                "$in": [
+                    "review_required",
+                    "failed",
+                    "queued",
+                    "quality_check",
+                    "cropping",
+                    "ocr_processing",
+                    "extracting",
+                ]
+            },
         },
-        {"_id": 0}
-    ).sort("created_at", -1).limit(50)
-    pending_jobs = await pending_jobs_cursor.to_list(length=50)
-    pending_count = len(pending_jobs)
+        dashboard_job_projection,
+    ).sort("created_at", -1).limit(100)
+
+    # Execute active pipeline count queries and pending jobs lookup concurrently
+    (
+        review_required_count,
+        failed_count,
+        queued_count,
+        pending_jobs,
+    ) = await asyncio.gather(
+        db.card_jobs.count_documents(
+            {"user_id": user_id, "status": "review_required"}
+        ),
+        db.card_jobs.count_documents({"user_id": user_id, "status": "failed"}),
+        db.card_jobs.count_documents(
+            {
+                "user_id": user_id,
+                "status": {
+                    "$in": [
+                        "queued",
+                        "quality_check",
+                        "cropping",
+                        "ocr_processing",
+                        "extracting",
+                    ]
+                },
+            }
+        ),
+        pending_jobs_cursor.to_list(length=100),
+    )
 
     return {
-        "total_contacts": total_contacts,
-        "total_scans": total_scans,
-        "scans_today": scans_today,
         "review_required_count": review_required_count,
         "failed_count": failed_count,
         "queued_count": queued_count,
-        "pending_count": pending_count,
+        "pending_count": len(pending_jobs),
         "pending_jobs": pending_jobs,
     }

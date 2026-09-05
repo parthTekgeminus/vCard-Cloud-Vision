@@ -26,6 +26,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Silence noisy SDK logs (e.g. AFC info messages)
+logging.getLogger("google_genai").setLevel(logging.WARNING)
+logging.getLogger("google_genai.models").setLevel(logging.WARNING)
+
+
+from fastapi.middleware.gzip import GZipMiddleware
+from app.services.msg91 import close_msg91_client
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -35,6 +43,8 @@ async def lifespan(app: FastAPI):
     yield
     logger.info("Closing Database...")
     await database.close_db()
+    logger.info("Closing HTTP Clients...")
+    await close_msg91_client()
 
 
 app = FastAPI(
@@ -42,6 +52,9 @@ app = FastAPI(
     version="0.4.0",
     lifespan=lifespan,
 )
+
+# Enable GZip compression for responses > 1KB (drastically reduces JSON payload size)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,
@@ -68,10 +81,12 @@ uploads_dir = os.path.join(os.path.dirname(__file__), "..", "uploads")
 os.makedirs(uploads_dir, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 
-# Application Routers
+# Application Routers (Both canonical v1 and standard routes for compatibility & load tests)
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(jobs.router, prefix="/api/v1/card-jobs", tags=["card-jobs"])
+app.include_router(jobs.router, prefix="/api/jobs", tags=["card-jobs-alias"])
 app.include_router(contacts.router, prefix="/api/v1/contacts", tags=["contacts"])
+app.include_router(contacts.router, prefix="/api/contacts", tags=["contacts-alias"])
 
 # Serve Inngest Functions via FastAPI Endpoint (/api/inngest)
 inngest.fast_api.serve(

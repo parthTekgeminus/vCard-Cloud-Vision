@@ -130,9 +130,9 @@ export interface ContactUpdate {
 }
 
 export interface DashboardStats {
-  total_contacts: number;
-  total_scans: number;
-  scans_today: number;
+  total_contacts?: number;
+  total_scans?: number;
+  scans_today?: number;
   review_required_count?: number;
   failed_count?: number;
   queued_count?: number;
@@ -153,7 +153,6 @@ export interface ContactsListResponse {
 export interface User {
   id: string;
   phone?: string;
-  email?: string;
   full_name?: string;
   is_verified?: boolean;
 }

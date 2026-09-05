@@ -9,7 +9,7 @@ from app.schemas.contact import CardJob, DraftContact, ProcessingMeta, ApproveRe
 from app.services.quality import assess_image_quality
 from app.services.parsers import run_deterministic_parsers
 from app.services.extraction import extract_ambiguous_fields
-from app.services.validation import validate_is_card, validate_card_image
+from app.services.validation import validate_is_card, validate_card_image, validate_card_image_async
 from app.repositories import job_repo, contact_repo
 from app.services.vision_ocr import extract_text_from_image
 from app.services.logo_extractor import extract_logo_base64
@@ -43,6 +43,20 @@ _idempotency_cache: dict[str, str] = {}
 USE_VISION_EXTRACTION = os.environ.get(
     "USE_VISION_EXTRACTION", "true").lower() != "false"
 ALLOWED_TYPES = ("image/jpeg", "image/png", "image/webp")
+
+
+def _normalize_exif_sync(data: bytes, filename: str = "") -> bytes:
+    """Synchronous EXIF orientation normalizer to be run in a worker thread."""
+    try:
+        with PIL.Image.open(io.BytesIO(data)) as img:
+            img_exif = PIL.ImageOps.exif_transpose(img)
+            if img_exif is not img:
+                out = io.BytesIO()
+                img_exif.save(out, format=img.format or "JPEG")
+                return out.getvalue()
+    except Exception as e:
+        logger.warning("Failed EXIF normalization for %s: %s", filename, e)
+    return data
 
 
 
@@ -98,12 +112,15 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         job_dict["intermediate_data"] = {}
 
     try:
-        # ── Step 1: Visual & Quality Card Validation ──
+        # ── Step 1: Visual & Quality Card Validation (Concurrent, Non-Blocking Async) ──
         timer.step_start("Card & Quality Validation")
         side_labels = ["front", "back"]
-        for idx, img_bytes in enumerate(images):
+        val_results = await asyncio.gather(*[
+            validate_card_image_async(img_bytes)
+            for img_bytes in images
+        ])
+        for idx, val_res in enumerate(val_results):
             side = side_labels[idx] if idx < len(side_labels) else f"image {idx+1}"
-            val_res = validate_card_image(img_bytes)
             if not val_res["valid"]:
                 timer.step_fail(f"validation failed on {side} side: {val_res['validation_status']} ({val_res['error_code']})")
                 await job_repo.update_job_status(
@@ -375,17 +392,8 @@ async def validate_uploaded_cards(
                 "side": side,
                 "message": "File size exceeds 10MB limit."
             }
-        try:
-            with PIL.Image.open(io.BytesIO(data)) as img:
-                img_exif = PIL.ImageOps.exif_transpose(img)
-                if img_exif is not img:
-                    out = io.BytesIO()
-                    img_exif.save(out, format=img.format or "JPEG")
-                    data = out.getvalue()
-        except Exception as e:
-            logger.warning("Failed EXIF normalization: %s", e)
-
-        val_res = validate_card_image(data)
+        data = await asyncio.to_thread(_normalize_exif_sync, data, f.filename or "")
+        val_res = await validate_card_image_async(data)
         if not val_res["valid"]:
             return {
                 "valid": False,
@@ -417,35 +425,32 @@ async def create_draft_job(
     for f in files:
         if f.content_type not in ALLOWED_TYPES:
             raise HTTPException(400, f"Unsupported file type: {f.content_type}")
-        data = await f.read()
-        if len(data) > 10 * 1024 * 1024:
+        raw_data = await f.read()
+        if len(raw_data) > 10 * 1024 * 1024:
             raise HTTPException(400, "Each file must be under 10 MB.")
-            
-        try:
-            with PIL.Image.open(io.BytesIO(data)) as img:
-                img_exif = PIL.ImageOps.exif_transpose(img)
-                if img_exif is not img:
-                    out = io.BytesIO()
-                    img_exif.save(out, format=img.format or "JPEG")
-                    data = out.getvalue()
-        except Exception as e:
-            logger.warning(f"Failed to normalize EXIF orientation for {f.filename}: {e}")
-        images.append(data)
+        norm_data = await asyncio.to_thread(_normalize_exif_sync, raw_data, f.filename or "")
+        images.append(norm_data)
 
     job = CardJob(status="draft")
     job_dict = job.model_dump()
     
-    # Upload to S3 immediately
+    # Upload to storage concurrently via threadpool
     front_image_url, front_image_storage_key = None, None
     back_image_url, back_image_storage_key = None, None
     if images:
-        res = upload_card_image(images[0], job.job_id, side="front")
-        front_image_url = res["front_image_url"]
-        front_image_storage_key = res["front_image_storage_key"]
         if len(images) > 1:
-            res = upload_card_image(images[1], job.job_id, side="back")
-            back_image_url = res["back_image_url"]
-            back_image_storage_key = res["back_image_storage_key"]
+            front_res, back_res = await asyncio.gather(
+                asyncio.to_thread(upload_card_image, images[0], job.job_id, "front"),
+                asyncio.to_thread(upload_card_image, images[1], job.job_id, "back"),
+            )
+            front_image_url = front_res["front_image_url"]
+            front_image_storage_key = front_res["front_image_storage_key"]
+            back_image_url = back_res["back_image_url"]
+            back_image_storage_key = back_res["back_image_storage_key"]
+        else:
+            front_res = await asyncio.to_thread(upload_card_image, images[0], job.job_id, "front")
+            front_image_url = front_res["front_image_url"]
+            front_image_storage_key = front_res["front_image_storage_key"]
             
     from app.schemas.contact import DraftContact, Source
     draft = DraftContact(source=Source(
@@ -528,21 +533,13 @@ async def save_card_snapshot(
     if len(data) > 10 * 1024 * 1024:
         raise HTTPException(400, "File must be under 10 MB.")
 
-    # EXIF orientation normalization
-    try:
-        with PIL.Image.open(io.BytesIO(data)) as img:
-            img_exif = PIL.ImageOps.exif_transpose(img)
-            if img_exif is not img:
-                out = io.BytesIO()
-                img_exif.save(out, format=img.format or "JPEG")
-                data = out.getvalue()
-    except Exception as e:
-        logger.warning(f"EXIF normalization failed for snapshot: {e}")
+    # Non-blocking EXIF normalization
+    data = await asyncio.to_thread(_normalize_exif_sync, data, file.filename or "")
 
     snapshot_id = f"snap_{uuid.uuid4().hex[:12]}"
 
-    # Persist to local disk / S3
-    storage_res = upload_card_image(data, snapshot_id, side="front")
+    # Persist to local disk / S3 non-blocking
+    storage_res = await asyncio.to_thread(upload_card_image, data, snapshot_id, "front")
 
     db = _get_db()
     from datetime import datetime, timezone
@@ -587,21 +584,11 @@ async def create_card_job(
         if f.content_type not in ALLOWED_TYPES:
             raise HTTPException(
                 400, f"Unsupported file type: {f.content_type}")
-        data = await f.read()
-        if len(data) > 10 * 1024 * 1024:
+        raw_data = await f.read()
+        if len(raw_data) > 10 * 1024 * 1024:
             raise HTTPException(400, "Each file must be under 10 MB.")
-            
-        try:
-            with PIL.Image.open(io.BytesIO(data)) as img:
-                img_exif = PIL.ImageOps.exif_transpose(img)
-                if img_exif is not img:
-                    out = io.BytesIO()
-                    img_exif.save(out, format=img.format or "JPEG")
-                    data = out.getvalue()
-        except Exception as e:
-            logger.warning(f"Failed to normalize EXIF orientation for {f.filename}: {e}")
-
-        images.append(data)
+        norm_data = await asyncio.to_thread(_normalize_exif_sync, raw_data, f.filename or "")
+        images.append(norm_data)
 
     if not images:
         raise HTTPException(400, "No valid image data provided.")
@@ -609,9 +596,15 @@ async def create_card_job(
     job = CardJob(status="queued")
     job_dict = job.model_dump()
 
-    # 1. Persist images to durable storage before emitting Inngest event
-    front_res = upload_card_image(images[0], job.job_id, side="front")
-    back_res = upload_card_image(images[1], job.job_id, side="back") if len(images) > 1 else None
+    # 1. Persist images to durable storage concurrently via threadpool (non-blocking)
+    if len(images) > 1:
+        front_res, back_res = await asyncio.gather(
+            asyncio.to_thread(upload_card_image, images[0], job.job_id, "front"),
+            asyncio.to_thread(upload_card_image, images[1], job.job_id, "back"),
+        )
+    else:
+        front_res = await asyncio.to_thread(upload_card_image, images[0], job.job_id, "front")
+        back_res = None
 
     from app.schemas.contact import DraftContact, Source
     job_dict["draft_contact"] = DraftContact(
@@ -667,18 +660,10 @@ async def create_batch_card_jobs(
     for f in files:
         if f.content_type not in ALLOWED_TYPES:
             continue
-        data = await f.read()
-        if len(data) > 10 * 1024 * 1024:
+        raw_data = await f.read()
+        if len(raw_data) > 10 * 1024 * 1024:
             continue
-        try:
-            with PIL.Image.open(io.BytesIO(data)) as img:
-                img_exif = PIL.ImageOps.exif_transpose(img)
-                if img_exif is not img:
-                    out = io.BytesIO()
-                    img_exif.save(out, format=img.format or "JPEG")
-                    data = out.getvalue()
-        except Exception as e:
-            logger.warning(f"Failed to normalize EXIF orientation: {e}")
+        data = await asyncio.to_thread(_normalize_exif_sync, raw_data, f.filename or "")
         processed_images.append(data)
 
     if not processed_images:
@@ -693,12 +678,15 @@ async def create_batch_card_jobs(
             job = CardJob(status="queued", batch_id=batch_id)
             job_dict = job.model_dump()
 
-            front_res = upload_card_image(processed_images[i], job.job_id, side="front")
-            back_res = None
             if i + 1 < len(processed_images):
-                back_res = upload_card_image(processed_images[i + 1], job.job_id, side="back")
+                front_res, back_res = await asyncio.gather(
+                    asyncio.to_thread(upload_card_image, processed_images[i], job.job_id, "front"),
+                    asyncio.to_thread(upload_card_image, processed_images[i + 1], job.job_id, "back"),
+                )
                 i += 2
             else:
+                front_res = await asyncio.to_thread(upload_card_image, processed_images[i], job.job_id, "front")
+                back_res = None
                 i += 1
 
             from app.schemas.contact import DraftContact, Source
@@ -734,7 +722,7 @@ async def create_batch_card_jobs(
             job = CardJob(status="queued", batch_id=batch_id)
             job_dict = job.model_dump()
 
-            front_res = upload_card_image(data, job.job_id, side="front")
+            front_res = await asyncio.to_thread(upload_card_image, data, job.job_id, "front")
 
             from app.schemas.contact import DraftContact, Source
             job_dict["draft_contact"] = DraftContact(

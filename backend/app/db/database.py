@@ -21,24 +21,58 @@ async def init_db() -> None:
             "MONGODB_URI is not set — add it to backend/.env "
             "(see the commented-out template already there)."
         )
-    _client = motor.motor_asyncio.AsyncIOMotorClient(uri)
+    _client = motor.motor_asyncio.AsyncIOMotorClient(
+        uri,
+        minPoolSize=10,
+        maxPoolSize=100,
+        maxIdleTimeMS=45000,
+        waitQueueTimeoutMS=5000,
+    )
     _db = _client[db_name]
 
-    # Indexes for fast lookups & dedup
-    await _db.contacts.create_index("contact_id", unique=True)
-    await _db.contacts.create_index([("emails.value", 1)])
-    await _db.contacts.create_index([("phones.normalized", 1)])
-    await _db.contacts.create_index([
-        ("person.display_name", "text"),
-        ("organization.name", "text"),
-        ("emails.value", "text"),
-    ], name="contact_text_search")
+    # 1. Contacts Indexes
+    try:
+        await _db.contacts.create_index("contact_id", unique=True)
+        await _db.contacts.create_index([("emails.value", 1)])
+        await _db.contacts.create_index([("phones.normalized", 1)])
+        await _db.contacts.create_index([("user_id", 1), ("created_at", -1)])
+        await _db.contacts.create_index([("user_id", 1), ("is_starred", 1), ("starred_at", -1)])
+        await _db.contacts.create_index([
+            ("person.display_name", "text"),
+            ("organization.name", "text"),
+            ("emails.value", "text"),
+        ], name="contact_text_search")
+    except Exception as e:
+        # Avoid crashing if index exists with different options
+        pass
 
-    await _db.card_jobs.create_index("job_id", unique=True)
+    # 2. Card Jobs Indexes (Fast dashboard queries & job lookups)
+    try:
+        await _db.card_jobs.create_index("job_id", unique=True)
+        await _db.card_jobs.create_index([("job_id", 1), ("user_id", 1)])
+        await _db.card_jobs.create_index([("user_id", 1), ("created_at", -1)])
+        await _db.card_jobs.create_index([("user_id", 1), ("status", 1), ("created_at", -1)])
+    except Exception:
+        pass
 
-    # User Indexes
-    await _db.users.create_index("id", unique=True)
-    await _db.users.create_index("email", unique=True)
+    # 3. User Indexes (Fast auth & phone lookups)
+    try:
+        await _db.users.create_index("id", unique=True)
+        try:
+            await _db.users.drop_index("email_1")
+        except Exception:
+            pass
+        await _db.users.create_index("phone", sparse=True)
+        await _db.users.create_index([("phone", 1), ("is_active", 1)])
+    except Exception:
+        pass
+
+    # 4. OTP Challenges Indexes (Fast verification & auto-TTL cleanup)
+    try:
+        await _db.otp_challenges.create_index("challenge_id", unique=True)
+        await _db.otp_challenges.create_index("expires_at", expireAfterSeconds=0)
+    except Exception:
+        pass
 
 
 def _get_db() -> motor.motor_asyncio.AsyncIOMotorDatabase:

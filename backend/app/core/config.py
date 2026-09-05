@@ -29,6 +29,9 @@ class Settings(BaseModel):
     DEV_AUTH_BYPASS: bool = os.environ.get(
         "DEV_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false")
     ).lower() in ("true", "1", "yes")
+    TEST_AUTH_BYPASS: bool = os.environ.get(
+        "TEST_AUTH_BYPASS", "false"
+    ).lower() in ("true", "1", "yes") or DEV_AUTH_BYPASS
     SECRET_KEY: str = os.environ.get(
         "SECRET_KEY", "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7")
     ALGORITHM: str = "HS256"

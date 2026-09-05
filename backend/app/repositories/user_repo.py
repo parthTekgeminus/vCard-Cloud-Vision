@@ -12,8 +12,8 @@ async def create_user(user_data: dict) -> dict:
     user_id = str(uuid.uuid4())
     user_doc = {
         "id": user_id,
-        "email": user_data["email"],
-        "hashed_password": user_data["hashed_password"],
+        "phone": user_data.get("phone"),
+        "hashed_password": user_data.get("hashed_password"),
         "full_name": user_data.get("full_name"),
         "is_active": True,
         "is_verified": user_data.get("is_verified", False),
@@ -73,7 +73,6 @@ async def find_or_create_user_by_phone(phone: str, full_name: Optional[str] = No
     new_user = {
         "id": user_id,
         "phone": clean_phone,
-        "email": f"{clean_phone}@bizscan.jsgbiznetwork.com",
         "full_name": full_name or f"User {clean_phone[-4:]}",
         "is_active": True,
         "is_verified": True,
@@ -85,7 +84,7 @@ async def find_or_create_user_by_phone(phone: str, full_name: Optional[str] = No
 
 async def update_user_profile(user_id: str, updates: dict) -> Optional[dict]:
     db = _get_db()
-    allowed_updates = {k: v for k, v in updates.items() if k in ["full_name", "email", "phone"]}
+    allowed_updates = {k: v for k, v in updates.items() if k in ["full_name", "phone"]}
     if allowed_updates:
         await db.users.update_one({"id": user_id}, {"$set": allowed_updates})
     return await get_user_by_id(user_id)

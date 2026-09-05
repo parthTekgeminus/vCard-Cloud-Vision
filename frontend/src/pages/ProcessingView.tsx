@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { pollJobWithSteps } from "../api";
 import type { CardJob } from "../types";
@@ -9,6 +10,7 @@ interface ProcessingViewProps {
   jobId: string;
   onComplete: (job: CardJob) => void;
   onError: (msg: string, isNotCard?: boolean) => void;
+  onScanAnother?: () => void;
 }
 
 const PIPELINE_STEPS = [
@@ -84,9 +86,28 @@ export default function ProcessingView({
   jobId,
   onComplete,
   onError,
+  onScanAnother,
 }: ProcessingViewProps) {
+  const navigate = useNavigate();
   const [currentStatus, setCurrentStatus] = useState("quality_check");
   const [isFinished, setIsFinished] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [showThankYou, setShowThankYou] = useState(false);
+
+  // 15-second timer for model lags, latency spikes, or API delays
+  useEffect(() => {
+    if (isFinished) return;
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => {
+        const next = prev + 1;
+        if (next >= 15 && !isFinished) {
+          setShowThankYou(true);
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isFinished]);
 
   const handleStep = useCallback((status: string) => {
     setCurrentStatus(status);
@@ -103,14 +124,23 @@ export default function ProcessingView({
         if (job.status === "failed") {
           const warning = job.warnings?.[0];
           const isNotCard = job.error === "not_a_card";
-          onError(
-            warning?.message ?? "Processing failed. Please try again.",
-            isNotCard
-          );
+          const isExhaustedOrLag =
+            job.error === "exhausted_retries" ||
+            warning?.code === "PIPELINE_ERROR" ||
+            (warning?.message && /retry|exhausted|quota|timeout|spike|lag/i.test(warning.message));
+
+          if (isExhaustedOrLag) {
+            setShowThankYou(true);
+          } else {
+            onError(
+              warning?.message ?? "Processing failed. Please try again.",
+              isNotCard
+            );
+          }
         } else {
           setIsFinished(true);
           setCurrentStatus("review_required");
-          // Brief smooth delay before seamlessly opening form
+          // Brief smooth delay before opening form
           setTimeout(() => {
             if (!cancelled) onComplete(job);
           }, 900);
@@ -118,7 +148,12 @@ export default function ProcessingView({
       })
       .catch((err) => {
         if (!cancelled) {
-          onError(err instanceof Error ? err.message : "Something went wrong.");
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/timeout|exhausted|lag|spike|failed to fetch/i.test(msg)) {
+            setShowThankYou(true);
+          } else {
+            onError(msg);
+          }
         }
       });
 
@@ -130,6 +165,202 @@ export default function ProcessingView({
   const stepStatuses = getStepStatuses(currentStatus);
   const activeStep = PIPELINE_STEPS.find((s) => s.key === currentStatus);
   const activeOverlay = activeStep?.overlay ?? "none";
+
+  // ═══════════════════════════════════════════════════════════
+  // THANK YOU SCREEN (Triggered on 15s lag, spike, or API error)
+  // ═══════════════════════════════════════════════════════════
+  if (showThankYou) {
+    return (
+      <div className="processing-view" style={{ justifyContent: "center", textAlign: "center" }}>
+        <motion.div
+          initial={{ opacity: 0, scale: 0.92, y: 15 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: "spring", stiffness: 280, damping: 24 }}
+          style={{
+            maxWidth: "460px",
+            width: "100%",
+            margin: "0 auto",
+            padding: "36px 24px",
+            borderRadius: "24px",
+            background: "#ffffff",
+            border: "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: "0 10px 30px rgba(0,0,0,0.06)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          {/* Animated Checkmark Badge */}
+          <div
+            style={{
+              width: "72px",
+              height: "72px",
+              borderRadius: "50%",
+              background: "linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(250, 206, 29, 0.2))",
+              border: "2px solid #FACE1D",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "2rem",
+              color: "#7c3aed",
+              marginBottom: "18px",
+              boxShadow: "0 8px 24px rgba(124, 58, 237, 0.15)",
+            }}
+          >
+            <i className="fa-solid fa-check" />
+          </div>
+
+          <h1
+            style={{
+              fontSize: "1.85rem",
+              fontWeight: 800,
+              color: "var(--text-primary, #111827)",
+              letterSpacing: "-0.03em",
+              margin: "0 0 16px",
+            }}
+          >
+            Thank You!
+          </h1>
+
+          {/* Card Thumbnail Preview */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "10px",
+              margin: "10px 0 28px",
+            }}
+          >
+            {frontPreviewUrl && (
+              <div
+                style={{
+                  width: backPreviewUrl ? "120px" : "150px",
+                  height: "88px",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  boxShadow: "0 4px 14px rgba(0,0,0,0.08)",
+                  border: "1.5px solid var(--border-color, #e5e7eb)",
+                  position: "relative",
+                  background: "#f8fafc",
+                }}
+              >
+                <img
+                  src={frontPreviewUrl}
+                  alt="Card Preview"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    bottom: "4px",
+                    left: "4px",
+                    background: "rgba(0,0,0,0.7)",
+                    color: "#fff",
+                    fontSize: "9px",
+                    fontWeight: 700,
+                    padding: "2px 6px",
+                    borderRadius: "4px",
+                  }}
+                >
+                  {backPreviewUrl ? "Front" : "Queued"}
+                </span>
+              </div>
+            )}
+            {backPreviewUrl && (
+              <div
+                style={{
+                  width: "120px",
+                  height: "88px",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  boxShadow: "0 4px 14px rgba(0,0,0,0.08)",
+                  border: "1.5px solid var(--border-color, #e5e7eb)",
+                  position: "relative",
+                  background: "#f8fafc",
+                }}
+              >
+                <img
+                  src={backPreviewUrl}
+                  alt="Back Preview"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    bottom: "4px",
+                    left: "4px",
+                    background: "rgba(0,0,0,0.7)",
+                    color: "#fff",
+                    fontSize: "9px",
+                    fontWeight: 700,
+                    padding: "2px 6px",
+                    borderRadius: "4px",
+                  }}
+                >
+                  Back
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Action Buttons */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%" }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-wide"
+              onClick={() => navigate("/", { replace: true })}
+              style={{
+                borderRadius: "16px",
+                padding: "13px 20px",
+                fontSize: "0.95rem",
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
+                color: "#78350f",
+                border: "none",
+                cursor: "pointer",
+                boxShadow: "0 4px 14px rgba(250, 206, 29, 0.35)",
+              }}
+            >
+              <i className="fa-solid fa-house" /> Go to Dashboard
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-wide"
+              onClick={() => {
+                if (onScanAnother) {
+                  onScanAnother();
+                } else {
+                  navigate("/scan", { replace: true, state: { mode: "camera" } });
+                }
+              }}
+              style={{
+                borderRadius: "16px",
+                padding: "13px 20px",
+                fontSize: "0.95rem",
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                background: "var(--bg-secondary, #f3f4f6)",
+                color: "var(--text-primary, #111827)",
+                border: "1.5px solid var(--border-color, #e5e7eb)",
+                cursor: "pointer",
+              }}
+            >
+              <i className="fa-solid fa-camera" /> Scan Another Card
+            </button>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
 
   return (
     <div className="processing-view">

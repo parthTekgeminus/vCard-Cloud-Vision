@@ -23,15 +23,16 @@ export default function Dashboard() {
     status?: "review_required" | "failed";
   } | null>(null);
   const [previewSide, setPreviewSide] = useState<"front" | "back">("front");
+  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [showAllFailed, setShowAllFailed] = useState(false);
   const prevSyncingRef = useRef(isSyncing);
 
   const loadDashboard = useCallback(async () => {
     try {
       const statsData = await getDashboardStats().catch(() => ({
-        total_contacts: 0,
-        total_scans: 0,
-        scans_today: 0,
         review_required_count: 0,
+        failed_count: 0,
+        queued_count: 0,
         pending_count: 0,
         pending_jobs: [],
       }));
@@ -136,10 +137,9 @@ export default function Dashboard() {
   }
 
   const s: DashboardStats = stats || {
-    total_contacts: 0,
-    total_scans: 0,
-    scans_today: 0,
     review_required_count: 0,
+    failed_count: 0,
+    queued_count: 0,
     pending_count: 0,
     pending_jobs: [],
   };
@@ -157,8 +157,9 @@ export default function Dashboard() {
   const totalFailedCount = s.failed_count ?? failedJobs.length;
   const totalInFlightCount = s.queued_count ?? inFlightJobs.length;
 
-  // Display only the first 5 cards to keep UI/UX clean
-  const displayedJobs = reviewRequiredJobs.slice(0, 5);
+  // Allow viewing all cards or first 5 cards
+  const displayedJobs = showAllReviews ? reviewRequiredJobs : reviewRequiredJobs.slice(0, 5);
+  const displayedFailedJobs = showAllFailed ? failedJobs : failedJobs.slice(0, 5);
 
   return (
     <div style={{ maxWidth: "800px", margin: "0 auto", padding: "20px 16px 120px" }}>
@@ -365,10 +366,31 @@ export default function Dashboard() {
             </span>
           </div>
 
-          {totalReviewCount > 5 && (
-            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary, #6b7280)", fontWeight: 500 }}>
-              Showing first 5 cards
-            </span>
+          {reviewRequiredJobs.length > 5 && (
+            <button
+              type="button"
+              onClick={() => setShowAllReviews((prev) => !prev)}
+              style={{
+                background: "none",
+                border: "none",
+                color: "#d97706",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: "4px",
+                padding: "4px 8px",
+                borderRadius: "8px",
+                transition: "all 0.2s ease"
+              }}
+            >
+              {showAllReviews ? (
+                <>Show less <i className="fa-solid fa-chevron-up" style={{ fontSize: "0.68rem" }} /></>
+              ) : (
+                <>View all ({totalReviewCount}) <i className="fa-solid fa-chevron-down" style={{ fontSize: "0.68rem" }} /></>
+              )}
+            </button>
           )}
         </div>
 
@@ -556,29 +578,61 @@ export default function Dashboard() {
           <div style={{
             display: "flex",
             alignItems: "center",
-            gap: "8px",
+            justifyContent: "space-between",
             marginBottom: "12px"
           }}>
-            <span style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "4px 10px",
-              background: "rgba(239, 68, 68, 0.1)",
-              color: "#b91c1c",
-              borderRadius: "9999px",
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.05em"
-            }}>
-              <i className="fa-solid fa-triangle-exclamation" style={{ fontSize: "0.7rem" }} />
-              Failed Scans ({failedJobs.length})
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "4px 10px",
+                background: "rgba(239, 68, 68, 0.1)",
+                color: "#b91c1c",
+                borderRadius: "9999px",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em"
+              }}>
+                <i className="fa-solid fa-triangle-exclamation" style={{ fontSize: "0.7rem" }} />
+                Failed Scans
+              </span>
+              <span style={{ fontSize: "0.9rem", fontWeight: 800, color: "#b91c1c" }}>
+                ({totalFailedCount})
+              </span>
+            </div>
+
+            {failedJobs.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAllFailed((prev) => !prev)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#dc2626",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "4px 8px",
+                  borderRadius: "8px",
+                  transition: "all 0.2s ease"
+                }}
+              >
+                {showAllFailed ? (
+                  <>Show less <i className="fa-solid fa-chevron-up" style={{ fontSize: "0.68rem" }} /></>
+                ) : (
+                  <>View all ({totalFailedCount}) <i className="fa-solid fa-chevron-down" style={{ fontSize: "0.68rem" }} /></>
+                )}
+              </button>
+            )}
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            {failedJobs.map((job) => {
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          {displayedFailedJobs.map((job) => {
               const draft = job.draft_contact;
               const frontUrl = draft?.source?.front_image_url || (job as unknown as { front_image_url?: string }).front_image_url;
               const backUrl = draft?.source?.back_image_url || (job as unknown as { back_image_url?: string }).back_image_url;

@@ -1,17 +1,15 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime
 
 
 class UserBase(BaseModel):
     phone: Optional[str] = None
-    email: Optional[str] = None
     full_name: Optional[str] = None
 
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
-    email: Optional[str] = None
 
 
 

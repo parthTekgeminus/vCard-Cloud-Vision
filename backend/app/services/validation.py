@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 import PIL.Image
 from google import genai
+from google.genai import types
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -40,30 +41,11 @@ def _decode_image(image_bytes: bytes) -> Optional[PIL.Image.Image]:
         return None
 
 
-def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
-    """
-    Validates a captured card image using Gemini visual intelligence.
-    
-    Checks:
-      1. Multi-card detection: If 2 or more cards appear in a single frame.
-      2. Valid business card detection: Distinguishes business/visiting cards from
-         random objects, people, food, receipts, invoices, blank surfaces, etc.
-      3. Quality check: Verifies focus, blurriness, and lighting.
-
-    Returns:
-      {
-        "valid": bool,
-        "is_card": bool,
-        "card_count": int,
-        "quality_ok": bool,
-        "validation_status": "valid_single_card" | "multiple_cards" | "not_a_card" | "poor_quality",
-        "error_code": "MULTIPLE_CARDS_DETECTED" | "NOT_A_CARD" | "POOR_QUALITY" | None,
-        "message": str
-      }
-    """
+def _prepare_validation_image(image_bytes: bytes) -> tuple[Optional[PIL.Image.Image], Optional[dict[str, Any]]]:
+    """Decodes and optimizes image for visual inspection, rejecting unreadable or tiny frames."""
     img = _decode_image(image_bytes)
     if img is None:
-        return {
+        return None, {
             "valid": False,
             "is_card": False,
             "card_count": 0,
@@ -73,10 +55,9 @@ def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
             "message": "We couldn't read that image. Please select a valid photo.",
         }
 
-    # Minimum dimension check
     width, height = img.size
     if width < 150 or height < 150:
-        return {
+        return None, {
             "valid": False,
             "is_card": False,
             "card_count": 0,
@@ -86,7 +67,17 @@ def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
             "message": "Image resolution is too low. Move closer or use a higher-resolution photo.",
         }
 
-    prompt = """You are a strict, real-time image validation engine for a Business/Visiting Card Scanner app.
+    # Downscale for API payload if image is excessively large (e.g. 12MP camera photo)
+    # 1024px is optimal for card vs non-card visual detection and reduces upload payload by >90%
+    if max(width, height) > 1024:
+        img_copy = img.copy()
+        img_copy.thumbnail((1024, 1024), PIL.Image.Resampling.LANCZOS)
+        return img_copy, None
+
+    return img, None
+
+
+_VALIDATION_PROMPT = """You are a strict, real-time image validation engine for a Business/Visiting Card Scanner app.
 Analyze the provided image frame and determine:
 1. is_card: boolean (true ONLY if the primary subject in the photo is a legitimate physical or digital business card, visiting card, or corporate contact card. Return false if it is a random object, scenery, person, selfie, animal, food, vehicle, screenshot of non-card app, certificate, receipt, bill, invoice, blank table/desk, wall, credit card, id card/passport, book page, or general document).
 2. card_count: integer (how many distinct business/visiting cards are visible in this single image frame? Count carefully: 0 if no cards, 1 if one card, 2 or more if multiple cards are placed together).
@@ -118,61 +109,99 @@ Return ONLY valid JSON matching this exact schema:
 }
 """
 
+
+def _get_validation_config() -> types.GenerateContentConfig:
+    """Configures Gemini with AFC completely disabled and structured JSON output."""
+    return types.GenerateContentConfig(
+        temperature=0.1,
+        response_mime_type="application/json",
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+
+
+def _parse_validation_response(response_text: str) -> dict[str, Any]:
+    """Parses and enforces business rules from Gemini response."""
+    # Clean JSON block if wrapped in markdown
+    json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
+    if json_match:
+        response_text = json_match.group(0)
+
+    data = json.loads(response_text)
+
+    is_card = bool(data.get("is_card", False))
+    card_count = int(data.get("card_count", 0))
+    quality_ok = bool(data.get("quality_ok", True))
+    status = data.get("validation_status", "valid_single_card")
+
+    # Normalize and enforce business rules
+    if card_count >= 2 or status == "multiple_cards":
+        return {
+            "valid": False,
+            "is_card": True,
+            "card_count": max(2, card_count),
+            "quality_ok": quality_ok,
+            "validation_status": "multiple_cards",
+            "error_code": "MULTIPLE_CARDS_DETECTED",
+            "message": "You cannot upload two cards in one image, please click image of one card at a time.",
+        }
+
+    if not is_card or card_count == 0 or status == "not_a_card":
+        return {
+            "valid": False,
+            "is_card": False,
+            "card_count": 0,
+            "quality_ok": False,
+            "validation_status": "not_a_card",
+            "error_code": "NOT_A_CARD",
+            "message": "Please upload a valid card image.",
+        }
+
+    if not quality_ok or status == "poor_quality":
+        return {
+            "valid": False,
+            "is_card": True,
+            "card_count": 1,
+            "quality_ok": False,
+            "validation_status": "poor_quality",
+            "error_code": "POOR_QUALITY",
+            "message": data.get("message") or "The image is too blurry or poorly lit. Please hold steady and retake in good lighting.",
+        }
+
+    return {
+        "valid": True,
+        "is_card": True,
+        "card_count": 1,
+        "quality_ok": True,
+        "validation_status": "valid_single_card",
+        "error_code": None,
+        "message": "Valid card detected.",
+    }
+
+
+async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
+    """
+    Non-blocking async card image validation using client.aio.models.generate_content.
+    Ensures the Uvicorn asyncio event loop is never blocked, allowing concurrent HTTP requests
+    (dashboard stats, auth, jobs) to process with near-zero latency.
+    """
+    img, early_err = _prepare_validation_image(image_bytes)
+    if early_err is not None:
+        return early_err
+
     try:
         client = get_genai_client()
         model_name = settings.GEMINI_LOGO_MODEL if "flash" in settings.GEMINI_LOGO_MODEL else "gemini-2.5-flash"
-        response = client.models.generate_content(
+        config = _get_validation_config()
+
+        response = await client.aio.models.generate_content(
             model=model_name,
-            contents=[img, prompt]
+            contents=[img, _VALIDATION_PROMPT],
+            config=config,
         )
-        response_text = response.text.strip()
+        return _parse_validation_response(response.text.strip())
 
-        # Clean JSON block if wrapped in markdown
-        json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
-        if json_match:
-            response_text = json_match.group(0)
-
-        data = json.loads(response_text)
-
-        is_card = bool(data.get("is_card", False))
-        card_count = int(data.get("card_count", 0))
-        quality_ok = bool(data.get("quality_ok", True))
-        status = data.get("validation_status", "valid_single_card")
-
-        # Normalize and enforce business rules
-        if card_count >= 2 or status == "multiple_cards":
-            return {
-                "valid": False,
-                "is_card": True,
-                "card_count": max(2, card_count),
-                "quality_ok": quality_ok,
-                "validation_status": "multiple_cards",
-                "error_code": "MULTIPLE_CARDS_DETECTED",
-                "message": "You cannot upload two cards in one image, please click image of one card at a time.",
-            }
-
-        if not is_card or card_count == 0 or status == "not_a_card":
-            return {
-                "valid": False,
-                "is_card": False,
-                "card_count": 0,
-                "quality_ok": False,
-                "validation_status": "not_a_card",
-                "error_code": "NOT_A_CARD",
-                "message": "Please upload a valid card image.",
-            }
-
-        if not quality_ok or status == "poor_quality":
-            return {
-                "valid": False,
-                "is_card": True,
-                "card_count": 1,
-                "quality_ok": False,
-                "validation_status": "poor_quality",
-                "error_code": "POOR_QUALITY",
-                "message": data.get("message") or "The image is too blurry or poorly lit. Please hold steady and retake in good lighting.",
-            }
-
+    except Exception as exc:
+        logger.warning("Gemini async visual validation error (falling back to lenient pass): %s", exc)
         return {
             "valid": True,
             "is_card": True,
@@ -183,9 +212,30 @@ Return ONLY valid JSON matching this exact schema:
             "message": "Valid card detected.",
         }
 
+
+def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
+    """
+    Synchronous card image validation wrapper.
+    Passes AFC-disabled config and optimized image payload.
+    """
+    img, early_err = _prepare_validation_image(image_bytes)
+    if early_err is not None:
+        return early_err
+
+    try:
+        client = get_genai_client()
+        model_name = settings.GEMINI_LOGO_MODEL if "flash" in settings.GEMINI_LOGO_MODEL else "gemini-2.5-flash"
+        config = _get_validation_config()
+
+        response = client.models.generate_content(
+            model=model_name,
+            contents=[img, _VALIDATION_PROMPT],
+            config=config,
+        )
+        return _parse_validation_response(response.text.strip())
+
     except Exception as exc:
         logger.warning("Gemini visual validation error (falling back to lenient pass): %s", exc)
-        # Fallback if Gemini request fails: allow image to proceed to OCR phase
         return {
             "valid": True,
             "is_card": True,

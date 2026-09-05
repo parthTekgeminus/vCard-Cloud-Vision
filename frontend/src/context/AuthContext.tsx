@@ -24,7 +24,6 @@ interface AuthContextType {
 const MOCK_DEV_USER: User = {
   id: "local-dev-user",
   phone: "919876543210",
-  email: "dev@bizscan.jsgbiznetwork.com",
   full_name: "Local Dev User",
   is_verified: true,
 };

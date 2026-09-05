@@ -17,7 +17,7 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_active_us
 async def list_starred_contacts(
     search: str | None = None,
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
+    limit: int = Query(50, ge=1, le=1000),
     current_user: dict = Depends(get_current_active_user)
 ):
     user_id = current_user["id"]
@@ -35,7 +35,7 @@ async def list_starred_contacts(
 async def list_contacts(
     search: str | None = None,
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
+    limit: int = Query(50, ge=1, le=1000),
     current_user: dict = Depends(get_current_active_user)
 ):
     user_id = current_user["id"]

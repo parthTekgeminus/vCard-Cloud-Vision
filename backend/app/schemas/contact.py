@@ -207,7 +207,8 @@ class ContactUpdate(BaseModel):
 
 
 class DashboardStats(BaseModel):
-    total_contacts: int = 0
-    total_scans: int = 0
-    scans_today: int = 0
-    recent_contacts: List[dict] = Field(default_factory=list)
+    review_required_count: int = 0
+    failed_count: int = 0
+    queued_count: int = 0
+    pending_count: int = 0
+    pending_jobs: List[dict] = Field(default_factory=list)

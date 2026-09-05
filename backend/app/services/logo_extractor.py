@@ -1,14 +1,15 @@
-"""Gemini-based business-card logo extraction."""
-
+import asyncio
 import base64
 import json
 import logging
 import os
+import re
 from typing import Any, Optional
 from io import BytesIO
 
 import PIL.Image
 from google import genai
+from google.genai import types
 from app.core.config import settings
 from app.services.storage_service import upload_logo
 
@@ -46,7 +47,93 @@ def _decode_image(image_bytes: bytes) -> Optional[PIL.Image.Image]:
         return None
 
 
-def extract_logo_from_image(
+def _prepare_discovery_image(img: PIL.Image.Image) -> PIL.Image.Image:
+    """Downscales image copy to max 1024px for fast API transmission and low latency."""
+    width, height = img.size
+    if max(width, height) > 1024:
+        img_copy = img.copy()
+        img_copy.thumbnail((1024, 1024), PIL.Image.Resampling.LANCZOS)
+        return img_copy
+    return img
+
+
+_LOGO_PROMPT = """Analyze this business card image and find the logo.
+Return the bounding box coordinates of the logo in the following JSON format:
+{"ymin": <value>, "xmin": <value>, "ymax": <value>, "xmax": <value>}
+
+The values should be normalized coordinates between 0 and 1000.
+Only return the JSON object, nothing else. If there is absolutely no logo, return {}.
+"""
+
+
+def _get_logo_config() -> types.GenerateContentConfig:
+    """Disables AFC and forces clean JSON output."""
+    return types.GenerateContentConfig(
+        temperature=0.1,
+        response_mime_type="application/json",
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+
+
+def _crop_logo_from_coords(
+    response_text: str,
+    original_img: PIL.Image.Image,
+) -> tuple[dict[str, Any], Optional[bytes], Optional[dict[str, float]]]:
+    """Parses coordinates and crops high-res logo from the original image."""
+    result = _empty_result()
+    json_match = re.search(r'\{[^{}]*ymin[^{}]*\}', response_text)
+    if json_match:
+        response_text = json_match.group(0)
+
+    try:
+        coords = json.loads(response_text.strip())
+    except Exception as e:
+        logger.warning("Failed to parse logo coordinates JSON: %s (raw text: %s)", e, response_text[:100])
+        return result, None, None
+
+    if not coords or "ymin" not in coords:
+        return result, None, None
+
+    # Parse normalized coordinates (0-1000)
+    ymin = coords.get("ymin", 0) / 1000.0
+    xmin = coords.get("xmin", 0) / 1000.0
+    ymax = coords.get("ymax", 0) / 1000.0
+    xmax = coords.get("xmax", 0) / 1000.0
+
+    # Convert to absolute pixels against original high-resolution image
+    width, height = original_img.size
+    abs_ymin = int(ymin * height)
+    abs_xmin = int(xmin * width)
+    abs_ymax = int(ymax * height)
+    abs_xmax = int(xmax * width)
+
+    # Add a small padding
+    padding = max(5, int(min(width, height) * 0.01))
+    abs_xmin = max(0, abs_xmin - padding)
+    abs_ymin = max(0, abs_ymin - padding)
+    abs_xmax = min(width, abs_xmax + padding)
+    abs_ymax = min(height, abs_ymax + padding)
+
+    # Ensure valid crop area
+    if abs_xmax <= abs_xmin or abs_ymax <= abs_ymin:
+        return result, None, None
+
+    # Crop the original full-res image
+    crop = original_img.crop((abs_xmin, abs_ymin, abs_xmax, abs_ymax))
+    buffered = BytesIO()
+    crop.save(buffered, format="PNG", optimize=True)
+    crop_bytes = buffered.getvalue()
+
+    bbox = {
+        "ymin": ymin,
+        "xmin": xmin,
+        "ymax": ymax,
+        "xmax": xmax,
+    }
+    return result, crop_bytes, bbox
+
+
+async def extract_logo_from_image_async(
     image_bytes: bytes,
     *,
     storage_uri: Optional[str] = None,
@@ -55,7 +142,7 @@ def extract_logo_from_image(
     text_boxes: Optional[list[dict]] = None,
     company_name: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Extract the best logo candidate using Gemini and return API-ready structured data."""
+    """Non-blocking async logo candidate extraction using Gemini client.aio without event loop freezing."""
     result = _empty_result()
     img = _decode_image(image_bytes)
     if img is None:
@@ -66,71 +153,75 @@ def extract_logo_from_image(
     except Exception:
         return result
 
-    prompt = """
-    Analyze this business card image and find the logo.
-    Return the bounding box coordinates of the logo in the following JSON format:
-    {"ymin": <value>, "xmin": <value>, "ymax": <value>, "xmax": <value>}
+    discovery_img = _prepare_discovery_image(img)
+    config = _get_logo_config()
 
-    The values should be normalized coordinates between 0 and 1000.
-    Only return the JSON object, nothing else. No markdown, no extra text. If there is absolutely no logo, return {}.
-    """
+    try:
+        response = await client.aio.models.generate_content(
+            model=settings.GEMINI_LOGO_MODEL,
+            contents=[discovery_img, _LOGO_PROMPT],
+            config=config,
+        )
+        response_text = response.text.strip()
+        result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
+        if not crop_bytes or not bbox:
+            return result
+
+        upload_result = None
+        if storage_uri:
+            try:
+                upload_result = await asyncio.to_thread(upload_logo, crop_bytes, contact_id=storage_uri)
+            except RuntimeError as e:
+                logger.error(f"Logo S3 upload failed: {e}")
+
+        result["logo"] = {
+            "storage_uri": upload_result["logo_storage_key"] if upload_result else None,
+            "logo_url": upload_result["logo_url"] if upload_result else None,
+            "bounding_box": bbox,
+            "confidence": 0.95,
+            "user_approved": False,
+        }
+        result["logo_base64"] = None if upload_result else base64.b64encode(crop_bytes).decode("ascii")
+        return result
+
+    except Exception as e:
+        logger.error(f"Async logo extraction error: {e}")
+        return result
+
+
+def extract_logo_from_image(
+    image_bytes: bytes,
+    *,
+    storage_uri: Optional[str] = None,
+    use_cloud_vision: bool = True,
+    minimum_confidence: float = 0.48,
+    text_boxes: Optional[list[dict]] = None,
+    company_name: Optional[str] = None,
+) -> dict[str, Any]:
+    """Synchronous logo extraction wrapper with AFC disabled and optimized discovery image."""
+    result = _empty_result()
+    img = _decode_image(image_bytes)
+    if img is None:
+        return result
+
+    try:
+        client = get_genai_client()
+    except Exception:
+        return result
+
+    discovery_img = _prepare_discovery_image(img)
+    config = _get_logo_config()
 
     try:
         response = client.models.generate_content(
             model=settings.GEMINI_LOGO_MODEL,
-            contents=[img, prompt]
+            contents=[discovery_img, _LOGO_PROMPT],
+            config=config,
         )
         response_text = response.text.strip()
-
-        import re
-        # More robust JSON extraction to handle the JSON decode errors
-        json_match = re.search(r'\{[^{}]*ymin[^{}]*\}', response_text)
-        if json_match:
-            response_text = json_match.group(0)
-        else:
-            # Clean markdown formatting if present as fallback
-            if response_text.startswith("```json"):
-                response_text = response_text[7:]
-            elif response_text.startswith("```"):
-                response_text = response_text[3:]
-            if response_text.endswith("```"):
-                response_text = response_text[:-3]
-
-        coords = json.loads(response_text.strip())
-
-        if not coords or "ymin" not in coords:
+        result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
+        if not crop_bytes or not bbox:
             return result
-
-        # Parse normalized coordinates (0-1000)
-        ymin = coords.get("ymin", 0) / 1000.0
-        xmin = coords.get("xmin", 0) / 1000.0
-        ymax = coords.get("ymax", 0) / 1000.0
-        xmax = coords.get("xmax", 0) / 1000.0
-
-        # Convert to absolute pixels
-        width, height = img.size
-        abs_ymin = int(ymin * height)
-        abs_xmin = int(xmin * width)
-        abs_ymax = int(ymax * height)
-        abs_xmax = int(xmax * width)
-        
-        # Add a small padding
-        padding = max(5, int(min(width, height) * 0.01))
-        abs_xmin = max(0, abs_xmin - padding)
-        abs_ymin = max(0, abs_ymin - padding)
-        abs_xmax = min(width, abs_xmax + padding)
-        abs_ymax = min(height, abs_ymax + padding)
-
-        # Ensure valid crop area
-        if abs_xmax <= abs_xmin or abs_ymax <= abs_ymin:
-            return result
-
-        # Crop the image and save to base64
-        crop = img.crop((abs_xmin, abs_ymin, abs_xmax, abs_ymax))
-
-        buffered = BytesIO()
-        crop.save(buffered, format="PNG", optimize=True)
-        crop_bytes = buffered.getvalue()
 
         upload_result = None
         if storage_uri:
@@ -142,24 +233,13 @@ def extract_logo_from_image(
         result["logo"] = {
             "storage_uri": upload_result["logo_storage_key"] if upload_result else None,
             "logo_url": upload_result["logo_url"] if upload_result else None,
-            "bounding_box": {
-                "ymin": ymin,
-                "xmin": xmin,
-                "ymax": ymax,
-                "xmax": xmax,
-            },
+            "bounding_box": bbox,
             "confidence": 0.95,
             "user_approved": False,
         }
-
-        result["logo_base64"] = None if upload_result else base64.b64encode(
-            crop_bytes).decode("ascii")
-
+        result["logo_base64"] = None if upload_result else base64.b64encode(crop_bytes).decode("ascii")
         return result
 
-    except json.JSONDecodeError as e:
-        logger.error(f"Gemini JSON decode error: {e}, text: {response_text}")
-        return result
     except Exception as e:
         logger.error(f"Logo extraction error: {e}")
         return result

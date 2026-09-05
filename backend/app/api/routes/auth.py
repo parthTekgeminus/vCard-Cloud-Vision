@@ -110,7 +110,6 @@ async def verify_otp(body: VerifyOtpRequest, response: Response, request: Reques
     user_resp = UserResponse(
         id=user["id"],
         phone=user.get("phone"),
-        email=user.get("email"),
         full_name=user.get("full_name"),
         is_active=user.get("is_active", True),
         is_verified=user.get("is_verified", True),
@@ -140,7 +139,6 @@ async def read_users_me(current_user: dict = Depends(get_current_active_user)) -
     return UserResponse(
         id=current_user["id"],
         phone=current_user.get("phone"),
-        email=current_user.get("email"),
         full_name=current_user.get("full_name"),
         is_active=current_user.get("is_active", True),
         is_verified=current_user.get("is_verified", True),
@@ -178,7 +176,6 @@ async def update_users_me(
     return UserResponse(
         id=updated_user["id"],
         phone=updated_user.get("phone"),
-        email=updated_user.get("email"),
         full_name=updated_user.get("full_name"),
         is_active=updated_user.get("is_active", True),
         is_verified=updated_user.get("is_verified", True),

@@ -11,7 +11,6 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/verify-otp", auto_error=
 MOCK_DEV_USER = {
     "id": "local-dev-user",
     "phone": "919876543210",
-    "email": "dev@bizscan.jsgbiznetwork.com",
     "full_name": "Local Dev User",
     "is_active": True,
     "is_verified": True,

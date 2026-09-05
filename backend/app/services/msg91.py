@@ -1,8 +1,31 @@
+import os
 import logging
+from typing import Optional
 import httpx
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+_msg91_client: Optional[httpx.AsyncClient] = None
+
+
+def get_msg91_client() -> httpx.AsyncClient:
+    """Returns a shared, connection-pooled AsyncClient to prevent TCP/TLS handshake churn."""
+    global _msg91_client
+    if _msg91_client is None or _msg91_client.is_closed:
+        _msg91_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=5.0),
+            limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
+        )
+    return _msg91_client
+
+
+async def close_msg91_client() -> None:
+    """Closes the shared MSG91 HTTP client on shutdown."""
+    global _msg91_client
+    if _msg91_client and not _msg91_client.is_closed:
+        await _msg91_client.aclose()
+        _msg91_client = None
 
 
 async def send_msg91_whatsapp_otp(mobile: str, otp: str) -> dict:
@@ -23,6 +46,7 @@ async def send_msg91_whatsapp_otp(mobile: str, otp: str) -> dict:
     should_skip = (
         not auth_key
         or settings.DEV_AUTH_BYPASS
+        or getattr(settings, "TEST_AUTH_BYPASS", False)
         or settings.SKIP_WHATSAPP_OTP
         or os.environ.get("TEST_AUTH_BYPASS", "false").lower() in ("true", "1", "yes")
     )
@@ -70,26 +94,26 @@ async def send_msg91_whatsapp_otp(mobile: str, otp: str) -> dict:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.post(endpoint, json=payload, headers=headers)
-            if response.status_code in (200, 201, 202):
-                res_json = response.json()
-                logger.info("MSG91 WhatsApp OTP delivered successfully to %s: %s", clean_mobile, res_json)
-                return {
-                    "success": True,
-                    "message": "OTP sent successfully via WhatsApp",
-                    "response": res_json,
-                }
-            else:
-                logger.error(
-                    "MSG91 WhatsApp API failed (%s): %s",
-                    response.status_code,
-                    response.text,
-                )
-                return {
-                    "success": False,
-                    "error": f"MSG91 WhatsApp Error ({response.status_code}): {response.text}",
-                }
+        client = get_msg91_client()
+        response = await client.post(endpoint, json=payload, headers=headers)
+        if response.status_code in (200, 201, 202):
+            res_json = response.json()
+            logger.info("MSG91 WhatsApp OTP delivered successfully to %s: %s", clean_mobile, res_json)
+            return {
+                "success": True,
+                "message": "OTP sent successfully via WhatsApp",
+                "response": res_json,
+            }
+        else:
+            logger.error(
+                "MSG91 WhatsApp API failed (%s): %s",
+                response.status_code,
+                response.text,
+            )
+            return {
+                "success": False,
+                "error": f"MSG91 WhatsApp Error ({response.status_code}): {response.text}",
+            }
     except Exception as exc:
         logger.error("Failed to connect to MSG91 WhatsApp API: %s", exc)
         return {

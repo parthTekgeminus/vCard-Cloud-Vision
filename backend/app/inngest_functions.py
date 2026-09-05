@@ -15,8 +15,8 @@ from app.services.vision_ocr import extract_text_from_image
 from app.services.normalization import normalize_ocr_text
 from app.services.parsers import run_deterministic_parsers
 from app.services.extraction import extract_ambiguous_fields
-from app.services.validation import validate_is_card, validate_card_image
-from app.services.logo_extractor import extract_logo_from_image
+from app.services.validation import validate_is_card, validate_card_image, validate_card_image_async
+from app.services.logo_extractor import extract_logo_from_image, extract_logo_from_image_async
 from app.services.storage_service import get_card_image_bytes, upload_card_image
 from app.services.orientation import detect_text_orientation_from_vertices, rotate_image_to_upright
 from app.schemas.contact import DraftContact, Source, ProcessingMeta
@@ -130,11 +130,15 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         logger.error("Failed to load image bytes for job %s: %s", job_id, exc)
         raise exc  # Retryable if transient S3 / network issue
 
-    # 3. Card & Quality Validation
+    # 3. Card & Quality Validation (Concurrent, Non-Blocking Async)
     side_labels = ["front", "back"]
-    for idx, img_bytes in enumerate(images):
+    val_results = await asyncio.gather(*[
+        validate_card_image_async(img_bytes)
+        for img_bytes in images
+    ])
+
+    for idx, val_res in enumerate(val_results):
         side = side_labels[idx] if idx < len(side_labels) else f"image {idx+1}"
-        val_res = validate_card_image(img_bytes)
         if not val_res["valid"]:
             logger.warning("Validation failed on %s side for job %s: %s (%s)", side, job_id, val_res["validation_status"], val_res["error_code"])
             await job_repo.update_job_status(
@@ -186,7 +190,7 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
                 text, fields_bboxes = await asyncio.to_thread(extract_text_from_image, upright_bytes)
                 # Re-upload upright image to storage so dashboard & review previews are also upright
                 try:
-                    reup = upload_card_image(upright_bytes, job_id, side=side)
+                    reup = await asyncio.to_thread(upload_card_image, upright_bytes, job_id, side=side)
                     if side == "front":
                         updated_front_key = reup.get("front_image_storage_key")
                         updated_front_url = reup.get("front_image_url")
@@ -251,8 +255,7 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         if not images:
             return {}
         try:
-            return await asyncio.to_thread(
-                extract_logo_from_image,
+            return await extract_logo_from_image_async(
                 images[0],
                 storage_uri=job_id,
                 text_boxes=front_fields_bboxes,
