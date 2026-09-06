@@ -76,32 +76,81 @@ and API keys are the next things to split.
 
 ## 4. Deploying
 
-There is **no CI/CD yet**. Deployment is manual.
+CI/CD is `.github/workflows/deploy.yml`.
 
-Intended branch mapping once pipelines exist:
+| push to | deploys |
+|---|---|
+| `test` | staging |
+| `main` | production |
 
-- `test` branch → staging
-- `main` branch → production
+Auth is GitHub OIDC into `BizScan-GitHubDeploy`. **No secrets are stored in
+GitHub.** The role can send one SSM document to one instance, write the two
+frontend buckets, invalidate the two distributions, and read/write the
+artifact bucket. Nothing else.
 
-**Production currently runs the `test` branch**, and `main` is behind (v0.3.0 vs
-v0.4.0). `main` must be brought forward before production is switched to it —
-deploying `main` today would regress production hard.
+### How it works
 
-Manual deploy, staging:
+A single `target` job resolves branch → environment once; every later job reads
+its outputs. Deploying staging code to production is therefore not a mistake
+the workflow can make.
+
+**Backend.** The host has no GitHub credentials and cannot clone a private
+repo, so the backend ships as a tarball via `s3://bizscan-deploy-851791243936`
+(30-day expiry). The host has no AWS CLI either, so it fetches that tarball
+using the application venv's **boto3** and the instance role — adding 230 MB of
+tooling to a 2-vCPU box to copy one file is a poor trade.
+
+Before restarting, the deploy runs `python -c 'import app.main'`. A broken tree
+fails while the old process is still serving, rather than after it is gone. It
+then polls for **401** on the health path: 401 proves the app is up *and* auth
+is enforced, where 200 would mean up and unauthenticated.
+
+`pip install` runs only when `requirements.txt` actually changes.
+
+**Frontend.** Built with `--mode production` or `--mode test`, then checked
+against the environment's expected API hostname *before* publishing. A bundle
+pointing at the wrong API is the one mistake that would silently let staging
+write to production data.
+
+Staging's `robots.txt` is overwritten with `Disallow: /` after sync, because
+`public/robots.txt` is production's and staging must never inherit it.
+
+### The OIDC trap, twice over
+
+Two things about the subject claim cost two failed runs. Both are invisible
+until you compare the exact strings.
+
+**1. `environment:` rewrites the subject.** Adding it to a job changes the
+claim from `repo:OWNER/REPO:ref:refs/heads/test` to
+`repo:OWNER/REPO:environment:staging`. Do not add it without updating the trust
+policy. Pinning to the ref is also the stronger claim — a workflow can declare
+any environment name, but it cannot fake its branch.
+
+**2. This repo uses immutable IDs in the subject.** Check with:
 
 ```bash
-# code
+gh api repos/parthTekgeminus/vCard-Cloud-Vision/actions/oidc/customization/sub
+```
+
+It returns `repo:parthTekgeminus@315753180/vCard-Cloud-Vision@1334028398` —
+numeric owner and repo IDs embedded — where `tekgeminus-in/CommunityGenAI`
+returns the plain name. The trust policy must match that exact string. The
+error either way is an unhelpful `Not authorized to perform
+sts:AssumeRoleWithWebIdentity`.
+
+### Manual deploy, if the pipeline is unavailable
+
+```bash
 sudo -u ubuntu rsync -a --exclude venv --exclude .env --exclude .git \
      <new-code>/ /home/ubuntu/vcard-staging/
-# deps, only if requirements.txt changed
 sudo -u ubuntu /home/ubuntu/vcard-staging/venv/bin/pip install -r \
-     /home/ubuntu/vcard-staging/requirements.txt
+     /home/ubuntu/vcard-staging/requirements.txt   # only if requirements changed
 sudo systemctl restart vcard-staging.service
 ```
 
-Production is the same with `vcard` / `vcard-backend.service`. **Restarting
-production costs ~30-60s of 502s** while uvicorn reloads — nginx stays up and
-returns 502 during it, so a fast 502 after a deploy is startup, not a crash.
+Production is the same with `vcard` / `vcard-backend`. **Restarting production
+costs ~30-60s of 502s** while uvicorn reloads — nginx stays up and returns 502
+throughout, so a fast 502 right after a deploy is startup, not a crash.
 
 Access to the box is **SSM, not SSH** — port 22 is restricted to eight CIDRs:
 
@@ -111,7 +160,12 @@ aws ssm send-command --instance-ids i-0dd07bcb2612e4a63 \
   --parameters 'commands=["systemctl status vcard-staging --no-pager"]'
 ```
 
----
+### Branches
+
+`main` was aligned with `test` on 2026-09-06 (it was still on v0.3.0 with the
+old `app.db.mongodb` layer and password auth). The two had unrelated histories,
+so this was a merge that took `test`'s tree wholesale — all 14 of the original
+`main` commits remain in history.
 
 ## 5. Networking
 
@@ -155,3 +209,27 @@ were previously public, publishing all 32 paths, 43 operations and 29 data model
 including field names for contacts and auth tokens. All three must stay `None` —
 `/redoc` and `/openapi.json` are separate routes, so disabling only `/docs`
 leaves the schema fully readable.
+
+---
+
+## 8. SEO — production only
+
+Production serves real `robots.txt`, `sitemap.xml` and `llms.txt` from
+`frontend/public/`. Before 2026-09-06 all three resolved through the SPA
+404-to-`index.html` fallback, so crawlers asking for them received HTML with a
+`text/html` content type.
+
+`robots.txt` allows only `/`, `/login` and `/signup`. Every other route is
+behind authentication and would bounce a crawler to the login page, so it is
+excluded rather than crawled and discarded. `sitemap.xml` lists those same
+three URLs for the same reason.
+
+`index.html` carries canonical, `robots`, Open Graph, Twitter and
+`WebApplication` JSON-LD. Twitter uses `summary`, not `summary_large_image`,
+because the only artwork available is square (`icon-512.png`).
+
+**Staging is excluded from search engines by two independent mechanisms**, so
+neither one failing exposes it: an `X-Robots-Tag: noindex, nofollow, noarchive,
+nosnippet` response header at CloudFront, and its own `Disallow: /` robots.txt
+written by the deploy. The header is authoritative and does not depend on the
+build being correct.
