@@ -1,0 +1,272 @@
+# Deploy BizScan.
+#
+#   push to test -> staging  (bizscan-test.jsgbiznetwork.com)
+#   push to main -> prod     (bizscan.jsgbiznetwork.com)
+#
+# Both environments live on the same EC2 instance and are separated by
+# service, port, memory cgroup, database and Inngest app id. See
+# deploy/ENVIRONMENTS.md.
+#
+# NO SECRETS. Auth is GitHub OIDC into the BizScan-GitHubDeploy role, which is
+# scoped to this repo and to the refs test and main only.
+#
+# The box has no GitHub credentials and cannot clone a private repo, so the
+# backend ships as a tarball through S3. It also has no AWS CLI, so it fetches
+# that tarball with the application venv's boto3 rather than installing 230MB
+# of tooling on a 2-vCPU box.
+name: Deploy
+
+on:
+  push:
+    branches: [test, main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  # Never let two deploys to the same environment overlap. Do not cancel in
+  # progress: a half-applied deploy is worse than a queued one.
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  INSTANCE_ID: i-0dd07bcb2612e4a63
+  ARTIFACT_BUCKET: bizscan-deploy-851791243936
+  ROLE: arn:aws:iam::851791243936:role/BizScan-GitHubDeploy
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # One place decides what "this branch" means. Everything downstream reads it,
+  # so a wrong target is impossible rather than merely unlikely.
+  # ---------------------------------------------------------------------------
+  target:
+    runs-on: ubuntu-latest
+    outputs:
+      env_name:   ${{ steps.pick.outputs.env_name }}
+      app_dir:    ${{ steps.pick.outputs.app_dir }}
+      service:    ${{ steps.pick.outputs.service }}
+      port:       ${{ steps.pick.outputs.port }}
+      bucket:     ${{ steps.pick.outputs.bucket }}
+      dist_id:    ${{ steps.pick.outputs.dist_id }}
+      build_mode: ${{ steps.pick.outputs.build_mode }}
+      site_url:   ${{ steps.pick.outputs.site_url }}
+      api_url:    ${{ steps.pick.outputs.api_url }}
+    steps:
+      - id: pick
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            {
+              echo "env_name=production"
+              echo "app_dir=/home/ubuntu/vcard"
+              echo "service=vcard-backend"
+              echo "port=8000"
+              echo "bucket=vcard-jsgbiznetwork"
+              echo "dist_id=EHWSX911XH2UH"
+              echo "build_mode=production"
+              echo "site_url=https://bizscan.jsgbiznetwork.com"
+              echo "api_url=https://bizscan-api.jsgbiznetwork.com"
+            } >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref }}" = "refs/heads/test" ]; then
+            {
+              echo "env_name=staging"
+              echo "app_dir=/home/ubuntu/vcard-staging"
+              echo "service=vcard-staging"
+              echo "port=8001"
+              echo "bucket=bizscan-test-jsgbiznetwork"
+              echo "dist_id=E2DW0YAA168JP2"
+              echo "build_mode=test"
+              echo "site_url=https://bizscan-test.jsgbiznetwork.com"
+              echo "api_url=https://bizscan-test-api.jsgbiznetwork.com"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "Refusing to deploy from ${{ github.ref }}"; exit 1
+          fi
+
+  backend:
+    needs: target
+    runs-on: ubuntu-latest
+    environment: ${{ needs.target.outputs.env_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package the backend
+        run: |
+          set -euo pipefail
+          tar -czf backend.tar.gz -C backend \
+            --exclude=venv --exclude=__pycache__ --exclude='.env*' \
+            --exclude='*.pyc' --exclude=uploads .
+          echo "artifact: $(du -h backend.tar.gz | cut -f1)"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload artifact
+        run: |
+          set -euo pipefail
+          KEY="${{ needs.target.outputs.env_name }}/${{ github.sha }}.tar.gz"
+          aws s3 cp backend.tar.gz "s3://$ARTIFACT_BUCKET/$KEY"
+          echo "KEY=$KEY" >> "$GITHUB_ENV"
+
+      - name: Deploy on the host
+        run: |
+          set -euo pipefail
+          APP_DIR="${{ needs.target.outputs.app_dir }}"
+          SERVICE="${{ needs.target.outputs.service }}"
+          PORT="${{ needs.target.outputs.port }}"
+
+          # Inner script is base64'd so quoting survives YAML -> SSM -> bash.
+          cat > inner.sh <<INNER
+          #!/bin/bash
+          set -euo pipefail
+          APP_DIR="$APP_DIR"; SERVICE="$SERVICE"; PORT="$PORT"
+          KEY="$KEY"; BUCKET="$ARTIFACT_BUCKET"
+          INNER
+          cat >> inner.sh <<'INNER'
+          cd "$APP_DIR"
+          # The box has no AWS CLI; the app venv has boto3 and the instance
+          # role. Use it rather than installing tooling on a small host.
+          sudo -u ubuntu "$APP_DIR/venv/bin/python" - <<PY
+          import boto3
+          boto3.client("s3", region_name="ap-south-1").download_file(
+              "$BUCKET", "$KEY", "/tmp/backend.tar.gz")
+          print("  artifact downloaded")
+          PY
+
+          # Keep the previous release so a bad deploy can be reversed by hand.
+          sudo -u ubuntu rm -rf /tmp/prev-app && sudo -u ubuntu mkdir -p /tmp/prev-app
+          sudo -u ubuntu cp -r "$APP_DIR/app" /tmp/prev-app/ 2>/dev/null || true
+
+          BEFORE=$(sha256sum "$APP_DIR/requirements.txt" 2>/dev/null | cut -d' ' -f1 || echo none)
+          sudo -u ubuntu tar -xzf /tmp/backend.tar.gz -C "$APP_DIR"
+          AFTER=$(sha256sum "$APP_DIR/requirements.txt" | cut -d' ' -f1)
+
+          # Only reinstall when the manifest actually changed - pip install on
+          # every deploy is slow and is itself a source of failure.
+          if [ "$BEFORE" != "$AFTER" ]; then
+            echo "  requirements changed, installing"
+            sudo -u ubuntu "$APP_DIR/venv/bin/pip" install --quiet -r "$APP_DIR/requirements.txt"
+          else
+            echo "  requirements unchanged, skipping pip"
+          fi
+
+          # Fail before restarting rather than after, if the tree cannot import.
+          sudo -u ubuntu bash -c "cd '$APP_DIR' && ./venv/bin/python -c 'import app.main'"
+          echo "  imports OK"
+
+          systemctl restart "$SERVICE"
+          for i in $(seq 1 30); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$PORT/api/auth/me" || echo 000)
+            [ "$CODE" = "401" ] && { echo "  $SERVICE healthy (401 = up, auth enforced)"; exit 0; }
+            sleep 4
+          done
+          echo "  FAILED: $SERVICE did not return 401 within 120s (last: $CODE)"
+          journalctl -u "$SERVICE" -n 30 --no-pager
+          exit 1
+          INNER
+
+          B64=$(base64 -w0 inner.sh)
+          python3 -c "import json,sys;print(json.dumps({'commands':['echo '+sys.argv[1]+' | base64 -d | bash']}))" "$B64" > params.json
+
+          CMD=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy ${{ needs.target.outputs.env_name }} ${{ github.sha }}" \
+            --parameters file://params.json --query Command.CommandId --output text)
+
+          for _ in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in InProgress|Pending|Delayed) sleep 5 ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+          if [ "$STATUS" != "Success" ]; then
+            echo "::error::backend deploy ended as $STATUS"
+            aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCE_ID" \
+              --query StandardErrorContent --output text
+            exit 1
+          fi
+
+  frontend:
+    needs: target
+    runs-on: ubuntu-latest
+    environment: ${{ needs.target.outputs.env_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build -- --mode ${{ needs.target.outputs.build_mode }}
+          # A bundle pointing at the wrong API is the one mistake that silently
+          # lets staging write to production. Check it, do not assume it.
+          EXPECT="${{ needs.target.outputs.api_url }}"
+          grep -rq "${EXPECT#https://}" dist/assets/*.js \
+            || { echo "::error::built bundle does not reference $EXPECT"; exit 1; }
+          echo "bundle targets $EXPECT"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Publish
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          B="${{ needs.target.outputs.bucket }}"
+          # Hashed assets are immutable; entry points and text files must revalidate.
+          aws s3 sync dist/ "s3://$B/" --delete \
+            --cache-control 'public,max-age=31536000,immutable' \
+            --exclude index.html --exclude robots.txt --exclude sitemap.xml --exclude llms.txt
+          aws s3 cp dist/index.html  "s3://$B/index.html"  --cache-control 'no-cache,must-revalidate' --content-type text/html
+          [ -f dist/sitemap.xml ] && aws s3 cp dist/sitemap.xml "s3://$B/sitemap.xml" --cache-control 'no-cache' --content-type application/xml
+          [ -f dist/llms.txt ]    && aws s3 cp dist/llms.txt    "s3://$B/llms.txt"    --cache-control 'no-cache' --content-type text/plain
+
+          if [ "${{ needs.target.outputs.env_name }}" = "staging" ]; then
+            # public/robots.txt is production's. Staging must never inherit it.
+            printf 'User-agent: *\nDisallow: /\n' > /tmp/robots.txt
+            aws s3 cp /tmp/robots.txt "s3://$B/robots.txt" --cache-control 'no-cache' --content-type text/plain
+            echo "staging robots.txt set to Disallow"
+          else
+            aws s3 cp dist/robots.txt "s3://$B/robots.txt" --cache-control 'no-cache' --content-type text/plain
+          fi
+
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ needs.target.outputs.dist_id }} --paths '/*' \
+            --query 'Invalidation.Id' --output text
+
+  verify:
+    needs: [target, backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the deployed environment
+        run: |
+          set -uo pipefail
+          fail=0
+          SITE="${{ needs.target.outputs.site_url }}"
+          API="${{ needs.target.outputs.api_url }}"
+          # CloudFront needs a moment after invalidation.
+          sleep 20
+          check() {
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$2" || echo 000)
+            if [ "$code" = "$3" ]; then echo "ok   $1 -> $code"
+            else echo "FAIL $1 -> $code (expected $3)"; fail=1; fi
+          }
+          check "site"        "$SITE/"              200
+          check "login route" "$SITE/login"         200
+          check "api auth"    "$API/api/auth/me"    401
+          check "api schema"  "$API/openapi.json"   404
+          exit $fail
