@@ -13,7 +13,8 @@ if this file and the box disagree, the box is right and this file is stale.
 
 | | production | staging |
 |---|---|---|
-| Hostname | `bizscan-api.jsgbiznetwork.com` | `bizscan-test.jsgbiznetwork.com` |
+| Frontend | `bizscan.jsgbiznetwork.com` | `bizscan-test.jsgbiznetwork.com` |
+| API | `bizscan-api.jsgbiznetwork.com` | `bizscan-test-api.jsgbiznetwork.com` |
 | Path | `/home/ubuntu/vcard` | `/home/ubuntu/vcard-staging` |
 | Service | `vcard-backend.service` | `vcard-staging.service` |
 | Port | `127.0.0.1:8000` | `127.0.0.1:8001` |
@@ -22,13 +23,23 @@ if this file and the box disagree, the box is right and this file is stale.
 | CPU | default | `CPUWeight=20` |
 | Database | `visiting_card_extractor` | `visiting_card_extractor_staging` |
 | Inngest app | `bizscan`, `IS_PRODUCTION=true` | `bizscan-staging`, `IS_PRODUCTION=false` |
-| Auth | real WhatsApp OTP | `DEV_AUTH_BYPASS=true` |
-| Reachable by | anyone | HTTP basic auth at nginx |
+| WhatsApp OTP | really sent | `SKIP_WHATSAPP_OTP=true`, fixed code `123456` |
+| Indexing | indexed | `noindex` header + `Disallow: /` |
 
-Both sit behind the same nginx, each with its own vhost in `/etc/nginx/sites-available/`
-(`vcard-backend.conf`, `bizscan-test.conf`) and its own Let's Encrypt certificate.
+**Both APIs** run on the same EC2 instance behind one nginx, each with its own
+vhost in `/etc/nginx/sites-available/` (`vcard-backend.conf`,
+`bizscan-test.conf`) and its own Let's Encrypt certificate.
 
----
+**Both frontends** are static builds in S3 behind CloudFront, private buckets
+reached through an Origin Access Control. Neither is on the EC2 instance.
+
+| | bucket | distribution |
+|---|---|---|
+| production | `vcard-jsgbiznetwork` | `EHWSX911XH2UH` |
+| staging | `bizscan-test-jsgbiznetwork` | `E2DW0YAA168JP2` |
+
+Both serve SPA routing: 403 and 404 return `/index.html` with a 200, so deep
+links like `/login` work.
 
 ## 2. Why staging is configured the way it is
 
@@ -50,13 +61,22 @@ Staging copied from prod's `.env` inherits `INNGEST_APP_ID=bizscan` and register
 against the *same queue*, so staging would pick up and process **real production
 jobs**. This is not hypothetical — it was caught during setup.
 
-**`DEV_AUTH_BYPASS=true`, plus basic auth.** The bypass stops staging sending real
-WhatsApp OTPs to real phones. But read `app/api/dependencies.py`: when the flag is
-on and no token is present, the dependency returns `MOCK_DEV_USER` instead of
-raising 401 — **the API is completely unauthenticated**. That is why nginx basic
-auth is not optional here. If you ever turn the bypass off, the app authenticates
-properly and basic auth can go; while it is on, basic auth is the only thing
-between staging and the internet.
+**`SKIP_WHATSAPP_OTP=true` with `DEV_FIXED_OTP=123456`, and `DEV_AUTH_BYPASS=false`.**
+This combination matters and is easy to get wrong.
+
+`SKIP_WHATSAPP_OTP` stops the real MSG91 send but still creates a genuine OTP
+challenge, so staging performs **real authentication** and issues real tokens —
+testers just log in with a known code and no message reaches anyone's phone.
+
+`DEV_AUTH_BYPASS` is a blunter flag and is deliberately **off**. Read
+`app/api/dependencies.py`: when it is on and no token is present, the
+dependency returns `MOCK_DEV_USER` instead of raising 401, so the entire API
+becomes unauthenticated. Staging briefly ran that way on 2026-09-06 and was
+publicly readable until it was corrected.
+
+Because staging now authenticates properly, it needs no nginx basic auth — and
+must not have any, since a browser will not send basic-auth credentials on
+cross-origin XHR from the frontend to the API, which would break the app.
 
 ---
 
@@ -178,7 +198,17 @@ IPs with a 401, so a new address must be allowlisted at MSG91 *before* it is
 attached, or OTP delivery stops for every user. Verified working from the current
 IP on 2026-09-06.
 
-DNS is Route 53, zone `Z01916343GBYKB7ZEWQ5D`, TTL 60 on both A records.
+DNS is Route 53, zone `Z01916343GBYKB7ZEWQ5D`. Four records:
+
+| name | type | target |
+|---|---|---|
+| `bizscan` | alias | CloudFront `EHWSX911XH2UH` |
+| `bizscan-api` | A, TTL 60 | `13.200.230.253` |
+| `bizscan-test` | alias | CloudFront `E2DW0YAA168JP2` |
+| `bizscan-test-api` | A, TTL 60 | `13.200.230.253` |
+
+The two frontends point at CloudFront, not at the instance. Only the two API
+names resolve to the box, so the IP warning above applies to those alone.
 
 ---
 
@@ -233,3 +263,26 @@ neither one failing exposes it: an `X-Robots-Tag: noindex, nofollow, noarchive,
 nosnippet` response header at CloudFront, and its own `Disallow: /` robots.txt
 written by the deploy. The header is authoritative and does not depend on the
 build being correct.
+
+---
+
+## 9. Code removed on 2026-09-06
+
+`app/services/auth_service.py` and `app/services/email_service.py` were
+deleted. They implemented **password authentication** — `register_user`,
+`authenticate_user`, `get_password_hash`/`verify_password`, plus verification
+and password-reset emails over SES.
+
+That model was superseded by WhatsApp OTP in v0.4.0. Nothing imported
+`auth_service`, the live route `app/api/routes/auth.py` mentions "password"
+zero times, and there was no `.pyc` for either module on the production host —
+so neither had ever been loaded in production.
+
+`email_service.py` had never been committed at all; it existed only on the
+server, which is what made the missing import look like a problem worth
+solving. Deleting the caller was the better answer than committing the callee.
+
+Still orphaned by that removal and safe to clean up in a follow-up:
+`get_password_hash`, `verify_password` and `pwd_context` in `core/security.py`
+(note `create_access_token` there is still used), the `UserCreate` schema, and
+`passlib[bcrypt]` plus `bcrypt` in `requirements.txt`.
