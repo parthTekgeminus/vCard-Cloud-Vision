@@ -51,6 +51,12 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     version="0.4.0",
     lifespan=lifespan,
+    # Not served anywhere: the schema maps every endpoint, parameter and PII
+    # field name. Routes are readable from the codebase instead. All three
+    # must be None - /redoc and /openapi.json are separate routes.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # Enable GZip compression for responses > 1KB (drastically reduces JSON payload size)
