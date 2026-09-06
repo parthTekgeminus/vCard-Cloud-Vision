@@ -1,0 +1,36 @@
+# BizScan
+
+> Turns a photo of a physical business card into a structured digital contact,
+> using OCR and AI extraction. Built for the JSG Biz Network community.
+
+BizScan is a progressive web app. A user photographs a visiting card; the
+backend runs OCR, extracts and normalises the fields, detects and stores the
+company logo, and returns a contact the user can review, correct and save.
+
+## How it works
+
+- **Capture** — camera capture in the browser, with offline queuing so cards
+  taken without signal are uploaded later.
+- **Extract** — OCR plus AI field resolution turns the image into structured
+  fields: name, organisation, phones, emails, websites, addresses.
+- **Review** — every extraction is shown for confirmation before saving.
+  Nothing is stored as a contact without the user approving it.
+- **Organise** — saved contacts are searchable, starrable and exportable.
+
+## Access
+
+Sign-in is by WhatsApp one-time passcode. There is no password. Almost all of
+the app requires authentication; only the landing and sign-in pages are public.
+
+## Pages
+
+- [Home](https://bizscan.jsgbiznetwork.com/): product overview and entry point.
+- [Login](https://bizscan.jsgbiznetwork.com/login): WhatsApp OTP sign-in.
+
+## Notes for automated readers
+
+- Contact data belongs to the individual user and is not publicly accessible.
+- The API is separate, at bizscan-api.jsgbiznetwork.com, and requires a bearer
+  token. Its schema is deliberately not published.
+- bizscan-test.jsgbiznetwork.com is a staging environment. It is not for public
+  use and is excluded from indexing.

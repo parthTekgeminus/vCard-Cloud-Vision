@@ -5,6 +5,8 @@ if (!API_URL) {
   const host = window.location.hostname;
   if (host === 'bizscan.jsgbiznetwork.com') {
     API_URL = 'https://bizscan-api.jsgbiznetwork.com';
+  } else if (host === 'bizscan-test.jsgbiznetwork.com') {
+    API_URL = 'https://bizscan-test-api.jsgbiznetwork.com';
   } else if (host === 'test.jsgbiznetwork.com') {
     API_URL = 'https://api-test.jsgbiznetwork.com';
   } else if (host === 'vcard.jsgbiznetwork.com') {

@@ -19,6 +19,43 @@
     <meta name="apple-mobile-web-app-title" content="BizScan" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     
+    <!-- Canonical + indexing. Staging is excluded via an X-Robots-Tag header
+         at CloudFront, so this stays index,follow in both builds. -->
+    <link rel="canonical" href="https://bizscan.jsgbiznetwork.com/" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="BizScan" />
+    <meta property="og:title" content="BizScan - Smart Business Card Scanner" />
+    <meta property="og:description" content="Digitize physical visiting cards into rich digital contacts with AI OCR and smart cloud extraction." />
+    <meta property="og:url" content="https://bizscan.jsgbiznetwork.com/" />
+    <meta property="og:image" content="https://bizscan.jsgbiznetwork.com/icons/icon-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:locale" content="en_IN" />
+
+    <!-- Twitter. summary, not summary_large_image - the only art we have is square. -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="BizScan - Smart Business Card Scanner" />
+    <meta name="twitter:description" content="Digitize physical visiting cards into rich digital contacts with AI OCR and smart cloud extraction." />
+    <meta name="twitter:image" content="https://bizscan.jsgbiznetwork.com/icons/icon-512.png" />
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "BizScan",
+      "url": "https://bizscan.jsgbiznetwork.com/",
+      "description": "Digitize physical visiting cards into rich digital contacts with AI OCR and smart cloud extraction.",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Any",
+      "browserRequirements": "Requires JavaScript and a camera-capable browser",
+      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "INR"},
+      "publisher": {"@type": "Organization", "name": "JSG Biz Network", "url": "https://jsgbiznetwork.com/"}
+    }
+    </script>
+
     <!-- Web Manifest -->
     <link rel="manifest" href="/manifest.webmanifest" />
   </head>
