@@ -1,5 +1,5 @@
 import asyncio
-from app.db.mongodb import init_db
+from app.db.database import init_db
 from app.repositories import job_repo
 
 async def main():

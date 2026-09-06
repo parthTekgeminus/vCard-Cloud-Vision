@@ -54,7 +54,7 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
           <motion.div 
             animate={{ opacity: [0.6, 1, 0.6] }}
             transition={{ repeat: Infinity, duration: 1.5, ease: "easeInOut" }}
-            className="absolute inset-0 border-[3px] border-[#00c875] rounded-2xl shadow-[0_0_20px_rgba(0,200,117,0.4),inset_0_0_20px_rgba(0,200,117,0.4)] pointer-events-none"
+            className="absolute inset-0 border-[3px] border-[#FACE1D] rounded-2xl shadow-[0_0_20px_rgba(250,206,29,0.4),inset_0_0_20px_rgba(250,206,29,0.4)] pointer-events-none"
           />
 
           {/* Pulsing Dots inside the frame */}
@@ -69,7 +69,7 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
                 delay: i * 0.3,
                 ease: "easeInOut"
               }}
-              className="absolute w-6 h-6 bg-[#00c875] rounded-full shadow-[0_0_12px_#00c875] border-2 border-white pointer-events-none"
+              className="absolute w-6 h-6 bg-[#FACE1D] rounded-full shadow-[0_0_12px_#FACE1D] border-2 border-white pointer-events-none"
               style={{ top: dot.top, left: dot.left }}
             />
           ))}
@@ -78,7 +78,7 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
           <motion.div 
              animate={{ top: ['0%', '100%', '0%'] }}
              transition={{ repeat: Infinity, duration: 3, ease: "linear" }}
-             className="absolute left-0 right-0 h-0.5 bg-[#00c875] shadow-[0_0_8px_#00c875] pointer-events-none"
+             className="absolute left-0 right-0 h-0.5 bg-[#FACE1D] shadow-[0_0_8px_#FACE1D] pointer-events-none"
           />
         </div>
       </div>

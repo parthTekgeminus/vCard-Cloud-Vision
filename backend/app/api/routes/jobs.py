@@ -2,19 +2,23 @@ import time
 import uuid
 import logging
 import os
+import asyncio
 
-from fastapi import APIRouter, UploadFile, File, HTTPException, Header, Depends, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, HTTPException, Header, Depends, BackgroundTasks, Query
 from app.schemas.contact import CardJob, DraftContact, ProcessingMeta, ApproveRequest, confidence_level
 from app.services.quality import assess_image_quality
 from app.services.parsers import run_deterministic_parsers
 from app.services.extraction import extract_ambiguous_fields
-from app.services.validation import validate_is_card
+from app.services.validation import validate_is_card, validate_card_image, validate_card_image_async
 from app.repositories import job_repo, contact_repo
 from app.services.vision_ocr import extract_text_from_image
 from app.services.logo_extractor import extract_logo_base64
+from app.services.storage_service import upload_card_image
 from app.api.dependencies import get_current_active_user
 import base64
-
+import io
+import PIL.Image
+import PIL.ImageOps
 
 try:
     from app.services import vision
@@ -41,40 +45,122 @@ USE_VISION_EXTRACTION = os.environ.get(
 ALLOWED_TYPES = ("image/jpeg", "image/png", "image/webp")
 
 
+def _normalize_exif_sync(data: bytes, filename: str = "") -> bytes:
+    """Synchronous EXIF orientation normalizer to be run in a worker thread."""
+    try:
+        with PIL.Image.open(io.BytesIO(data)) as img:
+            img_exif = PIL.ImageOps.exif_transpose(img)
+            if img_exif is not img:
+                out = io.BytesIO()
+                img_exif.save(out, format=img.format or "JPEG")
+                return out.getvalue()
+    except Exception as e:
+        logger.warning("Failed EXIF normalization for %s: %s", filename, e)
+    return data
+
+
+
+class PipelineTimer:
+    """Helper that logs start / end / duration for each pipeline step."""
+
+    def __init__(self, job_id: str):
+        self.job_id = job_id
+        self.pipeline_start = time.time()
+        self._step_start: float | None = None
+        self._step_name: str = ""
+        logger.info("═══════════════════════════════════════════════════════════")
+        logger.info("  PIPELINE START  │  job=%s  │  %s", job_id, self._ts())
+        logger.info("═══════════════════════════════════════════════════════════")
+
+    # ── helpers ──
+    @staticmethod
+    def _ts() -> str:
+        from datetime import datetime, timezone
+        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    def step_start(self, name: str) -> None:
+        self._step_name = name
+        self._step_start = time.time()
+        logger.info("  ▶  [%s]  STARTED  │  job=%s  │  %s", name, self.job_id, self._ts())
+
+    def step_end(self, extra: str = "") -> None:
+        elapsed = time.time() - (self._step_start or self.pipeline_start)
+        msg = f"  ✓  [{self._step_name}]  DONE  │  job={self.job_id}  │  {self._ts()}  │  {elapsed:.3f}s"
+        if extra:
+            msg += f"  │  {extra}"
+        logger.info(msg)
+
+    def step_skip(self, reason: str = "") -> None:
+        elapsed = time.time() - (self._step_start or self.pipeline_start)
+        logger.info("  ⊘  [%s]  SKIPPED  │  job=%s  │  %s  │  %s", self._step_name, self.job_id, self._ts(), reason)
+
+    def step_fail(self, reason: str = "") -> None:
+        elapsed = time.time() - (self._step_start or self.pipeline_start)
+        logger.error("  ✗  [%s]  FAILED  │  job=%s  │  %s  │  %.3fs  │  %s", self._step_name, self.job_id, self._ts(), elapsed, reason)
+
+    def pipeline_end(self, final_status: str) -> None:
+        total = time.time() - self.pipeline_start
+        logger.info("───────────────────────────────────────────────────────────")
+        logger.info("  PIPELINE END  │  job=%s  │  status=%s  │  %s  │  total=%.3fs", self.job_id, final_status, self._ts(), total)
+        logger.info("═══════════════════════════════════════════════════════════")
+
 
 async def process_job(user_id: str, job_dict: dict, images: list[bytes], deterministic_parser, extract_ambiguous, validate_card):
+    job_id = job_dict.get("job_id", "unknown")
+    timer = PipelineTimer(job_id)
+    if "intermediate_data" not in job_dict:
+        job_dict["intermediate_data"] = {}
+
     try:
-        # ── Step 1: Quality Check ──
+        # ── Step 1: Visual & Quality Card Validation (Concurrent, Non-Blocking Async) ──
+        timer.step_start("Card & Quality Validation")
         side_labels = ["front", "back"]
-        for idx, img_bytes in enumerate(images):
-            quality = assess_image_quality(img_bytes)
-            if not quality["ok"]:
-                side = side_labels[idx] if idx < len(
-                    side_labels) else f"image {idx+1}"
-                job_dict["status"] = "failed"
-                job_dict["error"] = "image_quality"
-                job_dict["warnings"] = [
+        val_results = await asyncio.gather(*[
+            validate_card_image_async(img_bytes)
+            for img_bytes in images
+        ])
+        for idx, val_res in enumerate(val_results):
+            side = side_labels[idx] if idx < len(side_labels) else f"image {idx+1}"
+            if not val_res["valid"]:
+                timer.step_fail(f"validation failed on {side} side: {val_res['validation_status']} ({val_res['error_code']})")
+                await job_repo.update_job_status(
+                    user_id,
+                    job_dict.get("job_id"),
+                    "failed",
                     {
-                        "code": issue.upper(),
-                        "field": f"image ({side} side)",
-                        "message": f"{side.capitalize()} side: {QUALITY_ISSUE_MESSAGES.get(issue, issue)}",
+                        "error": val_res["validation_status"],
+                        "warnings": [{
+                            "code": val_res["error_code"] or "VALIDATION_FAILED",
+                            "field": f"image ({side} side)",
+                            "message": val_res["message"]
+                        }]
                     }
-                    for issue in quality["issues"]
-                ]
-                await job_repo.save_job(user_id, job_dict)
+                )
+                timer.pipeline_end("failed")
                 return
+        timer.step_end(f"images={len(images)}, all passed visual validation")
 
         # ── Step 2: OCR Processing ──
-        job_dict["status"] = "ocr_processing"
-        await job_repo.save_job(user_id, job_dict)
+        timer.step_start("OCR Processing")
+        
+        await job_repo.update_job_status(user_id, job_id, "cropping")
+        
+        await job_repo.update_job_status(user_id, job_id, "ocr_processing")
 
-        ocr_texts: list[str] = []
-        front_fields_bboxes: list[dict] = []
-        for idx, img_bytes in enumerate(images):
-            text, fields_bboxes = extract_text_from_image(img_bytes)
+        ocr_results = await asyncio.gather(*[
+            asyncio.to_thread(extract_text_from_image, img_bytes)
+            for img_bytes in images
+        ])
+        
+        ocr_texts = []
+        front_fields_bboxes = []
+        back_fields_bboxes = []
+        for idx, (text, fields_bboxes) in enumerate(ocr_results):
             ocr_texts.append(text)
             if idx == 0:
                 front_fields_bboxes = fields_bboxes
+            elif idx == 1:
+                back_fields_bboxes = fields_bboxes
 
         if len(ocr_texts) == 2:
             combined_text = f"[FRONT SIDE]\n{ocr_texts[0]}\n\n[BACK SIDE]\n{ocr_texts[1]}"
@@ -84,9 +170,30 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         from app.services.normalization import normalize_ocr_text
         combined_text = normalize_ocr_text(combined_text)
         field_texts = {}
+        
+        job_dict["intermediate_data"]["ocr_texts"] = ocr_texts
+        job_dict["intermediate_data"]["combined_text"] = combined_text
+        job_dict["intermediate_data"]["front_fields_bboxes"] = front_fields_bboxes
+        job_dict["intermediate_data"]["back_fields_bboxes"] = back_fields_bboxes
+        await job_repo.save_job(user_id, job_dict)
+
+        timer.step_end(f"chars={len(combined_text)}, front_bboxes={len(front_fields_bboxes)}, back_bboxes={len(back_fields_bboxes)}")
 
         # ── Step 3: Non-Card Validation ──
+        timer.step_start("Card Validation")
         deterministic = deterministic_parser(combined_text, field_texts)
+        
+        try:
+            det_dump = {
+                "emails": [e.model_dump() if hasattr(e, "model_dump") else str(e) for e in deterministic.get("emails", [])],
+                "phones": [p.model_dump() if hasattr(p, "model_dump") else str(p) for p in deterministic.get("phones", [])],
+                "websites": [w.model_dump() if hasattr(w, "model_dump") else str(w) for w in deterministic.get("websites", [])],
+            }
+            job_dict["intermediate_data"]["deterministic"] = det_dump
+            await job_repo.save_job(user_id, job_dict)
+        except Exception as e:
+            logger.warning(f"Failed to save intermediate deterministic data: {e}")
+
 
         card_check = validate_card(
             ocr_text=combined_text,
@@ -95,44 +202,66 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             card_detector_active=False,
         )
         if not card_check["is_card"]:
-            job_dict["status"] = "failed"
-            job_dict["error"] = "not_a_card"
-            job_dict["warnings"] = [
-                {
-                    "code": "NOT_A_CARD",
-                    "field": "image",
-                    "message": card_check["reason"],
-                }
-            ]
-            await job_repo.save_job(user_id, job_dict)
+            timer.step_fail(f"reason={card_check['reason']}")
+            await job_repo.update_job_status(user_id, job_id, "failed", {"error": "not_a_card", "warnings": [{"code": "NOT_A_CARD", "field": "image", "message": card_check["reason"]}]})
+            timer.pipeline_end("failed")
             return
+        timer.step_end(f"is_card=True, det_emails={len(deterministic['emails'])}, det_phones={len(deterministic['phones'])}")
 
-        # ── Step 4: LLM Extraction ──
-        job_dict["status"] = "extracting"
-        await job_repo.save_job(user_id, job_dict)
-
+        # ── Step 4 & 5: LLM Extraction & Logo Extraction (Concurrent) ──
+        timer.step_start("LLM and Logo Extraction")
+        await job_repo.update_job_status(user_id, job_id, "extracting")
         known_values = {
             "emails": [e.value for e in deterministic["emails"]],
             "phones": [p.raw for p in deterministic["phones"]],
             "websites": [w.raw for w in deterministic["websites"]],
         }
 
-        llm_fields = None
-        if USE_VISION_EXTRACTION and VISION_AVAILABLE:
-            # We don't have numpy arrays from crops anymore; pass raw bytes if vision supports it.
-            # But the vision.py (if it exists) likely expected numpy arrays.
-            pass
+        from app.services.logo_extractor import extract_logo_from_image
+        
+        async def run_llm_extraction():
+            return await asyncio.to_thread(extract_ambiguous, combined_text, known_values)
+            
+        async def run_logo_extraction():
+            if not images:
+                return {}
+            try:
+                # company_name is not strictly needed by the current Gemini prompt, so we can run concurrently
+                return await asyncio.to_thread(
+                    extract_logo_from_image,
+                    images[0], 
+                    storage_uri=job_dict["job_id"], 
+                    text_boxes=front_fields_bboxes, 
+                    company_name=None
+                )
+            except Exception as e:
+                logger.error(f"Error extracting logo: {e}")
+                return {}
 
-        if llm_fields is None:
-            llm_fields = extract_ambiguous(combined_text, known_values)
+        llm_fields, logo_extraction_res = await asyncio.gather(
+            run_llm_extraction(),
+            run_logo_extraction()
+        )
+        
+        logo_result = logo_extraction_res.get("logo", {})
+        logo_url = logo_result.get("logo_url")
+        logo_storage_key = logo_result.get("storage_uri")
 
-
-        websites = deterministic["websites"]
-        existing_urls = {w.normalized for w in websites}
+        websites = list(deterministic.get("websites", []))
+        existing_urls = {w.normalized.lower() for w in websites if getattr(w, "normalized", None)}
         for w in llm_fields.get("websites", []):
-            if w.normalized not in existing_urls:
+            w_norm = getattr(w, "normalized", getattr(w, "raw", "")).lower()
+            if w_norm and w_norm not in existing_urls:
                 websites.append(w)
-                existing_urls.add(w.normalized)
+                existing_urls.add(w_norm)
+
+        emails = list(deterministic.get("emails", []))
+        existing_emails = {e.value.lower() for e in emails if getattr(e, "value", None)}
+        for e in llm_fields.get("emails", []):
+            e_val = getattr(e, "value", str(e)).lower()
+            if e_val and e_val not in existing_emails:
+                emails.append(e)
+                existing_emails.add(e_val)
 
         # Build extra_fields dict for serialization
         extra_fields_dump = {}
@@ -140,72 +269,302 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             extra_fields_dump[key] = ef.model_dump(
             ) if hasattr(ef, "model_dump") else ef
 
-        # ── Step 5: Logo Extraction ──
-        # Try extracting logo from the front image (index 0)
-        # from app.services.logo_extractor import extract_logo_from_image
-        logo_url = None
-        logo_storage_key = None
-        # try:
-        #     if images:
-        #         company_name = llm_fields["organization"].name if llm_fields.get("organization") else None
-        #         front_text_boxes_full = [box for box in front_fields_bboxes if box.get("type") == "text"]
-        #         logo_result = extract_logo_from_image(
-        #             images[0], 
-        #             storage_uri=job_dict["job_id"], 
-        #             text_boxes=front_text_boxes_full, 
-        #             company_name=company_name
-        #         ).get("logo", {})
-        #         logo_url = logo_result.get("logo_url")
-        #         logo_storage_key = logo_result.get("storage_uri")
-        # except Exception as e:
-        #     logger.error(f"Logo extraction failed non-fatally: {e}")
+        job_dict["intermediate_data"]["llm_fields"] = {
+            "person": llm_fields["person"].model_dump() if llm_fields.get("person") else None,
+            "organization": llm_fields["organization"].model_dump() if llm_fields.get("organization") else None,
+            "addresses": [a.model_dump() for a in llm_fields.get("addresses", [])],
+            "websites": [w.model_dump() for w in llm_fields.get("websites", [])],
+            "emails": [e.model_dump() for e in llm_fields.get("emails", [])],
+            "extra_fields": extra_fields_dump
+        }
+        await job_repo.save_job(user_id, job_dict)
 
-        front_image_base64 = base64.b64encode(images[0]).decode('utf-8') if images else None
+        person_name = llm_fields["person"].display_name if llm_fields.get("person") else "?"
+        org_name = llm_fields["organization"].name if llm_fields.get("organization") else "?"
+        timer.step_end(f"person={person_name}, org={org_name}, extra_fields={len(extra_fields_dump)}, logo={'found' if logo_url else 'none'}")
+
+        # ── Step 6: Build Draft Contact ──
+        timer.step_start("Build Draft Contact")
+        
+        front_image_url = None
+        front_image_storage_key = None
+        back_image_url = None
+        back_image_storage_key = None
+        
+        if images:
+            try:
+                res = upload_card_image(images[0], job_dict["job_id"], side="front")
+                front_image_url = res["front_image_url"]
+                front_image_storage_key = res["front_image_storage_key"]
+            except Exception as e:
+                logger.error(f"Failed to upload front image: {e}")
+                
+            if len(images) > 1:
+                try:
+                    res = upload_card_image(images[1], job_dict["job_id"], side="back")
+                    back_image_url = res["back_image_url"]
+                    back_image_storage_key = res["back_image_storage_key"]
+                except Exception as e:
+                    logger.error(f"Failed to upload back image: {e}")
+
         from app.schemas.contact import Source
         draft = DraftContact(
             person=llm_fields["person"],
             organization=llm_fields["organization"],
             addresses=llm_fields["addresses"],
             phones=deterministic["phones"],
-            emails=deterministic["emails"],
+            emails=emails,
             websites=websites,
             extra_fields=llm_fields.get("extra_fields", {}),
             logo_url=logo_url,
             logo_storage_key=logo_storage_key,
             source=Source(
-                front_image_base64=front_image_base64,
-                bounding_boxes=front_fields_bboxes
+                front_image_url=front_image_url,
+                front_image_storage_key=front_image_storage_key,
+                back_image_url=back_image_url,
+                back_image_storage_key=back_image_storage_key,
+                bounding_boxes=front_fields_bboxes,
+                back_bounding_boxes=back_fields_bboxes,
             ),
             processing=ProcessingMeta(
                 ocr_provider="cloud_vision", extractor_provider="groq"),
         )
 
-        job_dict["status"] = "review_required"
-        job_dict["draft_contact"] = draft.model_dump()
-        job_dict["processing_meta"] = draft.processing.model_dump()
-        await job_repo.save_job(user_id, job_dict)
+        await job_repo.update_job_status(user_id, job_id, "review_required", {
+            "draft_contact": draft.model_dump(),
+            "processing_meta": draft.processing.model_dump()
+        })
+        timer.step_end("draft saved to DB")
+        timer.pipeline_end("review_required")
 
         return
-
     except Exception as exc:
-        # ── Error Boundary: guarantee failed status on any unhandled error ──
-        logger.exception(
+        logger.error(
             "Unhandled error during card processing (job=%s): %s", job_dict.get("job_id"), exc)
-        job_dict["status"] = "failed"
-        job_dict["error"] = "processing_error"
-        job_dict["warnings"] = [
-            {
+        await job_repo.update_job_status(user_id, job_dict.get("job_id"), "failed", {
+            "error": "processing_error",
+            "warnings": [{
                 "code": "PROCESSING_ERROR",
                 "field": "pipeline",
-                "message": "Something went wrong while processing your card. Please try again.",
-            }
-        ]
-        await job_repo.save_job(user_id, job_dict)
+                "message": "Something went wrong while processing your card. Please try again."
+            }]
+        })
+        timer.pipeline_end("failed")
         return
+
+import httpx
+
+
+@router.post("/validate")
+async def validate_uploaded_cards(
+    files: list[UploadFile] = File(..., description="One or two images to validate"),
+    current_user: dict = Depends(get_current_active_user)
+):
+    """
+    Pre-flight validation for captured or uploaded card images.
+    Detects:
+      - Multiple cards in a single image frame (card_count >= 2)
+      - Non-card / random images (not_a_card)
+      - Poor quality / blurriness / dark lighting
+    """
+    if not files:
+        raise HTTPException(400, "No image files provided.")
+    if len(files) > 2:
+        raise HTTPException(400, "Maximum 2 images allowed (front and back).")
+
+    side_labels = ["front", "back"]
+    for idx, f in enumerate(files):
+        side = side_labels[idx] if idx < len(side_labels) else f"image_{idx+1}"
+        if f.content_type not in ALLOWED_TYPES:
+            return {
+                "valid": False,
+                "status": "unsupported_type",
+                "error_code": "UNSUPPORTED_TYPE",
+                "side": side,
+                "message": f"Unsupported file type ({f.content_type}). Please upload a JPG, PNG, or WebP photo."
+            }
+        data = await f.read()
+        if len(data) > 10 * 1024 * 1024:
+            return {
+                "valid": False,
+                "status": "file_too_large",
+                "error_code": "FILE_TOO_LARGE",
+                "side": side,
+                "message": "File size exceeds 10MB limit."
+            }
+        data = await asyncio.to_thread(_normalize_exif_sync, data, f.filename or "")
+        val_res = await validate_card_image_async(data)
+        if not val_res["valid"]:
+            return {
+                "valid": False,
+                "status": val_res["validation_status"],
+                "error_code": val_res["error_code"],
+                "side": side,
+                "message": val_res["message"]
+            }
+
+    return {
+        "valid": True,
+        "status": "valid_single_card",
+        "error_code": None,
+        "side": "all",
+        "message": "Valid card detected."
+    }
+
+
+@router.post("/draft")
+async def create_draft_job(
+    files: list[UploadFile] = File(..., description="One or two images"),
+    current_user: dict = Depends(get_current_active_user)
+):
+    user_id = current_user["id"]
+    if len(files) > 2:
+        raise HTTPException(400, "Maximum 2 images allowed (front and back).")
+
+    images: list[bytes] = []
+    for f in files:
+        if f.content_type not in ALLOWED_TYPES:
+            raise HTTPException(400, f"Unsupported file type: {f.content_type}")
+        raw_data = await f.read()
+        if len(raw_data) > 10 * 1024 * 1024:
+            raise HTTPException(400, "Each file must be under 10 MB.")
+        norm_data = await asyncio.to_thread(_normalize_exif_sync, raw_data, f.filename or "")
+        images.append(norm_data)
+
+    job = CardJob(status="draft")
+    job_dict = job.model_dump()
+    
+    # Upload to storage concurrently via threadpool
+    front_image_url, front_image_storage_key = None, None
+    back_image_url, back_image_storage_key = None, None
+    if images:
+        if len(images) > 1:
+            front_res, back_res = await asyncio.gather(
+                asyncio.to_thread(upload_card_image, images[0], job.job_id, "front"),
+                asyncio.to_thread(upload_card_image, images[1], job.job_id, "back"),
+            )
+            front_image_url = front_res["front_image_url"]
+            front_image_storage_key = front_res["front_image_storage_key"]
+            back_image_url = back_res["back_image_url"]
+            back_image_storage_key = back_res["back_image_storage_key"]
+        else:
+            front_res = await asyncio.to_thread(upload_card_image, images[0], job.job_id, "front")
+            front_image_url = front_res["front_image_url"]
+            front_image_storage_key = front_res["front_image_storage_key"]
+            
+    from app.schemas.contact import DraftContact, Source
+    draft = DraftContact(source=Source(
+        front_image_url=front_image_url,
+        front_image_storage_key=front_image_storage_key,
+        back_image_url=back_image_url,
+        back_image_storage_key=back_image_storage_key
+    ))
+    job_dict["draft_contact"] = draft.model_dump()
+    
+    # Save draft job
+    await job_repo.save_job(user_id, job_dict)
+    # Also push the initial draft state to history
+    await job_repo.update_job_status(user_id, job.job_id, "draft", job_dict)
+    
+    return {"job_id": job.job_id, "status": "draft"}
+
+
+@router.post("/{job_id}/scan")
+async def start_job_scan(
+    job_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: dict = Depends(get_current_active_user)
+):
+    user_id = current_user["id"]
+    job = await job_repo.get_job(user_id, job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+        
+    if job["status"] not in ("draft", "uploaded"):
+        raise HTTPException(400, "Job has already been started")
+        
+    # Download images from S3 to pass to background task
+    images = []
+    source = job.get("draft_contact", {}).get("source", {})
+    
+    async def fetch_image(url):
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(url)
+            if resp.status_code == 200:
+                return resp.content
+        return None
+        
+    if source.get("front_image_url"):
+        img = await fetch_image(source["front_image_url"])
+        if img: images.append(img)
+    if source.get("back_image_url"):
+        img = await fetch_image(source["back_image_url"])
+        if img: images.append(img)
+        
+    if not images:
+        raise HTTPException(400, "Could not fetch images from storage")
+        
+    await job_repo.update_job_status(user_id, job_id, "quality_check")
+    job["status"] = "quality_check" # for process_job
+    background_tasks.add_task(process_job, user_id, job, images, run_deterministic_parsers, extract_ambiguous_fields, validate_is_card)
+    return {"job_id": job_id, "status": "quality_check"}
+
+
+import inngest
+from app.inngest_client import inngest_client
+from app.db.database import _get_db
+
+
+@router.post("/snapshot")
+async def save_card_snapshot(
+    file: UploadFile = File(..., description="A single captured card photo"),
+    current_user: dict = Depends(get_current_active_user)
+):
+    """
+    Fire-and-forget endpoint: saves a raw captured card photo to DB + storage
+    the moment it's taken, even if the user never submits or closes the camera.
+    """
+    user_id = current_user["id"]
+
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(400, f"Unsupported file type: {file.content_type}")
+
+    data = await file.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(400, "File must be under 10 MB.")
+
+    # Non-blocking EXIF normalization
+    data = await asyncio.to_thread(_normalize_exif_sync, data, file.filename or "")
+
+    snapshot_id = f"snap_{uuid.uuid4().hex[:12]}"
+
+    # Persist to local disk / S3 non-blocking
+    storage_res = await asyncio.to_thread(upload_card_image, data, snapshot_id, "front")
+
+    db = _get_db()
+    from datetime import datetime, timezone
+    await db.card_snapshots.insert_one({
+        "snapshot_id": snapshot_id,
+        "user_id": user_id,
+        "filename": file.filename,
+        "content_type": file.content_type,
+        "size_bytes": len(data),
+        "storage_key": storage_res.get("front_image_storage_key"),
+        "image_url": storage_res.get("front_image_url"),
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "used_in_job": None,  # will be linked when/if user submits
+    })
+
+    logger.info("📸 Snapshot %s saved for user %s (%d bytes)", snapshot_id, user_id, len(data))
+
+    return {
+        "snapshot_id": snapshot_id,
+        "image_url": storage_res.get("front_image_url"),
+        "storage_key": storage_res.get("front_image_storage_key"),
+    }
 
 @router.post("")
 async def create_card_job(
-    background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(..., description="One or two images"),
     idempotency_key: str | None = Header(
         default=None, alias="Idempotency-Key"),
@@ -225,20 +584,219 @@ async def create_card_job(
         if f.content_type not in ALLOWED_TYPES:
             raise HTTPException(
                 400, f"Unsupported file type: {f.content_type}")
-        data = await f.read()
-        if len(data) > 10 * 1024 * 1024:
+        raw_data = await f.read()
+        if len(raw_data) > 10 * 1024 * 1024:
             raise HTTPException(400, "Each file must be under 10 MB.")
-        images.append(data)
+        norm_data = await asyncio.to_thread(_normalize_exif_sync, raw_data, f.filename or "")
+        images.append(norm_data)
 
-    job = CardJob(status="quality_check")
+    if not images:
+        raise HTTPException(400, "No valid image data provided.")
+
+    job = CardJob(status="queued")
     job_dict = job.model_dump()
+
+    # 1. Persist images to durable storage concurrently via threadpool (non-blocking)
+    if len(images) > 1:
+        front_res, back_res = await asyncio.gather(
+            asyncio.to_thread(upload_card_image, images[0], job.job_id, "front"),
+            asyncio.to_thread(upload_card_image, images[1], job.job_id, "back"),
+        )
+    else:
+        front_res = await asyncio.to_thread(upload_card_image, images[0], job.job_id, "front")
+        back_res = None
+
+    from app.schemas.contact import DraftContact, Source
+    job_dict["draft_contact"] = DraftContact(
+        source=Source(
+            front_image_url=front_res.get("front_image_url"),
+            front_image_storage_key=front_res.get("front_image_storage_key"),
+            back_image_url=back_res.get("back_image_url") if back_res else None,
+            back_image_storage_key=back_res.get("back_image_storage_key") if back_res else None,
+        )
+    ).model_dump()
+
+    # 2. Save job to MongoDB
     await job_repo.save_job(user_id, job_dict)
     if idempotency_key:
         _idempotency_cache[idempotency_key] = job.job_id
-        
-    background_tasks.add_task(process_job, user_id, job_dict, images, run_deterministic_parsers, extract_ambiguous_fields, validate_is_card)
-    return {"job_id": job.job_id, "status": job.status}
 
+    # 3. Emit durable Inngest event
+    try:
+        await inngest_client.send(
+            inngest.Event(
+                name="bizscan/card.process",
+                data={
+                    "job_id": job.job_id,
+                    "user_id": user_id,
+                    "front_image_key": front_res.get("front_image_storage_key"),
+                    "front_image_url": front_res.get("front_image_url"),
+                    "back_image_key": back_res.get("back_image_storage_key") if back_res else None,
+                    "back_image_url": back_res.get("back_image_url") if back_res else None,
+                }
+            )
+        )
+        logger.info("📡 Emitted Inngest event bizscan/card.process for job %s", job.job_id)
+    except Exception as e:
+        logger.error("Failed to emit Inngest event for job %s: %s", job.job_id, e)
+
+    return {"job_id": job.job_id, "status": "queued"}
+
+
+@router.post("/batch")
+async def create_batch_card_jobs(
+    files: list[UploadFile] = File(..., description="Batch of up to 100+ card images"),
+    side_type: str = Query("single", description="'single' or 'double' sided batch upload"),
+    current_user: dict = Depends(get_current_active_user)
+):
+    user_id = current_user["id"]
+    if not files:
+        raise HTTPException(400, "No files provided.")
+
+    batch_id = f"batch_{uuid.uuid4().hex[:8]}"
+    created_jobs = []
+    processed_images: list[bytes] = []
+
+    for f in files:
+        if f.content_type not in ALLOWED_TYPES:
+            continue
+        raw_data = await f.read()
+        if len(raw_data) > 10 * 1024 * 1024:
+            continue
+        data = await asyncio.to_thread(_normalize_exif_sync, raw_data, f.filename or "")
+        processed_images.append(data)
+
+    if not processed_images:
+        raise HTTPException(400, "No valid images could be processed.")
+
+    events_to_send = []
+
+    if side_type == "double":
+        # Group into consecutive pairs: 1st & 2nd = Card 1, 3rd & 4th = Card 2, etc.
+        i = 0
+        while i < len(processed_images):
+            job = CardJob(status="queued", batch_id=batch_id)
+            job_dict = job.model_dump()
+
+            if i + 1 < len(processed_images):
+                front_res, back_res = await asyncio.gather(
+                    asyncio.to_thread(upload_card_image, processed_images[i], job.job_id, "front"),
+                    asyncio.to_thread(upload_card_image, processed_images[i + 1], job.job_id, "back"),
+                )
+                i += 2
+            else:
+                front_res = await asyncio.to_thread(upload_card_image, processed_images[i], job.job_id, "front")
+                back_res = None
+                i += 1
+
+            from app.schemas.contact import DraftContact, Source
+            job_dict["draft_contact"] = DraftContact(
+                source=Source(
+                    front_image_url=front_res.get("front_image_url"),
+                    front_image_storage_key=front_res.get("front_image_storage_key"),
+                    back_image_url=back_res.get("back_image_url") if back_res else None,
+                    back_image_storage_key=back_res.get("back_image_storage_key") if back_res else None,
+                )
+            ).model_dump()
+
+            await job_repo.save_job(user_id, job_dict)
+            created_jobs.append(job.job_id)
+
+            events_to_send.append(
+                inngest.Event(
+                    name="bizscan/card.process",
+                    data={
+                        "job_id": job.job_id,
+                        "user_id": user_id,
+                        "batch_id": batch_id,
+                        "front_image_key": front_res.get("front_image_storage_key"),
+                        "front_image_url": front_res.get("front_image_url"),
+                        "back_image_key": back_res.get("back_image_storage_key") if back_res else None,
+                        "back_image_url": back_res.get("back_image_url") if back_res else None,
+                    }
+                )
+            )
+    else:
+        # Single-sided: each image is 1 card
+        for data in processed_images:
+            job = CardJob(status="queued", batch_id=batch_id)
+            job_dict = job.model_dump()
+
+            front_res = await asyncio.to_thread(upload_card_image, data, job.job_id, "front")
+
+            from app.schemas.contact import DraftContact, Source
+            job_dict["draft_contact"] = DraftContact(
+                source=Source(
+                    front_image_url=front_res.get("front_image_url"),
+                    front_image_storage_key=front_res.get("front_image_storage_key"),
+                )
+            ).model_dump()
+
+            await job_repo.save_job(user_id, job_dict)
+            created_jobs.append(job.job_id)
+
+            events_to_send.append(
+                inngest.Event(
+                    name="bizscan/card.process",
+                    data={
+                        "job_id": job.job_id,
+                        "user_id": user_id,
+                        "batch_id": batch_id,
+                        "front_image_key": front_res.get("front_image_storage_key"),
+                        "front_image_url": front_res.get("front_image_url"),
+                    }
+                )
+            )
+
+    # Emit all Inngest events in batch
+    if events_to_send:
+        try:
+            await inngest_client.send(events_to_send)
+            logger.info("📡 Emitted %d Inngest events for batch %s", len(events_to_send), batch_id)
+        except Exception as e:
+            logger.error("Failed to emit Inngest events for batch %s: %s", batch_id, e)
+
+    return {
+        "batch_id": batch_id,
+        "total_queued": len(created_jobs),
+        "job_ids": created_jobs
+    }
+
+
+@router.get("/queue/status")
+async def get_queue_status(current_user: dict = Depends(get_current_active_user)):
+    user_id = current_user["id"]
+    db = _get_db()
+
+    queued_count = await db.card_jobs.count_documents({
+        "user_id": user_id,
+        "status": {"$in": ["queued", "quality_check", "cropping", "ocr_processing", "extracting"]}
+    })
+
+    active_job = await db.card_jobs.find_one(
+        {
+            "user_id": user_id,
+            "status": {"$in": ["quality_check", "cropping", "ocr_processing", "extracting"]}
+        },
+        {"job_id": 1, "_id": 0}
+    )
+
+    return {
+        "queue_depth": queued_count,
+        "currently_processing": active_job.get("job_id") if active_job else None,
+        "running": True
+    }
+
+
+@router.get("")
+async def list_card_jobs(
+    status: str | None = None,
+    limit: int = 50,
+    current_user: dict = Depends(get_current_active_user)
+):
+    user_id = current_user["id"]
+    jobs = await job_repo.get_jobs_by_user(user_id, status=status, limit=limit)
+    return {"jobs": jobs, "total": len(jobs)}
 
 
 @router.get("/{job_id}")
@@ -267,6 +825,9 @@ async def approve_job(
     contact_dict = approve_req.contact.model_dump()
 
     import uuid
+    import base64
+    from app.services.storage_service import upload_logo
+
     if approve_req.duplicate_action == "update_existing" and approve_req.existing_contact_id:
         contact_id = approve_req.existing_contact_id
     else:
@@ -274,12 +835,21 @@ async def approve_job(
 
     contact_dict["contact_id"] = contact_id
 
+    # If logo was rotated in the client, save new rotated logo image bytes
+    if contact_dict.get("logo_url") and str(contact_dict["logo_url"]).startswith("data:image"):
+        try:
+            _, b64data = contact_dict["logo_url"].split(",", 1)
+            raw_bytes = base64.b64decode(b64data)
+            up_res = upload_logo(raw_bytes, contact_id, content_type="image/png")
+            contact_dict["logo_url"] = up_res.get("logo_url")
+            contact_dict["logo_storage_key"] = up_res.get("logo_storage_key")
+        except Exception as e:
+            logger.warning("Failed to save rotated logo from data URL: %s", e)
+
     # Save duplicate info if needed, but for now just save the contact
     await contact_repo.save_contact(user_id, contact_id, contact_dict)
 
-    job["status"] = "approved"
-    job["draft_contact"] = contact_dict
-    await job_repo.save_job(user_id, job)
+    await job_repo.update_job_status(user_id, job_id, "approved", {"draft_contact": contact_dict})
 
     return {"msg": "Contact saved", "contact_id": contact_dict["contact_id"]}
 

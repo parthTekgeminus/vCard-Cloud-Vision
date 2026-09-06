@@ -16,3 +16,4 @@ email-validator==2.3.0
 google-cloud-vision
 google-genai
 boto3
+inngest>=0.4.22

@@ -2,47 +2,51 @@
 @import "tailwindcss";
 @import "./capture.css";
 @import "./processing.css";
+@import "./auth.css";
 
 /* ================================================================
-   Design Tokens — iOS-style Light Theme
+   Design Tokens — JSG Yellow / Purple Theme
    ================================================================ */
 :root {
   /* Backgrounds */
-  --bg: #f2f2f7;
-  --bg-secondary: #e5e5ea;
+  --bg: #fafafa;
+  --bg-secondary: #f3f4f6;
   --card: #ffffff;
-  --card-hover: #fafafa;
+  --card-hover: #fefce8;
 
   /* Text */
-  --text-primary: #1c1c1e;
-  --text-secondary: #8e8e93;
-  --text-tertiary: #aeaeb2;
-  --text-on-accent: #ffffff;
+  --text-primary: #1f2937;
+  --text-secondary: #6b7280;
+  --text-tertiary: #9ca3af;
+  --text-on-accent: #1f2937;
 
-  /* Accent colors — matching reference app */
-  --accent: #4c51bf;
-  --accent-light: #5a5fc7;
-  --accent-glow: rgba(76, 81, 191, 0.15);
-  --accent-secondary: #00bcd4;
-  --accent-secondary-light: #26c6da;
+  /* Accent colors — JSG Golden Yellow + Purple */
+  --accent: #FACE1D;
+  --accent-light: #fce89a;
+  --accent-dark: #c99f14;
+  --accent-glow: rgba(250, 206, 29, 0.25);
+  --accent-text: #9a7a0f;
+  --accent-secondary: #7C3AED;
+  --accent-secondary-light: #8b5cf6;
+  --accent-secondary-glow: rgba(124, 58, 237, 0.15);
 
   /* Semantic */
-  --success: #34c759;
-  --danger: #ff3b30;
-  --danger-hover: #d32f2f;
-  --warning: #ff9500;
+  --success: #10b981;
+  --danger: #ef4444;
+  --danger-hover: #dc2626;
+  --warning: #f59e0b;
 
   /* Confidence dots */
-  --high: #34c759;
-  --medium: #ff9500;
-  --low: #ff3b30;
+  --high: #10b981;
+  --medium: #f59e0b;
+  --low: #ef4444;
 
   /* Borders & Shadows */
   --border: rgba(0, 0, 0, 0.06);
   --border-hover: rgba(0, 0, 0, 0.1);
-  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.06);
-  --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
-  --shadow-fab: 0 6px 20px rgba(76, 81, 191, 0.35);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-card-hover: 0 10px 25px rgba(0, 0, 0, 0.08), 0 4px 10px rgba(0, 0, 0, 0.04);
+  --shadow-fab: 0 6px 20px rgba(250, 206, 29, 0.4);
   --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.12);
 
   /* Layout */
@@ -106,11 +110,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  padding: 12px 18px;
   background: var(--bg);
   flex-shrink: 0;
   position: relative;
   z-index: 10;
+  width: 100%;
 }
 
 .top-bar-title {
@@ -129,24 +134,27 @@ body {
 .top-bar-badge {
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: #e8f5e9;
-  color: #2e7d32;
-  padding: 6px 14px;
+  gap: 10px;
+  background: rgba(250, 206, 29, 0.16);
+  color: var(--accent-text);
+  padding: 8px 18px;
   border-radius: var(--radius-full);
-  font-size: 0.82rem;
-  font-weight: 700;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  box-shadow: 0 1px 4px rgba(250, 206, 29, 0.2);
 }
 
 .top-bar-badge i {
-  font-size: 0.75rem;
+  font-size: 1.35rem;
+  color: #eab308;
 }
 
 .top-bar-avatar {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #818cf8);
+  background: linear-gradient(135deg, var(--accent-secondary), var(--accent-secondary-light));
   color: #fff;
   display: flex;
   align-items: center;
@@ -188,18 +196,23 @@ body {
   border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
-  justify-content: space-around;
-  padding: 0 8px;
+  justify-content: space-between;
+  padding: 0 4px;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   z-index: 100;
+  max-width: 100vw;
+  box-sizing: border-box;
 }
 
 .tab-item {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 6px 12px;
+  padding: 6px 2px;
   text-decoration: none;
   color: var(--text-tertiary);
   font-size: 0.65rem;
@@ -207,6 +220,7 @@ body {
   transition: color 0.2s;
   position: relative;
   -webkit-tap-highlight-color: transparent;
+  text-align: center;
 }
 
 .tab-item.active {
@@ -225,11 +239,16 @@ body {
 .tab-item-label {
   font-size: 0.65rem;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
-/* FAB placeholder in tab bar */
-.tab-fab-spacer {
-  width: 56px;
+/* FAB placeholder in tab bar - exactly centered slot */
+.tab-fab-spacer,
+.tab-spacer {
+  flex: 0 0 68px;
+  width: 68px;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* ================================================================
@@ -237,10 +256,14 @@ body {
    ================================================================ */
 .fab-container {
   position: fixed;
-  bottom: calc(var(--tab-bar-h) - 40px);
+  bottom: calc(var(--tab-bar-h) - 38px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
 }
 
 .fab-button {
@@ -262,7 +285,7 @@ body {
 
 .fab-button:hover {
   transform: scale(1.08);
-  box-shadow: 0 8px 28px rgba(76, 81, 191, 0.45);
+  box-shadow: 0 8px 28px rgba(250, 206, 29, 0.5);
 }
 
 .fab-button:active {
@@ -325,7 +348,7 @@ body {
 
 .action-sheet-btn.camera-btn {
   background: var(--accent);
-  color: #fff;
+  color: var(--text-on-accent);
 }
 
 .action-sheet-btn.camera-btn:hover {
@@ -533,7 +556,7 @@ h3 {
 .recent-card-thumb {
   width: 100%;
   aspect-ratio: 3 / 3.5;
-  background: linear-gradient(145deg, #e8eaf6, #f3e5f5);
+  background: linear-gradient(145deg, #fef9e7, #ede9fe);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -544,7 +567,7 @@ h3 {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #818cf8);
+  background: linear-gradient(135deg, var(--accent-secondary), var(--accent-secondary-light));
   color: #fff;
   display: flex;
   align-items: center;
@@ -677,7 +700,7 @@ h3 {
 
 .btn-primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--text-on-accent);
   font-weight: 700;
   box-shadow: 0 4px 14px var(--accent-glow);
 }
@@ -694,14 +717,14 @@ h3 {
 }
 
 .btn-secondary {
-  background: rgba(76, 81, 191, 0.08);
-  color: var(--accent);
+  background: var(--accent-secondary-glow);
+  color: var(--accent-secondary);
   border: none;
   box-shadow: none;
 }
 
 .btn-secondary:hover {
-  background: rgba(76, 81, 191, 0.14);
+  background: rgba(124, 58, 237, 0.2);
 }
 
 .btn-ghost {
@@ -967,7 +990,7 @@ h3 {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #818cf8);
+  background: linear-gradient(135deg, var(--accent-secondary), var(--accent-secondary-light));
   color: #fff;
   display: flex;
   align-items: center;
@@ -1027,11 +1050,13 @@ h3 {
 .spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid var(--bg-secondary);
+  box-sizing: border-box;
+  border: 2.5px solid rgba(0, 0, 0, 0.08);
   border-top-color: var(--accent);
   border-radius: 50%;
+  transform-origin: 50% 50%;
   animation: spin 0.7s linear infinite;
-  margin-bottom: 16px;
+  will-change: transform;
 }
 
 /* ================================================================
@@ -1242,10 +1267,13 @@ textarea {
 .spinner-premium {
   width: 40px;
   height: 40px;
-  border: 3px solid var(--bg-secondary);
+  box-sizing: border-box;
+  border: 3px solid rgba(0, 0, 0, 0.08);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  transform-origin: 50% 50%;
+  animation: spin 0.9s linear infinite;
+  will-change: transform;
 }
 
 /* ================================================================
@@ -1403,40 +1431,62 @@ textarea {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes fabPulse {
   0%, 100% { box-shadow: var(--shadow-fab); }
-  50% { box-shadow: 0 8px 30px rgba(76, 81, 191, 0.5); }
+  50% { box-shadow: 0 8px 30px rgba(250, 206, 29, 0.55); }
 }
 
 /* Logo divider — kept for nav compatibility */
 .logo-divider {
   width: 1px;
-  height: 20px;
-  background: var(--border-hover);
+  height: 24px;
+  background: var(--border-hover, #e5e7eb);
 }
 
 /* ================================================================
-   Navbar Logos (Tekgeminus & LMIA)
+   Navbar Logos (BizScan, JSGIF & JSGBNF)
    ================================================================ */
 .nav-logos-container {
   display: flex;
   align-items: center;
-  gap: 16px;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+}
+
+.nav-partner-logos {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .nav-logo-image {
-  height: 24px;
+  height: 54px;
   width: auto;
   object-fit: contain;
+  display: block;
 }
 
-.tek-logo {
-  height: 22px;
+.jsgif-logo {
+  height: 54px;
 }
 
-.lmia-logo {
-  height: 28px;
+.jsgbnf-logo {
+  height: 54px;
+}
+
+/* Prevent iOS zoom */
+input, textarea, select {
+  font-size: 16px !important;
+}
+body {
+  touch-action: manipulation;
 }

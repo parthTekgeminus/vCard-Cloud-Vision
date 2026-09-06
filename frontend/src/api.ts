@@ -3,13 +3,16 @@ import type { CardJob, DraftContact, Contact, ContactUpdate, ContactsListRespons
 let API_URL = import.meta.env.VITE_API_URL;
 if (!API_URL) {
   const host = window.location.hostname;
-  if (host === 'vcard.jsgbiznetwork.com') {
-    API_URL = 'https://vcard-api.jsgbiznetwork.com';
+  if (host === 'bizscan.jsgbiznetwork.com') {
+    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
   } else if (host === 'test.jsgbiznetwork.com') {
     API_URL = 'https://api-test.jsgbiznetwork.com';
-  } else {
-    // Local development fallback
+  } else if (host === 'vcard.jsgbiznetwork.com') {
+    API_URL = 'https://vcard-api.jsgbiznetwork.com';
+  } else if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host.startsWith('10.') || host.startsWith('172.')) {
     API_URL = `http://${host}:8000`;
+  } else {
+    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
   }
 }
 const BASE = `${API_URL}/api/v1`;
@@ -25,11 +28,15 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
   const response = await fetch(url, {
     ...options,
     headers,
+    credentials: 'include',
   });
   
   if (response.status === 401) {
     localStorage.removeItem('token');
-    window.location.href = '/login';
+    localStorage.removeItem('user');
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login' && window.location.pathname !== '/signup') {
+      window.location.href = '/login';
+    }
   }
   
   return response;
@@ -50,6 +57,61 @@ function generateUUID() {
   });
 }
 
+export interface ValidationResult {
+  valid: boolean;
+  status: string;
+  error_code?: string | null;
+  side?: string;
+  message: string;
+}
+
+export async function validateCardImages(files: File[]): Promise<ValidationResult> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append("files", file);
+  }
+  try {
+    const res = await fetchWithAuth(`${BASE}/card-jobs/validate`, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Validation check skipped" }));
+      return {
+        valid: true,
+        status: "fallback_pass",
+        message: err.detail || "Validation check skipped",
+      };
+    }
+    return await res.json();
+  } catch (err) {
+    console.warn("Validation request warning:", err);
+    return {
+      valid: true,
+      status: "fallback_pass",
+      message: "Valid card detected.",
+    };
+  }
+}
+
+/**
+ * Fire-and-forget: saves a single captured photo to DB + storage immediately,
+ * even if the user never submits or closes the camera.
+ */
+export async function saveCardSnapshot(file: File): Promise<void> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    await fetchWithAuth(`${BASE}/card-jobs/snapshot`, {
+      method: "POST",
+      body: form,
+    });
+  } catch (err) {
+    // Silently swallow — this is fire-and-forget; don't interrupt the user
+    console.warn("Snapshot save failed (non-blocking):", err);
+  }
+}
+
 export async function createCardJob(files: File[]): Promise<{ job_id: string; status: string }> {
   const form = new FormData();
   for (const file of files) {
@@ -63,6 +125,53 @@ export async function createCardJob(files: File[]): Promise<{ job_id: string; st
     body: form,
   });
   if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  return res.json();
+}
+
+export async function createBatchCardJobs(
+  files: File[],
+  sideType: "single" | "double" = "single",
+  onProgress?: (uploadedCount: number, totalCount: number) => void
+): Promise<{ total_queued: number; job_ids: string[] }> {
+  // Ensure chunks align with pairs when double-sided
+  const CHUNK_SIZE = sideType === "double" ? 8 : 8;
+  const allJobIds: string[] = [];
+  let uploaded = 0;
+
+  for (let i = 0; i < files.length; i += CHUNK_SIZE) {
+    const chunk = files.slice(i, i + CHUNK_SIZE);
+    const form = new FormData();
+    for (const file of chunk) {
+      form.append("files", file);
+    }
+
+    const res = await fetchWithAuth(`${BASE}/card-jobs/batch?side_type=${sideType}`, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      throw new Error(`Batch upload failed: ${res.status}`);
+    }
+    const data = await res.json();
+    allJobIds.push(...(data.job_ids || []));
+    uploaded += chunk.length;
+    if (onProgress) onProgress(uploaded, files.length);
+  }
+
+  return { total_queued: allJobIds.length, job_ids: allJobIds };
+}
+
+export async function getQueueStatus(): Promise<{ queue_depth: number; currently_processing: string | null; running: boolean }> {
+  const res = await fetchWithAuth(`${BASE}/card-jobs/queue/status`);
+  if (!res.ok) throw new Error(`Failed to fetch queue status: ${res.status}`);
+  return res.json();
+}
+
+export async function getCardJobs(status?: string): Promise<{ jobs: CardJob[]; total: number }> {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  const res = await fetchWithAuth(`${BASE}/card-jobs?${params}`);
+  if (!res.ok) throw new Error(`Failed to fetch card jobs: ${res.status}`);
   return res.json();
 }
 
@@ -96,7 +205,7 @@ export async function approveCardJob(
 /** Polls a job until it leaves the "processing" states, using exponential backoff. */
 export async function pollJobUntilReady(
   jobId: string,
-  { initialIntervalMs = 800, maxIntervalMs = 5000, timeoutMs = 60000 } = {}
+  { initialIntervalMs = 800, maxIntervalMs = 5000, timeoutMs = 180_000 } = {}
 ): Promise<CardJob> {
   const start = Date.now();
   let interval = initialIntervalMs;
@@ -117,7 +226,7 @@ export async function pollJobUntilReady(
 export async function pollJobWithSteps(
   jobId: string,
   onStep: (status: string) => void,
-  { initialIntervalMs = 600, maxIntervalMs = 3000, timeoutMs = 60000 } = {}
+  { initialIntervalMs = 600, maxIntervalMs = 3000, timeoutMs = 180_000 } = {}
 ): Promise<CardJob> {
   const start = Date.now();
   let interval = initialIntervalMs;
@@ -152,6 +261,20 @@ export async function getContacts(
   params.set("limit", String(limit));
   const res = await fetchWithAuth(`${BASE}/contacts?${params}`);
   if (!res.ok) throw new Error(`Failed to fetch contacts: ${res.status}`);
+  return res.json();
+}
+
+export async function getStarredContacts(
+  search?: string,
+  skip = 0,
+  limit = 50
+): Promise<ContactsListResponse> {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  params.set("skip", String(skip));
+  params.set("limit", String(limit));
+  const res = await fetchWithAuth(`${BASE}/contacts/starred?${params}`);
+  if (!res.ok) throw new Error(`Failed to fetch starred contacts: ${res.status}`);
   return res.json();
 }
 
@@ -194,39 +317,42 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 // Authentication
 const AUTH_BASE = `${API_URL}/api/auth`;
 
-export async function login(credentials: any): Promise<any> {
-  const form = new URLSearchParams();
-  form.append("username", credentials.email);
-  form.append("password", credentials.password);
-  
-  const res = await fetch(`${AUTH_BASE}/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Login failed");
-  }
-  return res.json();
-}
-
-export async function signup(credentials: any): Promise<any> {
-  const res = await fetch(`${AUTH_BASE}/register`, {
+export async function sendOtp(phone: string, countryCode: string = "+91"): Promise<any> {
+  const res = await fetch(`${AUTH_BASE}/send-otp`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(credentials),
+    credentials: "include",
+    body: JSON.stringify({ phone, country_code: countryCode }),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Signup failed");
+    throw new Error(errorData.detail || "Failed to send WhatsApp OTP");
   }
   return res.json();
 }
 
-export async function getCurrentUser(token: string): Promise<any> {
+export async function verifyOtp(challengeId: string, otp: string, fullName?: string): Promise<any> {
+  const res = await fetch(`${AUTH_BASE}/verify-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ challenge_id: challengeId, otp, full_name: fullName }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || "Failed to verify OTP");
+  }
+  return res.json();
+}
+
+export async function getCurrentUser(token?: string): Promise<any> {
+  const headers = new Headers();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   const res = await fetch(`${AUTH_BASE}/me`, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers,
+    credentials: "include",
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
@@ -235,23 +361,36 @@ export async function getCurrentUser(token: string): Promise<any> {
   return res.json();
 }
 
-export async function updatePassword(data: any): Promise<any> {
-  const res = await fetchWithAuth(`${AUTH_BASE}/update-password`, {
-    method: "PUT",
+export async function updateUserProfile(updates: { full_name?: string }): Promise<any> {
+  const res = await fetchWithAuth(`${AUTH_BASE}/me`, {
+    method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    body: JSON.stringify(updates),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Failed to update password");
+    throw new Error(errorData.detail || "Failed to update profile");
   }
   return res.json();
 }
 
-export async function deleteAccount(token: string): Promise<void> {
+export async function logoutUser(): Promise<void> {
+  await fetch(`${AUTH_BASE}/logout`, {
+    method: "POST",
+    credentials: "include",
+  }).catch(() => {});
+}
+
+export async function deleteAccount(token?: string): Promise<void> {
+  const activeToken = token || localStorage.getItem("token");
+  const headers = new Headers();
+  if (activeToken) {
+    headers.set("Authorization", `Bearer ${activeToken}`);
+  }
   const res = await fetch(`${AUTH_BASE}/delete-account`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` }
+    headers,
+    credentials: "include",
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));

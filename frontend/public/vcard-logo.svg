@@ -1,4 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <circle cx="50" cy="50" r="50" fill="#00c875"/>
-  <path d="M52 18 L32 55 L55 55 L50 82 L72 45 L48 45 Z" fill="#ffffff"/>
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#FACE1D"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity="0.15"/>
+    </filter>
+  </defs>
+  <!-- Background Badge -->
+  <rect x="4" y="4" width="92" height="92" rx="24" fill="url(#bgGrad)"/>
+  <rect x="4" y="4" width="92" height="92" rx="24" fill="none" stroke="#EAB308" stroke-width="2"/>
+  
+  <!-- Visiting Card Base -->
+  <g filter="url(#shadow)">
+    <rect x="18" y="24" width="64" height="52" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+    
+    <!-- Avatar / ID Photo -->
+    <circle cx="32" cy="40" r="7" fill="#FACE1D"/>
+    <circle cx="32" cy="38" r="3.5" fill="#FFFFFF"/>
+    <path d="M26.5 45 C27 41.5, 37 41.5, 37.5 45 Z" fill="#FFFFFF"/>
+    
+    <!-- Text Lines -->
+    <rect x="44" y="34" width="30" height="4.5" rx="2" fill="#1F2937"/>
+    <rect x="44" y="42" width="22" height="3.5" rx="1.5" fill="#6B7280"/>
+    
+    <!-- Contact Info Bars -->
+    <rect x="25" y="54" width="49" height="3" rx="1.5" fill="#9CA3AF"/>
+    <rect x="25" y="60" width="36" height="3" rx="1.5" fill="#D1D5DB"/>
+  </g>
 </svg>

@@ -1,7 +1,35 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { getContact, updateContact, deleteContact } from "../api";
-import type { Contact, ConfidenceLevel } from "../types";
+import type { Contact, ConfidenceLevel, ExtraField } from "../types";
+
+/** Human-readable labels for extra field keys. */
+const EXTRA_FIELD_LABELS: Record<string, string> = {
+  qualifications: "Qualifications",
+  blood_group: "Blood Group",
+  business_description: "Business Description",
+  tagline: "Tagline",
+  linkedin: "LinkedIn",
+  twitter: "Twitter / X",
+  instagram: "Instagram",
+  facebook: "Facebook",
+  whatsapp: "WhatsApp",
+  gst_number: "GST Number",
+  pan_number: "PAN Number",
+  tax_id: "Tax ID",
+  registration_number: "Registration No.",
+  services: "Services / Products",
+  certifications: "Certifications",
+  working_hours: "Working Hours",
+  payment_info: "Payment Info",
+};
+
+function humanizeKey(key: string): string {
+  if (EXTRA_FIELD_LABELS[key]) return EXTRA_FIELD_LABELS[key];
+  return key
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 function ConfidenceDot({ level }: { level: ConfidenceLevel }) {
   return (
@@ -14,17 +42,36 @@ function ConfidenceDot({ level }: { level: ConfidenceLevel }) {
 export default function ContactEdit() {
   const { contactId } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Mode state: 'view' vs 'edit'
+  const isInitialEdit = searchParams.get("mode") === "edit";
+  const [isEditing, setIsEditing] = useState<boolean>(isInitialEdit);
+
   const [contact, setContact] = useState<Contact | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDelete, setShowDelete] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [showCardScan, setShowCardScan] = useState(false);
+  const [newFieldKey, setNewFieldKey] = useState("");
+  const [newFieldValue, setNewFieldValue] = useState("");
+  const [showAddField, setShowAddField] = useState(false);
+
+  useEffect(() => {
+    setIsEditing(searchParams.get("mode") === "edit");
+  }, [searchParams]);
 
   useEffect(() => {
     if (!contactId) return;
     getContact(contactId)
-      .then(setContact)
+      .then((c) => {
+        setContact({
+          ...c,
+          extra_fields: c.extra_fields || {},
+        });
+      })
       .catch(() => setError("Contact not found"));
   }, [contactId]);
 
@@ -33,7 +80,7 @@ export default function ContactEdit() {
       <div className="empty-state">
         <div className="empty-icon"><i className="fa-solid fa-triangle-exclamation"></i></div>
         <h3>{error}</h3>
-        <button className="btn btn-primary" onClick={() => navigate("/contacts")}>
+        <button className="btn btn-primary" onClick={() => navigate("/cards")}>
           Back to Contacts
         </button>
       </div>
@@ -54,6 +101,39 @@ export default function ContactEdit() {
     setSaved(false);
   }
 
+  function updateExtraField(fieldKey: string, newValue: string) {
+    setContact((c) => {
+      if (!c) return c;
+      const updated = { ...(c.extra_fields || {}) };
+      if (updated[fieldKey]) {
+        updated[fieldKey] = { ...updated[fieldKey], value: newValue, source: "user" };
+      } else {
+        updated[fieldKey] = { value: newValue, confidence: 1, level: "high", evidence_ids: [], source: "user" };
+      }
+      return { ...c, extra_fields: updated };
+    });
+    setSaved(false);
+  }
+
+  function removeExtraField(fieldKey: string) {
+    setContact((c) => {
+      if (!c) return c;
+      const updated = { ...(c.extra_fields || {}) };
+      delete updated[fieldKey];
+      return { ...c, extra_fields: updated };
+    });
+    setSaved(false);
+  }
+
+  function handleAddCustomField() {
+    const cleanKey = newFieldKey.trim().toLowerCase().replace(/\s+/g, "_");
+    if (!cleanKey || !newFieldValue.trim()) return;
+    updateExtraField(cleanKey, newFieldValue.trim());
+    setNewFieldKey("");
+    setNewFieldValue("");
+    setShowAddField(false);
+  }
+
   async function onSave() {
     if (!contactId || !contact) return;
     setSaving(true);
@@ -66,8 +146,11 @@ export default function ContactEdit() {
         emails: contact.emails,
         websites: contact.websites,
         addresses: contact.addresses,
+        extra_fields: contact.extra_fields || {},
       });
       setSaved(true);
+      setIsEditing(false);
+      setSearchParams({});
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed.");
@@ -80,23 +163,352 @@ export default function ContactEdit() {
     if (!contactId) return;
     try {
       await deleteContact(contactId);
-      navigate("/contacts");
+      navigate("/cards", { replace: true });
     } catch {
       setError("Delete failed.");
     }
   }
 
+  const extraFieldKeys = Object.keys(contact.extra_fields || {});
+  const hasExtraFields = extraFieldKeys.length > 0;
+  const hasCardImage = Boolean(contact.source?.front_image_url || contact.source?.back_image_url);
+
+  const name = contact.person?.display_name || "Unknown Contact";
+  const company = contact.organization?.name || "";
+  const jobTitle = contact.organization?.job_title || "";
+  const department = contact.organization?.department || "";
+  const initials = name
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
+  // ═════════════════════════════════════════════════════════════════
+  // VIEW-ONLY MODE
+  // ═════════════════════════════════════════════════════════════════
+  if (!isEditing) {
+    return (
+      <div className="review" style={{ maxWidth: "680px", margin: "0 auto", padding: "16px 16px 120px" }}>
+        {/* Top Navigation & Actions */}
+        <div className="page-header" style={{ padding: 0, marginBottom: "20px" }}>
+          <div>
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate("/cards")}>
+              <i className="fa-solid fa-arrow-left" /> Back
+            </button>
+          </div>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setIsEditing(true);
+                setSearchParams({ mode: "edit" });
+              }}
+              style={{
+                borderRadius: "10px",
+                background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
+                color: "#78350f",
+                fontWeight: 700,
+              }}
+            >
+              <i className="fa-solid fa-pen" /> Edit
+            </button>
+            <button className="btn btn-danger btn-sm" onClick={() => setShowDelete(true)} style={{ borderRadius: "10px" }}>
+              <i className="fa-solid fa-trash" /> Delete
+            </button>
+          </div>
+        </div>
+
+        {showDelete && (
+          <div className="inline-confirm" style={{ marginBottom: "16px" }}>
+            <p>Are you sure you want to delete this contact?</p>
+            <div className="delete-actions">
+              <button className="btn btn-danger btn-sm" onClick={onDelete}>
+                Yes, Delete
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowDelete(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {saved && (
+          <div style={{ background: "rgba(16, 185, 129, 0.12)", color: "#059669", padding: "12px 16px", borderRadius: "12px", marginBottom: "16px", fontWeight: 600, display: "flex", alignItems: "center", gap: "8px" }}>
+            <i className="fa-solid fa-circle-check" /> Changes saved successfully!
+          </div>
+        )}
+
+        {/* Profile Card Summary Header */}
+        <div
+          style={{
+            background: "#ffffff",
+            borderRadius: "24px",
+            padding: "28px 24px",
+            boxShadow: "0 4px 20px rgba(0,0,0,0.05)",
+            border: "1px solid var(--border-color, #e5e7eb)",
+            textAlign: "center",
+            marginBottom: "20px",
+          }}
+        >
+          {/* Avatar / Logo */}
+          <div style={{ margin: "0 auto 16px", width: "80px", height: "80px" }}>
+            {contact.logo_url && !logoError ? (
+              <img
+                src={contact.logo_url}
+                alt="Logo"
+                style={{
+                  width: "80px",
+                  height: "80px",
+                  borderRadius: "50%",
+                  objectFit: "contain",
+                  background: "#ffffff",
+                  border: "3px solid #f3f4f6",
+                  boxShadow: "0 4px 14px rgba(0,0,0,0.08)",
+                }}
+                onError={() => setLogoError(true)}
+              />
+            ) : (
+              <div
+                style={{
+                  width: "80px",
+                  height: "80px",
+                  borderRadius: "50%",
+                  background: "linear-gradient(135deg, #7c3aed, #4f46e5)",
+                  color: "#ffffff",
+                  fontSize: "1.75rem",
+                  fontWeight: 800,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  boxShadow: "0 4px 16px rgba(124, 58, 237, 0.25)",
+                }}
+              >
+                {initials}
+              </div>
+            )}
+          </div>
+
+          <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--text-primary, #111827)", margin: "0 0 6px", letterSpacing: "-0.02em" }}>
+            {name}
+          </h1>
+
+          {jobTitle && (
+            <p style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--text-secondary, #4b5563)", margin: "0 0 4px" }}>
+              {jobTitle}
+            </p>
+          )}
+
+          {company && (
+            <p style={{ fontSize: "0.9rem", color: "var(--accent-secondary, #7c3aed)", fontWeight: 700, margin: "0 0 6px" }}>
+              <i className="fa-solid fa-building" style={{ marginRight: "6px", opacity: 0.8 }} />
+              {company} {department ? `• ${department}` : ""}
+            </p>
+          )}
+        </div>
+
+        {/* Contact Methods List */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "20px" }}>
+          {/* Phones */}
+          {contact.phones?.length > 0 && (
+            <div style={{ background: "#ffffff", borderRadius: "18px", padding: "16px 20px", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-tertiary, #9ca3af)", letterSpacing: "0.05em", marginBottom: "8px" }}>
+                Phone Numbers
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {contact.phones.map((p, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <a
+                      href={`tel:${p.raw}`}
+                      style={{ color: "var(--text-primary, #111827)", fontWeight: 600, fontSize: "0.95rem", textDecoration: "none", display: "flex", alignItems: "center", gap: "10px" }}
+                    >
+                      <i className="fa-solid fa-phone" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
+                      {p.raw}
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Emails */}
+          {contact.emails?.length > 0 && (
+            <div style={{ background: "#ffffff", borderRadius: "18px", padding: "16px 20px", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-tertiary, #9ca3af)", letterSpacing: "0.05em", marginBottom: "8px" }}>
+                Email Addresses
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {contact.emails.map((e, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <a
+                      href={`mailto:${e.value}`}
+                      style={{ color: "var(--text-primary, #111827)", fontWeight: 600, fontSize: "0.95rem", textDecoration: "none", display: "flex", alignItems: "center", gap: "10px" }}
+                    >
+                      <i className="fa-solid fa-envelope" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
+                      {e.value}
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Websites */}
+          {contact.websites?.length > 0 && (
+            <div style={{ background: "#ffffff", borderRadius: "18px", padding: "16px 20px", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-tertiary, #9ca3af)", letterSpacing: "0.05em", marginBottom: "8px" }}>
+                Websites & Links
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {contact.websites.map((w, i) => {
+                  const url = w.normalized || (w.raw.startsWith("http") ? w.raw : `https://${w.raw}`);
+                  return (
+                    <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: "#2563eb", fontWeight: 600, fontSize: "0.95rem", textDecoration: "none", display: "flex", alignItems: "center", gap: "10px" }}
+                      >
+                        <i className="fa-solid fa-globe" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
+                        {w.raw}
+                      </a>
+                      <i className="fa-solid fa-arrow-up-right-from-square" style={{ color: "var(--text-tertiary, #9ca3af)", fontSize: "0.8rem" }} />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Addresses */}
+          {contact.addresses?.length > 0 && (
+            <div style={{ background: "#ffffff", borderRadius: "18px", padding: "16px 20px", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-tertiary, #9ca3af)", letterSpacing: "0.05em", marginBottom: "8px" }}>
+                Address
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {contact.addresses.map((a, i) => {
+                  const fullAddress = (a.display_lines || []).filter(Boolean).join(", ");
+                  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress)}`;
+
+                  return (
+                    <a
+                      key={i}
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                        color: "var(--text-primary, #111827)",
+                        fontSize: "0.9rem",
+                        lineHeight: 1.5,
+                        textDecoration: "none",
+                        padding: "6px 8px",
+                        margin: "0 -8px",
+                        borderRadius: "10px",
+                        transition: "background 0.15s ease",
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-secondary, #f9fafb)")}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                      title="Open in Google Maps"
+                    >
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                        <i className="fa-solid fa-location-dot" style={{ color: "#7c3aed", marginTop: "3px", fontSize: "0.95rem", flexShrink: 0 }} />
+                        <div style={{ whiteSpace: "pre-line" }}>
+                          {a.display_lines?.join("\n") || "Address details not available"}
+                        </div>
+                      </div>
+                      <i className="fa-solid fa-arrow-up-right-from-square" style={{ color: "var(--text-tertiary, #9ca3af)", fontSize: "0.8rem", marginTop: "4px", flexShrink: 0 }} />
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Extra Fields (Metadata) */}
+          {hasExtraFields && (
+            <div style={{ background: "#ffffff", borderRadius: "18px", padding: "16px 20px", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-tertiary, #9ca3af)", letterSpacing: "0.05em", marginBottom: "12px", display: "flex", alignItems: "center", gap: "6px" }}>
+                <i className="fa-solid fa-sparkles" style={{ color: "#7c3aed" }} /> Additional Card Details
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                {extraFieldKeys.map((key) => {
+                  const field = contact.extra_fields?.[key];
+                  if (!field || !field.value) return null;
+                  return (
+                    <div key={key} style={{ background: "var(--bg-secondary, #f9fafb)", borderRadius: "12px", padding: "10px 14px", border: "1px solid var(--border-color, #f3f4f6)" }}>
+                      <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "2px" }}>
+                        {humanizeKey(key)}
+                      </div>
+                      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text-primary, #111827)", wordBreak: "break-word" }}>
+                        {field.value}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Original Card Scans Accordion */}
+        {hasCardImage && (
+          <div style={{ marginBottom: "20px" }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowCardScan(!showCardScan)}
+              style={{ width: "100%", justifyContent: "center", gap: "8px", background: "#ffffff", borderRadius: "16px", padding: "12px", border: "1px solid var(--border-color, #e5e7eb)" }}
+            >
+              <i className="fa-solid fa-id-card" style={{ color: "#7c3aed" }} />
+              {showCardScan ? "Hide Original Card Photos" : "View Original Visiting Card Photos"}
+            </button>
+
+            {showCardScan && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
+                {contact.source?.front_image_url && (
+                  <div style={{ borderRadius: "16px", overflow: "hidden", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 4px 12px rgba(0,0,0,0.06)" }}>
+                    <img src={contact.source.front_image_url} alt="Card Front" style={{ width: "100%", height: "auto", display: "block" }} />
+                  </div>
+                )}
+                {contact.source?.back_image_url && (
+                  <div style={{ borderRadius: "16px", overflow: "hidden", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 4px 12px rgba(0,0,0,0.06)" }}>
+                    <img src={contact.source.back_image_url} alt="Card Back" style={{ width: "100%", height: "auto", display: "block" }} />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ═════════════════════════════════════════════════════════════════
+  // EDIT MODE
+  // ═════════════════════════════════════════════════════════════════
   return (
     <div className="review">
       <div className="page-header">
         <div>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/contacts")}>
-            <i className="fa-solid fa-arrow-left"></i> Back
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              setIsEditing(false);
+              setSearchParams({});
+            }}
+          >
+            <i className="fa-solid fa-arrow-left" /> Cancel Edit
           </button>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em' }}>Edit Contact</h1>
+          <h1 style={{ fontSize: "1.75rem", fontWeight: 800, letterSpacing: "-0.03em" }}>Edit Contact</h1>
         </div>
         <button className="btn btn-danger btn-sm" onClick={() => setShowDelete(true)}>
-          <i className="fa-solid fa-trash"></i> Delete
+          <i className="fa-solid fa-trash" /> Delete
         </button>
       </div>
 
@@ -114,19 +526,49 @@ export default function ContactEdit() {
         </div>
       )}
 
+      {/* Card Photo Preview Section if available */}
+      {hasCardImage && (
+        <div style={{ marginBottom: "16px" }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowCardScan(!showCardScan)}
+            style={{ width: "100%", justifyContent: "center", gap: "8px", background: "var(--bg-secondary)", borderRadius: "12px", padding: "10px" }}
+          >
+            <i className="fa-solid fa-id-card" />
+            {showCardScan ? "Hide Card Scans" : "View Original Card Scans"}
+          </button>
+
+          {showCardScan && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
+              {contact.source?.front_image_url && (
+                <div style={{ borderRadius: "12px", overflow: "hidden", border: "1px solid var(--border)" }}>
+                  <img src={contact.source.front_image_url} alt="Card Front" style={{ width: "100%", height: "auto", display: "block" }} />
+                </div>
+              )}
+              {contact.source?.back_image_url && (
+                <div style={{ borderRadius: "12px", overflow: "hidden", border: "1px solid var(--border)" }}>
+                  <img src={contact.source.back_image_url} alt="Card Back" style={{ width: "100%", height: "auto", display: "block" }} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <section className="field-group">
         {contact.logo_url && (
           <div className="flex justify-center mb-6 mt-2">
             <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg bg-gray-50 flex items-center justify-center text-gray-400">
               {!logoError ? (
-                <img 
-                  src={contact.logo_url} 
-                  alt="Extracted Logo" 
+                <img
+                  src={contact.logo_url}
+                  alt="Extracted Logo"
                   className="w-full h-full object-contain"
                   onError={() => setLogoError(true)}
                 />
               ) : (
-                <i className="fa-solid fa-image text-3xl"></i>
+                <i className="fa-solid fa-image text-3xl" />
               )}
             </div>
           </div>
@@ -134,10 +576,10 @@ export default function ContactEdit() {
 
         <label>
           <span className="field-label">
-            Name <ConfidenceDot level={contact.person.level} />
+            Name <ConfidenceDot level={contact.person?.level || "high"} />
           </span>
           <input
-            value={contact.person.display_name ?? ""}
+            value={contact.person?.display_name ?? ""}
             onChange={(e) =>
               update("person", { ...contact.person, display_name: e.target.value, source: "user" })
             }
@@ -146,10 +588,10 @@ export default function ContactEdit() {
 
         <label>
           <span className="field-label">
-            Job title <ConfidenceDot level={contact.organization.level} />
+            Job title <ConfidenceDot level={contact.organization?.level || "high"} />
           </span>
           <input
-            value={contact.organization.job_title ?? ""}
+            value={contact.organization?.job_title ?? ""}
             onChange={(e) =>
               update("organization", { ...contact.organization, job_title: e.target.value, source: "user" })
             }
@@ -158,10 +600,10 @@ export default function ContactEdit() {
 
         <label>
           <span className="field-label">
-            Company <ConfidenceDot level={contact.organization.level} />
+            Company <ConfidenceDot level={contact.organization?.level || "high"} />
           </span>
           <input
-            value={contact.organization.name ?? ""}
+            value={contact.organization?.name ?? ""}
             onChange={(e) =>
               update("organization", { ...contact.organization, name: e.target.value, source: "user" })
             }
@@ -171,7 +613,7 @@ export default function ContactEdit() {
         <label>
           <span className="field-label">Department</span>
           <input
-            value={contact.organization.department ?? ""}
+            value={contact.organization?.department ?? ""}
             onChange={(e) =>
               update("organization", { ...contact.organization, department: e.target.value, source: "user" })
             }
@@ -181,7 +623,7 @@ export default function ContactEdit() {
 
       <RepeatedList
         title="Phone numbers"
-        items={contact.phones}
+        items={contact.phones || []}
         render={(item, i) => (
           <input
             value={item.raw}
@@ -192,7 +634,7 @@ export default function ContactEdit() {
             }}
           />
         )}
-        level={(item) => item.level}
+        level={(item) => item.level || "high"}
         onRemove={(i) => update("phones", contact.phones.filter((_, idx) => idx !== i))}
         onAdd={() =>
           update("phones", [
@@ -204,7 +646,7 @@ export default function ContactEdit() {
 
       <RepeatedList
         title="Emails"
-        items={contact.emails}
+        items={contact.emails || []}
         render={(item, i) => (
           <input
             value={item.value}
@@ -215,7 +657,7 @@ export default function ContactEdit() {
             }}
           />
         )}
-        level={(item) => item.level}
+        level={(item) => item.level || "high"}
         onRemove={(i) => update("emails", contact.emails.filter((_, idx) => idx !== i))}
         onAdd={() =>
           update("emails", [
@@ -227,7 +669,7 @@ export default function ContactEdit() {
 
       <RepeatedList
         title="Websites"
-        items={contact.websites}
+        items={contact.websites || []}
         render={(item, i) => (
           <input
             value={item.raw}
@@ -238,7 +680,7 @@ export default function ContactEdit() {
             }}
           />
         )}
-        level={(item) => item.level}
+        level={(item) => item.level || "high"}
         onRemove={(i) => update("websites", contact.websites.filter((_, idx) => idx !== i))}
         onAdd={() =>
           update("websites", [
@@ -250,10 +692,10 @@ export default function ContactEdit() {
 
       <RepeatedList
         title="Addresses"
-        items={contact.addresses}
+        items={contact.addresses || []}
         render={(item, i) => (
           <textarea
-            value={item.display_lines.join("\n")}
+            value={item.display_lines?.join("\n") || ""}
             onChange={(e) => {
               const next = [...contact.addresses];
               next[i] = { ...item, display_lines: e.target.value.split("\n"), source: "user" };
@@ -261,7 +703,7 @@ export default function ContactEdit() {
             }}
           />
         )}
-        level={(item) => item.level}
+        level={(item) => item.level || "high"}
         onRemove={(i) => update("addresses", contact.addresses.filter((_, idx) => idx !== i))}
         onAdd={() =>
           update("addresses", [
@@ -271,10 +713,115 @@ export default function ContactEdit() {
         }
       />
 
-      {error && <p className="error-text">{error}</p>}
-      {saved && <p className="success-text"><i className="fa-solid fa-check"></i> Changes saved successfully</p>}
+      {/* ── Detected Fields / Extra Fields Section ── */}
+      <section className="field-group extra-fields-section">
+        <h2 className="group-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            background: "linear-gradient(135deg, rgba(76, 81, 191, 0.1), rgba(0, 188, 212, 0.1))",
+            padding: "4px 12px",
+            borderRadius: "var(--radius-full)",
+            fontSize: "0.7rem",
+            fontWeight: 700,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+            color: "var(--accent)",
+          }}>
+            <i className="fa-solid fa-sparkles" style={{ fontSize: "0.65rem" }} />
+            New Fields Detected
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowAddField(!showAddField)}
+            style={{ fontSize: "0.8rem", padding: "2px 8px" }}
+          >
+            {showAddField ? "Cancel" : "+ Add field"}
+          </button>
+        </h2>
 
-      <button className="btn btn-primary btn-wide" onClick={onSave} disabled={saving}>
+        {showAddField && (
+          <div style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            padding: "12px",
+            background: "var(--bg-secondary)",
+            borderRadius: "12px",
+            marginBottom: "12px"
+          }}>
+            <input
+              placeholder="Field name (e.g. Qualifications, LinkedIn, Tagline)"
+              value={newFieldKey}
+              onChange={(e) => setNewFieldKey(e.target.value)}
+            />
+            <input
+              placeholder="Field value"
+              value={newFieldValue}
+              onChange={(e) => setNewFieldValue(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleAddCustomField}
+              disabled={!newFieldKey.trim() || !newFieldValue.trim()}
+              style={{ alignSelf: "flex-end" }}
+            >
+              Add Field
+            </button>
+          </div>
+        )}
+
+        {hasExtraFields ? (
+          extraFieldKeys.map((key) => {
+            const field = contact.extra_fields?.[key];
+            if (!field) return null;
+            return (
+              <div key={key} className="repeated-row">
+                <ConfidenceDot level={field.level || "high"} />
+                <div style={{ flex: 1 }}>
+                  <div style={{
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    color: "var(--text-secondary)",
+                    marginBottom: 4,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}>
+                    {humanizeKey(key)}
+                  </div>
+                  <input
+                    value={field.value ?? ""}
+                    onChange={(e) => updateExtraField(key, e.target.value)}
+                  />
+                </div>
+                <button
+                  className="btn-icon"
+                  onClick={() => removeExtraField(key)}
+                  aria-label={`Remove ${humanizeKey(key)}`}
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+            );
+          })
+        ) : (
+          !showAddField && (
+            <p className="subtle" style={{ fontSize: "0.85rem", margin: "4px 0 8px" }}>
+              No extra fields detected. Click "+ Add field" to add custom metadata.
+            </p>
+          )
+        )}
+      </section>
+
+      {error && <p className="error-text">{error}</p>}
+
+      <button className="btn btn-primary btn-wide" onClick={onSave} disabled={saving} style={{ marginTop: "24px" }}>
         {saving ? "Saving…" : "Save Changes"}
       </button>
     </div>
@@ -283,6 +830,7 @@ export default function ContactEdit() {
 
 function RepeatedList<T>({
   title,
+  itemName,
   items,
   render,
   level,
@@ -290,12 +838,15 @@ function RepeatedList<T>({
   onAdd,
 }: {
   title: string;
+  itemName?: string;
   items: T[];
   render: (item: T, i: number) => React.ReactNode;
   level: (item: T) => ConfidenceLevel;
   onRemove: (i: number) => void;
   onAdd: () => void;
 }) {
+  const singular = itemName || (title.toLowerCase() === "addresses" ? "address" : title.endsWith("s") ? title.slice(0, -1).toLowerCase() : title.toLowerCase());
+
   return (
     <section className="field-group">
       <h2 className="group-title">{title}</h2>
@@ -303,13 +854,13 @@ function RepeatedList<T>({
         <div className="repeated-row" key={i}>
           <ConfidenceDot level={level(item)} />
           {render(item, i)}
-          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${title.slice(0, -1)}`}>
-            <i className="fa-solid fa-xmark"></i>
+          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${singular}`}>
+            <i className="fa-solid fa-xmark" />
           </button>
         </div>
       ))}
       <button className="btn btn-ghost btn-sm" onClick={onAdd}>
-        + Add {title.slice(0, -1).toLowerCase()}
+        + Add {singular}
       </button>
     </section>
   );

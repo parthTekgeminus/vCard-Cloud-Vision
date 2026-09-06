@@ -40,17 +40,15 @@ export default function Review() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [imgSize, setImgSize] = useState({ width: 0, height: 0 });
   const [logoError, setLogoError] = useState(false);
-
+  const [isRotatingLogo, setIsRotatingLogo] = useState(false);
 
   useEffect(() => {
     if (!jobId) return;
     getCardJob(jobId).then((job) => setContact(job.draft_contact));
   }, [jobId]);
 
-  if (!contact) return <div className="page-loading"><div className="spinner" /><p>Loading draft…</p></div>;
+  if (!contact) return <div className="page-loading"><div className="spinner" /><p>Loading contact form…</p></div>;
 
   function update<K extends keyof DraftContact>(key: K, value: DraftContact[K]) {
     setContact((c) => (c ? { ...c, [key]: value } : c));
@@ -59,11 +57,15 @@ export default function Review() {
   function updateExtraField(fieldKey: string, newValue: string) {
     setContact((c) => {
       if (!c) return c;
-      const updated = { ...c.extra_fields };
-      if (updated[fieldKey]) {
-        updated[fieldKey] = { ...updated[fieldKey], value: newValue, source: "user" };
-      }
-      return { ...c, extra_fields: updated };
+      const current = c.extra_fields?.[fieldKey];
+      if (!current) return c;
+      return {
+        ...c,
+        extra_fields: {
+          ...c.extra_fields,
+          [fieldKey]: { ...current, value: newValue },
+        },
+      };
     });
   }
 
@@ -88,7 +90,7 @@ export default function Review() {
       }
       setSaved(true);
       // Navigate to dashboard after a brief delay
-      setTimeout(() => navigate("/"), 1500);
+      setTimeout(() => navigate("/"), 1200);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Save failed.");
     } finally {
@@ -103,85 +105,17 @@ export default function Review() {
     } catch (err) {
       console.error("Failed to delete draft:", err);
     }
-    navigate("/scan");
+    navigate("/", { replace: true });
   }
 
   if (saved) {
     return (
       <div className="saved-state">
-        <div className="saved-icon"><i className="text-green-600 fa-solid fa-check"></i></div>
+        <div className="saved-icon" style={{ background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed" }}>
+          <i className="fa-solid fa-check"></i>
+        </div>
         <h1>Contact saved!</h1>
         <p className="subtle">Redirecting to dashboard…</p>
-      </div>
-    );
-  }
-
-  if (!showForm && contact.source?.front_image_base64) {
-    return (
-      <div className="review">
-        <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em' }}>Review Detected Details</h1>
-        <p className="subtle">Verify the extracted fields and logos below.</p>
-
-        <div style={{ position: 'relative', display: 'inline-block', width: '100%', maxWidth: '600px', margin: '0 auto', overflow: 'hidden', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
-          <img
-            src={`data:image/jpeg;base64,${contact.source.front_image_base64}`}
-            style={{ width: '100%', height: 'auto', display: 'block' }}
-            alt="Card with bounding boxes"
-            onLoad={(e) => {
-              setImgSize({
-                width: e.currentTarget.naturalWidth,
-                height: e.currentTarget.naturalHeight
-              });
-            }}
-          />
-          {imgSize.width > 0 && (
-            <svg
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%',
-                height: '100%',
-                pointerEvents: 'none',
-                overflow: 'visible'
-              }}
-              viewBox={`0 0 ${imgSize.width} ${imgSize.height}`}
-              preserveAspectRatio="none"
-            >
-              {contact.source.bounding_boxes?.map((box, idx) => {
-                let color = '#FF3B30'; // red (low)
-                if (box.confidence >= 0.85) color = '#34C759'; // green (high)
-                else if (box.confidence >= 0.55) color = '#FFCC00'; // yellow (medium)
-
-                if (box.type === 'logo') {
-                  color = '#007AFF'; // blue for logo
-                }
-
-                // Map vertices into the SVG polygon points format: "x1,y1 x2,y2 ..."
-                const points = box.vertices.map(v => `${v[0]},${v[1]}`).join(' ');
-
-                return (
-                  <polygon
-                    key={idx}
-                    points={points}
-                    fill={`${color}1A`}
-                    stroke={color}
-                    strokeWidth={Math.max(1, imgSize.width / 800)}
-                  />
-                );
-              })}
-            </svg>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '24px' }}>
-          <button className="btn btn-ghost btn-wide" onClick={onRetake}>
-            Retake
-          </button>
-          <button className="btn btn-primary btn-wide" onClick={() => setShowForm(true)}>
-            Approve details
-          </button>
-        </div>
       </div>
     );
   }
@@ -190,23 +124,53 @@ export default function Review() {
   const hasExtraFields = extraFieldKeys.length > 0;
 
 
+
+  const handleRotateLogo = () => {
+    if (!contact?.logo_url || isRotatingLogo) return;
+    setIsRotatingLogo(true);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        // Swap dimensions for 90-degree clockwise rotation
+        canvas.width = img.height;
+        canvas.height = img.width;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate((90 * Math.PI) / 180);
+          ctx.drawImage(img, -img.width / 2, -img.height / 2);
+          const rotatedDataUrl = canvas.toDataURL("image/png");
+          setContact((c) => (c ? { ...c, logo_url: rotatedDataUrl } : c));
+        }
+      } catch (err) {
+        console.error("Failed to rotate logo:", err);
+      } finally {
+        setIsRotatingLogo(false);
+      }
+    };
+    img.onerror = () => setIsRotatingLogo(false);
+    img.src = contact.logo_url;
+  };
+
   return (
     <div className="review">
       <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em' }}>Review Contact</h1>
       <p className="subtle">Low-confidence fields are marked — check those first.</p>
 
       {contact.logo_url && (
-        <div className="flex justify-center mb-6 mt-4">
-          <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg bg-gray-50 flex items-center justify-center text-gray-400">
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: "20px", marginTop: "12px", gap: "8px" }}>
+          <div style={{ width: "96px", height: "96px", borderRadius: "50%", overflow: "hidden", border: "3px solid #ffffff", boxShadow: "0 8px 24px rgba(0,0,0,0.12)", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center" }}>
             {!logoError ? (
               <img
                 src={contact.logo_url}
                 alt="Extracted Logo"
-                className="w-full h-full object-contain"
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
                 onError={() => setLogoError(true)}
               />
             ) : (
-              <i className="fa-solid fa-image text-3xl"></i>
+              <i className="fa-solid fa-image" style={{ fontSize: "28px", color: "#94a3b8" }}></i>
             )}
           </div>
         </div>
@@ -436,15 +400,33 @@ export default function Review() {
 
       {saveError && <p className="error-text">{saveError}</p>}
 
-      <button className="btn btn-primary btn-wide" onClick={onSave} disabled={saving}>
-        {saving ? "Saving…" : "Save contact"}
-      </button>
+      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "12px", marginTop: "24px" }}>
+        <button
+          type="button"
+          className="btn btn-danger flex justify-center"
+          onClick={onRetake}
+          disabled={saving}
+          style={{ flex: 1, borderRadius: "14px", padding: "14px", fontWeight: 600 }}
+        >
+          <i className="fa-solid fa-trash-can" /> Discard
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary flex justify-center"
+          onClick={onSave}
+          disabled={saving}
+          style={{ flex: 1, borderRadius: "14px", padding: "14px", fontWeight: 700 }}
+        >
+          {saving ? "Saving…" : "Save Contact"}
+        </button>
+      </div>
     </div>
   );
 }
 
 function RepeatedList<T>({
   title,
+  itemName,
   items,
   render,
   level,
@@ -452,12 +434,15 @@ function RepeatedList<T>({
   onAdd,
 }: {
   title: string;
+  itemName?: string;
   items: T[];
   render: (item: T, i: number) => React.ReactNode;
   level: (item: T) => ConfidenceLevel;
   onRemove: (i: number) => void;
   onAdd: () => void;
 }) {
+  const singular = itemName || (title.toLowerCase() === "addresses" ? "address" : title.endsWith("s") ? title.slice(0, -1).toLowerCase() : title.toLowerCase());
+
   return (
     <section className="field-group">
       <h2 className="group-title">{title}</h2>
@@ -465,13 +450,13 @@ function RepeatedList<T>({
         <div className="repeated-row" key={i}>
           <ConfidenceDot level={level(item)} />
           {render(item, i)}
-          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${title.slice(0, -1)}`}>
+          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${singular}`}>
             <i className="fa-solid fa-xmark"></i>
           </button>
         </div>
       ))}
       <button className="btn btn-ghost btn-sm" onClick={onAdd}>
-        + Add {title.slice(0, -1).toLowerCase()}
+        + Add {singular}
       </button>
     </section>
   );

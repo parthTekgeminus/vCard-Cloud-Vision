@@ -1,30 +1,26 @@
-import { useState, useRef } from "react";
-import { Outlet, NavLink, useLocation, Navigate, useNavigate } from "react-router-dom";
-import { useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { Outlet, NavLink, useLocation, useNavigate, Navigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "./context/AuthContext";
+import { useOfflineSync } from "./hooks/useOfflineSync";
+
+type ScanAction = "camera" | "upload";
 
 export default function App() {
-  const [fabOpen, setFabOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [scanMenuOpen, setScanMenuOpen] = useState(false);
+  const [uploadToastVisible, setUploadToastVisible] = useState(false);
+  const { isOnline, offlineCount } = useOfflineSync();
+
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
-  
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const photosInputRef = useRef<HTMLInputElement>(null);
+  const { isAuthenticated, isLoading } = useAuth();
 
-  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-      navigate('/scan', { state: { files } });
-    }
-    e.target.value = '';
-  };
+  // Hidden native file input refs for iOS direct trusted gesture invocation
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  // Close menus on route change
+  // Close scan menu on route change
   useEffect(() => {
-    setFabOpen(false);
-    setUserMenuOpen(false);
+    setScanMenuOpen(false);
   }, [location]);
 
   if (isLoading) {
@@ -35,165 +31,268 @@ export default function App() {
     );
   }
 
-  if (!isAuthenticated) {
+  const isDevAuthBypass =
+    import.meta.env.VITE_DEV_AUTH_BYPASS === "true" ||
+    import.meta.env.DEV_AUTH_BYPASS === "true";
+
+  if (!isAuthenticated && !isDevAuthBypass) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
-  const userInitial = user?.full_name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || 'U';
+  const handleSelectAction = (action: ScanAction) => {
+    setScanMenuOpen(false);
 
-  // Determine active tab
-  const isHome = location.pathname === '/';
-  const isContacts = location.pathname.startsWith('/contacts');
-  const isScan = location.pathname === '/scan';
+    if (action === "camera") {
+      navigate("/scan", { state: { mode: "camera" } });
+    } else {
+      // Show brief toast hint, then open file picker
+      setUploadToastVisible(true);
+      setTimeout(() => setUploadToastVisible(false), 3000);
+      uploadInputRef.current?.click();
+    }
+  };
+
+  const handleUploadSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadToastVisible(false);
+    const rawFiles = Array.from(e.target.files || []);
+    if (rawFiles.length >= 1) {
+      // Silently enforce max 2 images — take the first 2, ignore the rest
+      const files = rawFiles.slice(0, 2);
+      navigate('/scan', { state: { mode: "upload", uploadedFiles: files } });
+    }
+    e.target.value = "";
+  };
+
+  const isOnScanRoute = location.pathname === '/scan';
 
   return (
     <div className="app-layout">
-      {/* Top Bar */}
-      <header className="app-top-bar">
-        <div className="nav-logos-container">
-          <div className="top-bar-badge">
-            <i className="fa-solid fa-bolt"></i>
-            vCard
-          </div>
-          <img src={`${import.meta.env.BASE_URL}tekgeminus-logo.svg`} alt="Tekgeminus" className="nav-logo-image tek-logo" />
-          <div className="logo-divider"></div>
-          <img src={`${import.meta.env.BASE_URL}lmia-logo.png`} alt="LMIA" className="nav-logo-image lmia-logo" />
-        </div>
-        <div className="top-bar-right">
-          <div
-            className="top-bar-avatar"
-            onClick={() => setUserMenuOpen(!userMenuOpen)}
+      {/* Discreet Global Offline Banner */}
+      <AnimatePresence>
+        {!isOnline && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            style={{
+              background: "#0f172a",
+              color: "#ffffff",
+              padding: "7px 16px",
+              fontSize: "0.8rem",
+              fontWeight: 700,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
+              zIndex: 999,
+              position: "sticky",
+              top: 0,
+              overflow: "hidden",
+            }}
           >
-            {userInitial}
-          </div>
-        </div>
-      </header>
+            <i className="fa-solid fa-cloud-slash" style={{ color: "#f87171", fontSize: "0.85rem" }} />
+            <span>
+              Offline Mode {offlineCount > 0 ? `(${offlineCount} ${offlineCount === 1 ? "card" : "cards"} queued)` : "— Scans will be saved locally"}
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* User Menu Dropdown */}
-      {userMenuOpen && (
-        <>
-          <div className="user-menu-backdrop" onClick={() => setUserMenuOpen(false)} />
-          <div className="user-menu-dropdown">
-            <div className="user-menu-header">
-              <div className="user-menu-name">{user?.full_name || 'User'}</div>
-              <div className="user-menu-email">{user?.email}</div>
+      {/* Top Bar — hidden on full-screen scanner */}
+      {!isOnScanRoute && (
+        <header className="app-top-bar">
+          <div className="nav-logos-container">
+            <div className="top-bar-badge">
+              <i className="fa-solid fa-id-card"></i>
+              BizScan
             </div>
-            <button
-              className="user-menu-item danger"
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
-            >
-              <i className="fa-solid fa-arrow-right-from-bracket"></i>
-              Sign Out
-            </button>
+            <div className="nav-partner-logos">
+              <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" className="nav-logo-image jsgif-logo" />
+              <div className="logo-divider"></div>
+              <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" className="nav-logo-image jsgbnf-logo" />
+            </div>
           </div>
-        </>
+        </header>
       )}
 
       {/* Main Content */}
-      <main className="app-main-content">
+      <main className={isOnScanRoute ? undefined : "app-main-content"}>
         <Outlet />
       </main>
 
-      {/* Action Sheet Backdrop */}
-      {fabOpen && (
-        <div className="action-sheet-backdrop" onClick={() => setFabOpen(false)} />
-      )}
+      {/* Floating Action Button & Scan Menu Modal (Direct 2 Options: Camera & Upload) */}
+      <AnimatePresence>
+        {scanMenuOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="user-menu-backdrop"
+              onClick={() => setScanMenuOpen(false)}
+              style={{ zIndex: 90, backdropFilter: 'blur(6px)', backgroundColor: 'rgba(0,0,0,0.45)' }}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.85, y: 30, x: '-50%' }}
+              animate={{ opacity: 1, scale: 1, y: 0, x: '-50%' }}
+              exit={{ opacity: 0, scale: 0.85, y: 30, x: '-50%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 320 }}
+              className="scan-menu-dropdown"
+              style={{
+                position: 'fixed',
+                bottom: '100px',
+                left: '50%',
+                zIndex: 120,
+                width: 'min(360px, 92vw)',
+                background: '#ffffff',
+                borderRadius: '24px',
+                padding: '20px',
+                boxShadow: '0 20px 40px -10px rgba(0,0,0,0.25), 0 10px 20px -5px rgba(0,0,0,0.1)',
+                border: '1px solid var(--border-color, #e5e7eb)',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ textAlign: 'center', marginBottom: '4px' }}>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: 'var(--text-primary, #111827)' }}>
+                    Scan Business Cards
+                  </h3>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary, #6b7280)', margin: '4px 0 0' }}>
+                    1 photo (Single-sided) or 2 photos (Double-sided)
+                  </p>
+                </div>
 
-      {/* Action Sheet */}
-      {fabOpen && (
-        <div className="action-sheet">
+                {/* Option 1: Camera */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectAction('camera')}
+                  style={{
+                    background: 'var(--bg-secondary, #f8fafc)',
+                    borderRadius: '16px',
+                    padding: '16px',
+                    border: '1.5px solid var(--border-color, #e2e8f0)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '14px',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseOver={e => { e.currentTarget.style.borderColor = 'var(--accent, #FACE1D)'; e.currentTarget.style.background = '#ffffff'; }}
+                  onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; }}
+                >
+                  <div style={{ width: '46px', height: '46px', borderRadius: '14px', background: 'linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)', color: '#78350f', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0, boxShadow: '0 4px 12px rgba(250, 206, 29, 0.3)' }}>
+                    <i className="fa-solid fa-camera"></i>
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary, #111827)' }}>
+                      Camera
+                    </div>
+                  </div>
+                  <i className="fa-solid fa-chevron-right" style={{ color: '#94a3b8', fontSize: '12px' }} />
+                </button>
+
+                {/* Option 2: Upload */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectAction('upload')}
+                  style={{
+                    background: 'var(--bg-secondary, #f8fafc)',
+                    borderRadius: '16px',
+                    padding: '16px',
+                    border: '1.5px solid var(--border-color, #e2e8f0)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '14px',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseOver={e => { e.currentTarget.style.borderColor = 'var(--accent-secondary, #7c3aed)'; e.currentTarget.style.background = '#ffffff'; }}
+                  onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; }}
+                >
+                  <div style={{ width: '46px', height: '46px', borderRadius: '14px', background: 'rgba(124, 58, 237, 0.12)', color: '#7c3aed', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0 }}>
+                    <i className="fa-solid fa-images"></i>
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary, #111827)' }}>
+                      Upload
+                    </div>
+                  </div>
+                  <i className="fa-solid fa-chevron-right" style={{ color: '#94a3b8', fontSize: '12px' }} />
+                </button>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+
+
+      {/* Hidden input for direct upload gesture */}
+      <input
+        type="file"
+        accept="image/*,image/heic,image/heif"
+        multiple
+        ref={uploadInputRef}
+        onChange={handleUploadSelected}
+        style={{ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0, pointerEvents: 'none' }}
+      />
+
+      {/* Center Floating Action Button — hidden on scanner */}
+      {!isOnScanRoute && (
+        <div className="fab-container">
           <button
-            className="action-sheet-btn camera-btn"
-            onClick={() => {
-              setFabOpen(false);
-              cameraInputRef.current?.click();
-            }}
+            type="button"
+            className={`fab-button ${scanMenuOpen ? 'fab-open' : ''}`}
+            onClick={() => setScanMenuOpen(!scanMenuOpen)}
+            aria-label="New scan"
           >
-            <i className="fa-solid fa-camera"></i>
-            Camera
-          </button>
-          <button
-            className="action-sheet-btn photos-btn"
-            onClick={() => {
-              setFabOpen(false);
-              photosInputRef.current?.click();
-            }}
-          >
-            <i className="fa-solid fa-images"></i>
-            Photos
+            <i className={scanMenuOpen ? "fa-solid fa-xmark" : "fa-solid fa-qrcode"}></i>
           </button>
         </div>
       )}
 
-      {/* Floating Action Button */}
-      <div className="fab-container">
-        <button
-          className={`fab-button ${fabOpen ? 'fab-open' : ''}`}
-          onClick={() => setFabOpen(!fabOpen)}
-          aria-label="New scan"
-        >
-          <i className="fa-solid fa-plus"></i>
-        </button>
-      </div>
+      {/* Bottom Tab Bar — hidden on scanner */}
+      {!isOnScanRoute && (
+        <nav className="bottom-tab-bar">
+          <NavLink
+            to="/"
+            end
+            className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
+          >
+            <i className="fa-solid fa-chart-pie"></i>
+            <span className="tab-item-label">Dashboard</span>
+          </NavLink>
 
-      {/* Bottom Tab Bar */}
-      <nav className="bottom-tab-bar">
-        <NavLink
-          to="/"
-          end
-          className={`tab-item ${isHome ? 'active' : ''}`}
-        >
-          <i className="fa-solid fa-house"></i>
-          <span className="tab-item-label">Home</span>
-        </NavLink>
+          <NavLink
+            to="/cards"
+            className={({ isActive }) => `tab-item ${isActive || location.pathname.startsWith('/contacts') ? 'active' : ''}`}
+          >
+            <i className="fa-regular fa-id-badge"></i>
+            <span className="tab-item-label">My Cards</span>
+          </NavLink>
 
-        <NavLink
-          to="/contacts"
-          className={`tab-item ${isContacts ? 'active' : ''}`}
-        >
-          <i className="fa-regular fa-folder"></i>
-          <span className="tab-item-label">My Cards</span>
-        </NavLink>
+          <div className="tab-spacer" aria-hidden="true" />
 
-        {/* FAB Spacer */}
-        <div className="tab-fab-spacer" />
+          <NavLink
+            to="/starred"
+            className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
+          >
+            <i className="fa-solid fa-star"></i>
+            <span className="tab-item-label">Starred</span>
+          </NavLink>
 
-        <NavLink
-          to="/scan"
-          className={`tab-item ${isScan ? 'active' : ''}`}
-        >
-          <i className="fa-solid fa-qrcode"></i>
-          <span className="tab-item-label">Scan</span>
-        </NavLink>
-
-        <NavLink
-          to="/settings"
-          className={`tab-item ${location.pathname === '/settings' ? 'active' : ''}`}
-        >
-          <i className="fa-solid fa-gear"></i>
-          <span className="tab-item-label">Settings</span>
-        </NavLink>
-      </nav>
-
-      <input 
-        type="file" 
-        accept="image/jpeg,image/png,image/webp" 
-        capture="environment" 
-        style={{ display: 'none' }} 
-        ref={cameraInputRef} 
-        onChange={handleFilesSelected} 
-      />
-      <input 
-        type="file" 
-        accept="image/jpeg,image/png,image/webp" 
-        multiple 
-        style={{ display: 'none' }} 
-        ref={photosInputRef} 
-        onChange={handleFilesSelected} 
-      />
+          <NavLink
+            to="/account"
+            className={({ isActive }) => `tab-item ${isActive || location.pathname === '/settings' ? 'active' : ''}`}
+          >
+            <i className="fa-regular fa-user"></i>
+            <span className="tab-item-label">Account</span>
+          </NavLink>
+        </nav>
+      )}
     </div>
   );
 }

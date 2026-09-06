@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { pollJobWithSteps } from "../api";
 import type { CardJob } from "../types";
@@ -9,41 +10,42 @@ interface ProcessingViewProps {
   jobId: string;
   onComplete: (job: CardJob) => void;
   onError: (msg: string, isNotCard?: boolean) => void;
+  onScanAnother?: () => void;
 }
 
 const PIPELINE_STEPS = [
   {
     key: "quality_check",
-    label: "Quality Check",
-    desc: "Analyzing image clarity & lighting",
+    label: "Validating Card Image",
+    desc: "Analyzing clarity, lighting & orientation",
     icon: "fa-solid fa-magnifying-glass",
     overlay: "scan",
   },
   {
     key: "cropping",
     label: "Cropping Card",
-    desc: "Detecting and isolating the card",
+    desc: "Detecting card edges & perspective",
     icon: "fa-solid fa-crop-simple",
     overlay: "crop",
   },
   {
     key: "ocr_processing",
-    label: "Reading Text",
-    desc: "Extracting text with OCR engine",
+    label: "Reading Text (OCR)",
+    desc: "Extracting raw text from card images",
     icon: "fa-solid fa-font",
     overlay: "scan",
   },
   {
     key: "extracting",
     label: "AI Extraction",
-    desc: "Identifying fields with AI model",
+    desc: "Structuring contact fields with AI model",
     icon: "fa-solid fa-wand-magic-sparkles",
     overlay: "fields",
   },
   {
     key: "review_required",
-    label: "Done!",
-    desc: "Contact data extracted successfully",
+    label: "Extraction Complete!",
+    desc: "Opening contact review form...",
     icon: "fa-solid fa-check",
     overlay: "none",
   },
@@ -84,15 +86,36 @@ export default function ProcessingView({
   jobId,
   onComplete,
   onError,
+  onScanAnother,
 }: ProcessingViewProps) {
+  const navigate = useNavigate();
   const [currentStatus, setCurrentStatus] = useState("quality_check");
   const [isFinished, setIsFinished] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [showThankYou, setShowThankYou] = useState(false);
+
+  // 15-second timer for model lags, latency spikes, or API delays
+  useEffect(() => {
+    if (isFinished) return;
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => {
+        const next = prev + 1;
+        if (next >= 15 && !isFinished) {
+          setShowThankYou(true);
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isFinished]);
 
   const handleStep = useCallback((status: string) => {
     setCurrentStatus(status);
   }, []);
 
   useEffect(() => {
+    if (!jobId || jobId === "uploading") return;
+
     let cancelled = false;
 
     pollJobWithSteps(jobId, handleStep)
@@ -101,21 +124,36 @@ export default function ProcessingView({
         if (job.status === "failed") {
           const warning = job.warnings?.[0];
           const isNotCard = job.error === "not_a_card";
-          onError(
-            warning?.message ?? "Processing failed. Please try again.",
-            isNotCard
-          );
+          const isExhaustedOrLag =
+            job.error === "exhausted_retries" ||
+            warning?.code === "PIPELINE_ERROR" ||
+            (warning?.message && /retry|exhausted|quota|timeout|spike|lag/i.test(warning.message));
+
+          if (isExhaustedOrLag) {
+            setShowThankYou(true);
+          } else {
+            onError(
+              warning?.message ?? "Processing failed. Please try again.",
+              isNotCard
+            );
+          }
         } else {
           setIsFinished(true);
-          // Brief delay to show "Done!" before navigating
+          setCurrentStatus("review_required");
+          // Brief smooth delay before opening form
           setTimeout(() => {
             if (!cancelled) onComplete(job);
-          }, 1200);
+          }, 900);
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          onError(err instanceof Error ? err.message : "Something went wrong.");
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/timeout|exhausted|lag|spike|failed to fetch/i.test(msg)) {
+            setShowThankYou(true);
+          } else {
+            onError(msg);
+          }
         }
       });
 
@@ -128,6 +166,202 @@ export default function ProcessingView({
   const activeStep = PIPELINE_STEPS.find((s) => s.key === currentStatus);
   const activeOverlay = activeStep?.overlay ?? "none";
 
+  // ═══════════════════════════════════════════════════════════
+  // THANK YOU SCREEN (Triggered on 15s lag, spike, or API error)
+  // ═══════════════════════════════════════════════════════════
+  if (showThankYou) {
+    return (
+      <div className="processing-view" style={{ justifyContent: "center", textAlign: "center" }}>
+        <motion.div
+          initial={{ opacity: 0, scale: 0.92, y: 15 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: "spring", stiffness: 280, damping: 24 }}
+          style={{
+            maxWidth: "460px",
+            width: "100%",
+            margin: "0 auto",
+            padding: "36px 24px",
+            borderRadius: "24px",
+            background: "#ffffff",
+            border: "1px solid var(--border-color, #e5e7eb)",
+            boxShadow: "0 10px 30px rgba(0,0,0,0.06)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          {/* Animated Checkmark Badge */}
+          <div
+            style={{
+              width: "72px",
+              height: "72px",
+              borderRadius: "50%",
+              background: "linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(250, 206, 29, 0.2))",
+              border: "2px solid #FACE1D",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "2rem",
+              color: "#7c3aed",
+              marginBottom: "18px",
+              boxShadow: "0 8px 24px rgba(124, 58, 237, 0.15)",
+            }}
+          >
+            <i className="fa-solid fa-check" />
+          </div>
+
+          <h1
+            style={{
+              fontSize: "1.85rem",
+              fontWeight: 800,
+              color: "var(--text-primary, #111827)",
+              letterSpacing: "-0.03em",
+              margin: "0 0 16px",
+            }}
+          >
+            Thank You!
+          </h1>
+
+          {/* Card Thumbnail Preview */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "10px",
+              margin: "10px 0 28px",
+            }}
+          >
+            {frontPreviewUrl && (
+              <div
+                style={{
+                  width: backPreviewUrl ? "120px" : "150px",
+                  height: "88px",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  boxShadow: "0 4px 14px rgba(0,0,0,0.08)",
+                  border: "1.5px solid var(--border-color, #e5e7eb)",
+                  position: "relative",
+                  background: "#f8fafc",
+                }}
+              >
+                <img
+                  src={frontPreviewUrl}
+                  alt="Card Preview"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    bottom: "4px",
+                    left: "4px",
+                    background: "rgba(0,0,0,0.7)",
+                    color: "#fff",
+                    fontSize: "9px",
+                    fontWeight: 700,
+                    padding: "2px 6px",
+                    borderRadius: "4px",
+                  }}
+                >
+                  {backPreviewUrl ? "Front" : "Queued"}
+                </span>
+              </div>
+            )}
+            {backPreviewUrl && (
+              <div
+                style={{
+                  width: "120px",
+                  height: "88px",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  boxShadow: "0 4px 14px rgba(0,0,0,0.08)",
+                  border: "1.5px solid var(--border-color, #e5e7eb)",
+                  position: "relative",
+                  background: "#f8fafc",
+                }}
+              >
+                <img
+                  src={backPreviewUrl}
+                  alt="Back Preview"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    bottom: "4px",
+                    left: "4px",
+                    background: "rgba(0,0,0,0.7)",
+                    color: "#fff",
+                    fontSize: "9px",
+                    fontWeight: 700,
+                    padding: "2px 6px",
+                    borderRadius: "4px",
+                  }}
+                >
+                  Back
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Action Buttons */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%" }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-wide"
+              onClick={() => navigate("/", { replace: true })}
+              style={{
+                borderRadius: "16px",
+                padding: "13px 20px",
+                fontSize: "0.95rem",
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
+                color: "#78350f",
+                border: "none",
+                cursor: "pointer",
+                boxShadow: "0 4px 14px rgba(250, 206, 29, 0.35)",
+              }}
+            >
+              <i className="fa-solid fa-house" /> Go to Dashboard
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-wide"
+              onClick={() => {
+                if (onScanAnother) {
+                  onScanAnother();
+                } else {
+                  navigate("/scan", { replace: true, state: { mode: "camera" } });
+                }
+              }}
+              style={{
+                borderRadius: "16px",
+                padding: "13px 20px",
+                fontSize: "0.95rem",
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                background: "var(--bg-secondary, #f3f4f6)",
+                color: "var(--text-primary, #111827)",
+                border: "1.5px solid var(--border-color, #e5e7eb)",
+                cursor: "pointer",
+              }}
+            >
+              <i className="fa-solid fa-camera" /> Scan Another Card
+            </button>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
   return (
     <div className="processing-view">
       <motion.div
@@ -136,8 +370,12 @@ export default function ProcessingView({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        <h1>{isFinished ? "Extraction Complete!" : "Processing Card…"}</h1>
-        <p>{activeStep?.desc ?? "Working on it…"}</p>
+        <div className="processing-badge">
+          <i className="fa-solid fa-bolt" />
+          <span>Real-Time AI OCR</span>
+        </div>
+        <h1>{isFinished ? "Extraction Complete!" : "Processing Card Images…"}</h1>
+        <p>{activeStep?.desc ?? "Extracting business information…"}</p>
       </motion.div>
 
       {/* Card Preview(s) with animated overlays */}
@@ -147,16 +385,18 @@ export default function ProcessingView({
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.5, delay: 0.1 }}
       >
-        <CardPreview
-          url={frontPreviewUrl}
-          label="Front"
-          overlayType={activeOverlay}
-          isFinished={isFinished}
-        />
+        {frontPreviewUrl ? (
+          <CardPreview
+            url={frontPreviewUrl}
+            label="Front Side"
+            overlayType={activeOverlay}
+            isFinished={isFinished}
+          />
+        ) : null}
         {backPreviewUrl && (
           <CardPreview
             url={backPreviewUrl}
-            label="Back"
+            label="Back Side"
             overlayType={activeOverlay}
             isFinished={isFinished}
           />
@@ -168,7 +408,7 @@ export default function ProcessingView({
         className="processing-timeline"
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.3 }}
+        transition={{ duration: 0.5, delay: 0.2 }}
       >
         {PIPELINE_STEPS.map((step, idx) => (
           <div className="timeline-step" key={step.key}>
@@ -235,7 +475,7 @@ function CardPreview({
 }) {
   return (
     <div className="processing-card-wrapper">
-      <img src={url} alt={`${label} side preview`} />
+      <img src={url} alt={`${label} preview`} />
       <span className="processing-card-label">{label}</span>
 
       <AnimatePresence>
@@ -291,14 +531,14 @@ function CardPreview({
           </div>
         )}
 
-        {/* Done checkmark */}
+        {/* Done checkmark in Purple / Yellow theme */}
         {isFinished && (
           <motion.div
             className="crop-frame-overlay"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.4 }}
-            style={{ background: "rgba(52, 199, 89, 0.15)" }}
+            style={{ background: "rgba(124, 58, 237, 0.15)" }}
           >
             <motion.div
               initial={{ scale: 0 }}
@@ -308,13 +548,14 @@ function CardPreview({
                 width: 56,
                 height: 56,
                 borderRadius: "50%",
-                background: "var(--success)",
+                background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#fff",
+                color: "#ffffff",
                 fontSize: "1.5rem",
-                boxShadow: "0 4px 20px rgba(52, 199, 89, 0.4)",
+                boxShadow: "0 4px 20px rgba(124, 58, 237, 0.45)",
+                border: "2px solid #FACE1D",
               }}
             >
               <i className="fa-solid fa-check" />
