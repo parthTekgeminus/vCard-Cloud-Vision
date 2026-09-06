@@ -10,6 +10,14 @@
 # NO SECRETS. Auth is GitHub OIDC into the BizScan-GitHubDeploy role, which is
 # scoped to this repo and to the refs test and main only.
 #
+# DO NOT add `environment:` to these jobs without also changing the AWS trust
+# policy. It rewrites the OIDC subject from
+#   repo:OWNER/REPO:ref:refs/heads/test
+# to
+#   repo:OWNER/REPO:environment:staging
+# and the role stops trusting it. Pinning to the ref is also the stronger
+# claim: a workflow can name any environment, but it cannot fake its branch.
+#
 # The box has no GitHub credentials and cannot clone a private repo, so the
 # backend ships as a tarball through S3. It also has no AWS CLI, so it fetches
 # that tarball with the application venv's boto3 rather than installing 230MB
@@ -89,7 +97,6 @@ jobs:
   backend:
     needs: target
     runs-on: ubuntu-latest
-    environment: ${{ needs.target.outputs.env_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -195,7 +202,6 @@ jobs:
   frontend:
     needs: target
     runs-on: ubuntu-latest
-    environment: ${{ needs.target.outputs.env_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
