@@ -14,7 +14,7 @@ else:
     load_dotenv(override=True)
 
 from app.core.config import settings
-from app.api.routes import auth, contacts, jobs
+from app.api.routes import ai_usage as ai_usage_routes, auth, contacts, jobs
 from app.db import database
 from app.inngest_client import inngest_client
 from app.inngest_functions import process_business_card
@@ -32,6 +32,7 @@ logging.getLogger("google_genai.models").setLevel(logging.WARNING)
 
 
 from fastapi.middleware.gzip import GZipMiddleware
+from app.services.ai_usage import start_usage_flusher, stop_usage_flusher
 from app.services.msg91 import close_msg91_client
 
 
@@ -40,7 +41,11 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing Database...")
     await database.init_db()
     logger.info("Database initialized.")
+    await start_usage_flusher()
     yield
+    # Drain buffered AI usage before the connection goes away, or a restart
+    # quietly loses the last few seconds of records.
+    await stop_usage_flusher()
     logger.info("Closing Database...")
     await database.close_db()
     logger.info("Closing HTTP Clients...")
@@ -93,6 +98,7 @@ app.include_router(jobs.router, prefix="/api/v1/card-jobs", tags=["card-jobs"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["card-jobs-alias"])
 app.include_router(contacts.router, prefix="/api/v1/contacts", tags=["contacts"])
 app.include_router(contacts.router, prefix="/api/contacts", tags=["contacts-alias"])
+app.include_router(ai_usage_routes.router, prefix="/api/v1/ai-usage", tags=["ai-usage"])
 
 # Serve Inngest Functions via FastAPI Endpoint (/api/inngest)
 inngest.fast_api.serve(

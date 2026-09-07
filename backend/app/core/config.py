@@ -15,6 +15,11 @@ class Settings(BaseModel):
     # App
     PROJECT_NAME: str = "BizScan - Visiting Card Extractor"
 
+    # Which deployment this process is. Drives the AI credential set that gets
+    # picked below and is stamped onto every ai_usage record, so usage from
+    # staging never gets read as production spend.
+    ENVIRONMENT: str = os.environ.get("ENVIRONMENT", "development").strip().lower()
+
     # MongoDB
     MONGODB_URI: str = os.environ.get(
         "MONGODB_URI", "mongodb://localhost:27017")
@@ -24,6 +29,21 @@ class Settings(BaseModel):
         "MONGODB_DELETED_URI")
     MONGODB_DELETED_DB_NAME: str = os.environ.get(
         "MONGODB_DELETED_DB_NAME", "visiting_card_extractor_deleted")
+
+    # Wrong-environment database guard. When set, the name of the database the
+    # driver actually connected to must equal this or the process refuses to
+    # start. A mis-set MONGODB_URI is otherwise silent: staging happily writes
+    # real customer records and nothing in the logs says so.
+    # Unset is a deliberate no-op for local dev; set it in every DEPLOYED env.
+    EXPECTED_DB_NAME: Optional[str] = os.environ.get("EXPECTED_DB_NAME") or None
+    EXPECTED_DELETED_DB_NAME: Optional[str] = os.environ.get(
+        "EXPECTED_DELETED_DB_NAME") or None
+    # Guards the *cluster* as well as the database name. During the move off the
+    # old private Atlas account both clusters hold a database with the same
+    # name, so a stale .env would connect cleanly and write to the abandoned
+    # copy with nothing in the logs to say so. Substring match on the host
+    # portion of the URI, e.g. "bizscan.xxxxx.mongodb.net".
+    EXPECTED_DB_HOST: Optional[str] = os.environ.get("EXPECTED_DB_HOST") or None
 
     # Security & Long-Lived Auth (One-Time Login)
     DEV_AUTH_BYPASS: bool = os.environ.get(
@@ -93,6 +113,27 @@ class Settings(BaseModel):
     )
     INNGEST_IS_PRODUCTION: bool = os.environ.get("INNGEST_IS_PRODUCTION", "false").lower() == "true"
     INNGEST_CONCURRENCY_LIMIT: int = int(os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))
+
+    # AI usage logging (app/services/ai_usage.py -> the `ai_usage` collection).
+    # Answers "who is using the AI, on which model, and how much".
+    AI_USAGE_LOGGING_ENABLED: bool = os.environ.get(
+        "AI_USAGE_LOGGING_ENABLED", "true").lower() in ("true", "1", "yes")
+    # Records are buffered in memory and flushed by a background task so a Mongo
+    # hiccup slows nothing down and never fails a scan.
+    AI_USAGE_FLUSH_SECONDS: float = float(
+        os.environ.get("AI_USAGE_FLUSH_SECONDS", "5"))
+    AI_USAGE_BUFFER_MAX: int = int(os.environ.get("AI_USAGE_BUFFER_MAX", "5000"))
+    # TTL on the collection. 0 disables expiry (keep forever).
+    AI_USAGE_RETENTION_DAYS: int = int(
+        os.environ.get("AI_USAGE_RETENTION_DAYS", "90"))
+    # JSON overriding the built-in per-model rates in app/services/ai_pricing.py.
+    # Shape: {"groq":{"openai/gpt-oss-120b":{"input_per_million":0.15,...}}}
+    AI_PRICING_JSON: Optional[str] = os.environ.get("AI_PRICING_JSON")
+
+    # Comma-separated phone numbers (as stored on the user: digits, country code
+    # first, no "+") allowed to read /api/v1/ai-usage. Empty means nobody can,
+    # which is the correct default for a route that exposes every user's activity.
+    ADMIN_PHONES: str = os.environ.get("ADMIN_PHONES", "")
 
 
 settings = Settings()
