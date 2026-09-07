@@ -124,6 +124,11 @@ async def collect(uri: str, db_name: str) -> dict:
         client.close()
 
 
+def _plural(count: int, noun: str) -> str:
+    """"1 card" / "2 cards". This is read by people every morning."""
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def compose(stats: dict) -> str:
     """
     One line, for a template whose body is
@@ -140,18 +145,18 @@ def compose(stats: dict) -> str:
     day = datetime.now(timezone.utc).strftime("%d %b")
     parts = [
         f"BizScan daily {day}:",
-        f"{stats['new_users']} new users ({stats['total_users']} total),",
-        f"{stats['jobs']} cards scanned,",
+        f"{_plural(stats['new_users'], 'new user')} ({stats['total_users']} total),",
+        f"{_plural(stats['jobs'], 'card')} scanned,",
         f"{stats['contacts']} saved,",
-        f"{stats['ai_calls']} AI calls",
+        f"{_plural(stats['ai_calls'], 'AI call')}",
     ]
     problems = []
     if stats["ai_bad"]:
-        problems.append(f"{stats['ai_bad']} AI failures")
+        problems.append(_plural(stats["ai_bad"], "AI failure"))
     if stats["failed_jobs"]:
-        problems.append(f"{stats['failed_jobs']} failed cards")
+        problems.append(f"{_plural(stats['failed_jobs'], 'card')} failed")
     if stats["stuck"]:
-        problems.append(f"{stats['stuck']} STUCK jobs")
+        problems.append(f"{_plural(stats['stuck'], 'job')} STUCK")
     parts.append(f"- {', '.join(problems)}" if problems else "- no failures")
     return " ".join(parts)
 
