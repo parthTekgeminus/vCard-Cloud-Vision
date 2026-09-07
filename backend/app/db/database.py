@@ -66,6 +66,29 @@ _deleted_client: Optional[motor.motor_asyncio.AsyncIOMotorClient] = None
 _deleted_db: Optional[motor.motor_asyncio.AsyncIOMotorDatabase] = None
 
 
+# Unique indexes on identifier fields that are now stored in _id. They must be
+# dropped, not merely left unused: none of them was created sparse, so with the
+# field absent every document indexes as null, and the SECOND insert fails with
+# a duplicate-key error on a constraint nobody remembers exists.
+_OBSOLETE_ID_INDEXES = {
+    "users": ("id_1",),
+    "card_jobs": ("job_id_1", "job_id_1_user_id_1"),
+    "contacts": ("contact_id_1",),
+    "otp_challenges": ("challenge_id_1",),
+}
+
+
+async def _drop_obsolete_id_indexes() -> None:
+    for collection, names in _OBSOLETE_ID_INDEXES.items():
+        for name in names:
+            try:
+                await _db[collection].drop_index(name)
+                logger.info("dropped obsolete index %s.%s", collection, name)
+            except Exception:
+                # Already gone, which is the steady state.
+                pass
+
+
 async def init_db() -> None:
     """Call once at app startup (FastAPI lifespan)."""
     global _client, _db
@@ -104,6 +127,9 @@ async def init_db() -> None:
         db_name,
         " (matches EXPECTED_DB_NAME)" if settings.EXPECTED_DB_NAME else "",
     )
+
+    # Must run before creating indexes below, and before any write.
+    await _drop_obsolete_id_indexes()
 
     # 1. Contacts Indexes
     try:
