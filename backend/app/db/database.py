@@ -71,9 +71,22 @@ _deleted_db: Optional[motor.motor_asyncio.AsyncIOMotorDatabase] = None
 # field absent every document indexes as null, and the SECOND insert fails with
 # a duplicate-key error on a constraint nobody remembers exists.
 _OBSOLETE_ID_INDEXES = {
-    "users": ("id_1",),
+    # email_1 is from password auth, removed in v0.4.0. msisdn_1 predates the
+    # rename of that field to `phone` -- msisdn is the telecom name for a phone
+    # number and appears nowhere in the codebase. Both are UNIQUE on fields
+    # nothing writes, which is a trap rather than clutter: if anything ever
+    # writes one again, signup fails on a constraint nobody remembers. They also
+    # survive in old mongodump metadata, so a restore reintroduces them --
+    # hence dropping on every start rather than once.
+    "users": ("id_1", "email_1", "msisdn_1"),
     "card_jobs": ("job_id_1", "job_id_1_user_id_1"),
-    "contacts": ("contact_id_1",),
+    # The two updated_at indexes are unused: listing sorts by created_at,
+    # starred by starred_at then created_at, and lookups go through _id.
+    # On a 512 MB shared-RAM M0 an unused index still costs write time and
+    # working set.
+    "contacts": ("contact_id_1",
+                 "user_id_1_updated_at_-1",
+                 "user_id_1_is_starred_-1_updated_at_-1"),
     "otp_challenges": ("challenge_id_1",),
 }
 
@@ -163,10 +176,7 @@ async def init_db() -> None:
     # 3. User Indexes (Fast auth & phone lookups)
     try:
         # users.id is the _id: unique by construction, no index required.
-        try:
-            await _db.users.drop_index("email_1")
-        except Exception:
-            pass
+        # Legacy index drops are handled by _drop_obsolete_id_indexes above.
         await _db.users.create_index("phone", sparse=True)
         await _db.users.create_index([("phone", 1), ("is_active", 1)])
     except Exception as e:
