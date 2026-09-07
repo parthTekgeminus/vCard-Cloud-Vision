@@ -1,0 +1,438 @@
+# BizScan monitoring.
+#
+# Nothing watched BizScan before this file existed. On 2026-09-07 four staging
+# jobs sat at "queued" for over an hour because the processing event never
+# reached the queue, and the only reason anyone found out was a person reading
+# logs. The stuck-jobs check below exists specifically for that failure.
+#
+# WHY A WORKFLOW AND NOT A CRON ON THE BOX: a checker that lives on the machine
+# it watches dies with it, and "the box is gone" is exactly the failure we most
+# need to hear about. GitHub runs this off our infrastructure entirely.
+#
+# NO SECRETS -- auth is GitHub OIDC, same as deploy.yml. Scheduled runs execute
+# on the default branch and so present refs/heads/main, which the AWS trust
+# policy accepts. Do NOT add `environment:` to any job here: it rewrites the
+# OIDC subject and the role stops authenticating (see commit d3e739f).
+#
+# Everything here is read-only. This workflow can restart nothing and deploy
+# nothing.
+name: Monitor
+
+on:
+  schedule:
+    # Every 15 minutes. GitHub's scheduler is best-effort and drifts under
+    # load, so treat this as "roughly quarter-hourly", not a guarantee.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write # OIDC -> AWS
+  contents: read
+  issues: write # so a failure can raise an issue
+
+concurrency:
+  group: monitor
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: ap-south-1
+  INSTANCE_ID: i-0dd07bcb2612e4a63
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Public surface. Needs no credentials, so it still reports even when AWS auth
+  # is broken -- itself a failure mode worth surviving.
+  # ---------------------------------------------------------------------------
+  probe:
+    name: Probe public endpoints
+    runs-on: ubuntu-latest
+    steps:
+      - name: HTTP checks
+        shell: bash
+        run: |
+          set -uo pipefail   # NOT -e: every probe must run even after one fails
+          fail=0
+
+          # GET /api/auth/me with no token must be 401.
+          #
+          # A 200 from a /health route would only prove the process is up. A 401
+          # here proves the process is up AND that authentication is still being
+          # enforced, so a 200 is CRITICAL rather than merely wrong: it means
+          # the API is serving user data to anyone who asks.
+          check_auth() {
+            local name="$1" url="$2" code
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+                     "$url/api/auth/me" || echo 000)
+            case "$code" in
+              401) echo "ok       $name  GET /api/auth/me -> 401 (up, auth enforced)" ;;
+              200) echo "CRITICAL $name  GET /api/auth/me -> 200 -- UNAUTHENTICATED READ ACCEPTED"; fail=1 ;;
+              *)   echo "FAIL     $name  GET /api/auth/me -> $code (expected 401)"; fail=1 ;;
+            esac
+          }
+
+          check_200() {
+            local name="$1" url="$2" code
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -L "$url" || echo 000)
+            if [ "$code" = "200" ]; then
+              echo "ok       $name  -> 200"
+            else
+              echo "FAIL     $name  -> $code (expected 200)"; fail=1
+            fi
+          }
+
+          # CORS regression guard.
+          #
+          # Until 2026-09-07 the API set allow_origin_regex to match everything
+          # alongside allow_credentials=true, so it reflected ANY Origin back
+          # and any website could read a logged-in user's contacts -- the auth
+          # cookie is SameSite=None with a 365-day life, so browsers send it
+          # cross-site.
+          #
+          # One misplaced config line reopens that. This asserts the hole is
+          # still shut, which no test in the repo can do against production.
+          check_cors() {
+            local name="$1" url="$2" hdrs
+            hdrs=$(curl -s -i -X OPTIONS "$url/api/v1/contacts" \
+                     -H 'Origin: https://monitoring-probe.invalid' \
+                     -H 'Access-Control-Request-Method: GET' --max-time 20 || echo)
+            if echo "$hdrs" | grep -qi '^access-control-allow-origin:'; then
+              echo "CRITICAL $name  reflects an arbitrary Origin -- credentialed CORS hole is OPEN"; fail=1
+            else
+              echo "ok       $name  arbitrary Origin rejected (no ACAO)"
+            fi
+          }
+
+          echo "--- production ---"
+          check_auth "bizscan-api          " "https://bizscan-api.jsgbiznetwork.com"
+          check_200  "bizscan.jsgbiznetwork" "https://bizscan.jsgbiznetwork.com"
+          check_cors "bizscan-api          " "https://bizscan-api.jsgbiznetwork.com"
+          echo "--- staging ---"
+          check_auth "bizscan-test-api     " "https://bizscan-test-api.jsgbiznetwork.com"
+          check_200  "bizscan-test         " "https://bizscan-test.jsgbiznetwork.com"
+          check_cors "bizscan-test-api     " "https://bizscan-test-api.jsgbiznetwork.com"
+
+          exit $fail
+
+      - name: TLS expiry
+        if: always() # a cert warning matters even when a probe above failed
+        shell: bash
+        run: |
+          set -uo pipefail
+          fail=0
+          # Only the two API hosts. The frontends sit behind CloudFront on
+          # AWS-managed certificates that AWS renews; we could not act on a
+          # warning about those, so alerting on them would be noise.
+          for host in bizscan-api.jsgbiznetwork.com bizscan-test-api.jsgbiznetwork.com; do
+            end=$(echo | openssl s_client -servername "$host" -connect "$host":443 2>/dev/null \
+                  | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
+            if [ -z "$end" ]; then
+              echo "FAIL     $host -- could not read certificate"; fail=1; continue
+            fi
+            days=$(( ( $(date -d "$end" +%s) - $(date +%s) ) / 86400 ))
+            # Let's Encrypt renews at 30 days. Alerting at 21 means we hear about
+            # a renewal that has actually stopped working, not every routine one.
+            if [ "$days" -lt 21 ]; then
+              echo "FAIL     $host -- cert expires in ${days}d ($end)"; fail=1
+            else
+              echo "ok       $host -- cert valid ${days}d"
+            fi
+          done
+          exit $fail
+
+  # ---------------------------------------------------------------------------
+  # On-host checks: disk, memory, both services, and the job queue -- none of
+  # which is visible from outside.
+  # ---------------------------------------------------------------------------
+  hosts:
+    name: Check the app host
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::851791243936:role/BizScan-GitHubDeploy
+          aws-region: ap-south-1
+
+      - name: Collect disk, memory, services and stuck jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Same base64 payload pattern as deploy.yml, for the reason its own
+          # comment gives: SSM runs as root with a bare environment under
+          # /bin/sh, and quoting a script inside a script inside YAML is how
+          # these break unreadably. The inner script stays single-quoted here
+          # and is decoded on the box.
+          cat > inner.sh <<'INNER'
+          #!/bin/bash
+          set -uo pipefail
+          fail=0
+
+          # Disk. 85% of this root still leaves usable headroom; revisit the
+          # number if the volume is ever resized.
+          USE=$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')
+          if [ "$USE" -ge 85 ]; then echo "FAIL     disk ${USE}% used"; fail=1
+          else echo "ok       disk ${USE}% used"; fi
+
+          # Memory. There is no swap, so "available" is the whole story. Prod
+          # was cgroup-OOM-killed on 2026-09-04 while the host still looked fine
+          # to `free`, so this is a floor, not a guarantee.
+          AVAIL=$(free -m | awk '/^Mem:/ {print $7}')
+          if [ "$AVAIL" -lt 300 ]; then echo "FAIL     memory ${AVAIL}MB available"; fail=1
+          else echo "ok       memory ${AVAIL}MB available"; fi
+
+          # Both API services. Staging counts: it shares the box, and a staging
+          # service in a crash loop is what eats the memory production needs.
+          for svc in vcard-backend vcard-staging; do
+            ST=$(systemctl is-active "$svc" 2>/dev/null || echo unknown)
+            if [ "$ST" = "active" ]; then echo "ok       $svc $ST"
+            else echo "FAIL     $svc $ST"; fail=1; fi
+          done
+
+          # Stuck jobs -- the failure this file was written for.
+          #
+          # A card job only ever advances because the Inngest function picks it
+          # up. When the event does not reach the queue the job sits at "queued"
+          # forever while every endpoint keeps returning 200, which is exactly
+          # what happened on staging on 2026-09-07. The whole pipeline takes
+          # ~10 seconds, so anything still queued after 15 minutes is not in
+          # flight -- it is abandoned.
+          /home/ubuntu/vcard/venv/bin/python /tmp/_stuck.py
+          [ $? -ne 0 ] && fail=1
+
+          exit $fail
+          INNER
+
+          cat > stuck.py <<'PYFILE'
+          import asyncio
+          import sys
+          from datetime import datetime, timedelta, timezone
+
+          from dotenv import dotenv_values
+          import motor.motor_asyncio as motor
+
+          CUTOFF = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+
+
+          async def check(env_path: str, label: str) -> int:
+              cfg = dotenv_values(env_path)
+              uri = (cfg.get("MONGODB_URI") or "").strip().strip('"').strip("'")
+              dbn = (cfg.get("MONGODB_DB_NAME") or "").strip().strip('"')
+              if not uri or not dbn:
+                  print(f"FAIL     {label} no Mongo config at {env_path}")
+                  return 1
+              client = motor.AsyncIOMotorClient(uri, serverSelectionTimeoutMS=15000)
+              try:
+                  # created_at is an ISO-8601 UTC string, so a string comparison
+                  # is a chronological one. That holds only while every writer
+                  # uses the same format.
+                  n = await client[dbn].card_jobs.count_documents(
+                      {"status": "queued", "created_at": {"$lt": CUTOFF}}
+                  )
+                  if n:
+                      print(f"FAIL     {label} {n} job(s) stuck at queued >15min")
+                      return 1
+                  print(f"ok       {label} no stuck jobs")
+                  return 0
+              except Exception as exc:
+                  print(f"FAIL     {label} Mongo check errored: {exc}")
+                  return 1
+              finally:
+                  client.close()
+
+
+          async def main() -> None:
+              rc = 0
+              rc |= await check("/home/ubuntu/vcard/.env", "prod   ")
+              rc |= await check("/home/ubuntu/vcard-staging/.env", "staging")
+              sys.exit(rc)
+
+
+          asyncio.run(main())
+          PYFILE
+
+          B64_SH=$(base64 -w0 < inner.sh)
+          B64_PY=$(base64 -w0 < stuck.py)
+
+          python3 - "$B64_SH" "$B64_PY" > params.json <<'PY'
+          import json
+          import sys
+
+          sh, py = sys.argv[1], sys.argv[2]
+          cmd = (
+              f"echo {py} | base64 -d > /tmp/_stuck.py && chmod 644 /tmp/_stuck.py && "
+              f"echo {sh} | base64 -d > /tmp/_monitor.sh && "
+              "sudo -u ubuntu bash /tmp/_monitor.sh; RC=$?; "
+              "rm -f /tmp/_monitor.sh /tmp/_stuck.py; exit $RC"
+          )
+          json.dump({"commands": [cmd]}, open(1, "w"))
+          PY
+
+          CMD=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript --comment "monitor $GITHUB_RUN_ID" \
+            --parameters file://params.json --query Command.CommandId --output text)
+
+          for _ in $(seq 1 40); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in InProgress|Pending|Delayed) sleep 5 ;; *) break ;; esac
+          done
+
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+          if [ "$STATUS" != "Success" ]; then
+            echo "::error::host checks ended as $STATUS"
+            aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCE_ID" \
+              --query StandardErrorContent --output text
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Paging. Runs only when something above failed.
+  # ---------------------------------------------------------------------------
+  alert:
+    name: Page on failure
+    runs-on: ubuntu-latest
+    needs: [probe, hosts]
+    if: failure()
+    steps:
+      # Sent by SSM from the app host, NOT from this runner. MSG91 rejects
+      # non-allowlisted source IPs with a 401 and Actions runners have dynamic
+      # egress, so a page sent from here would always fail -- silently, exactly
+      # when it is needed. The authkey is already on that host, so no GitHub
+      # secret has to exist.
+      - uses: aws-actions/configure-aws-credentials@v4
+        continue-on-error: true
+        with:
+          role-to-assume: arn:aws:iam::851791243936:role/BizScan-GitHubDeploy
+          aws-region: ap-south-1
+
+      - name: WhatsApp the on-call list
+        continue-on-error: true # a failed page must never mask the failure itself
+        env:
+          PROBE_RESULT: ${{ needs.probe.result }}
+          HOSTS_RESULT: ${{ needs.hosts.result }}
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          # Recipients and template live on the host, so changing who is paged
+          # needs no deploy and no commit, and personal numbers stay out of git.
+          cat > alert.sh <<'INNER'
+          #!/bin/bash
+          set -uo pipefail
+          MSG="$1"
+          LIST=/home/ubuntu/alert-recipients.txt
+          CFG=/home/ubuntu/alert-config.env
+          ENVF=/home/ubuntu/vcard/.env
+
+          [ -f "$LIST" ] || { echo "no recipients file at $LIST - nobody to page"; exit 0; }
+          KEY=$(grep -m1 '^MSG91_AUTHKEY=' "$ENVF" | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r')
+          NUM=$(grep -m1 '^MSG91_INTEGRATED_NUMBER=' "$ENVF" | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r')
+          [ -n "$KEY" ] && [ -n "$NUM" ] || { echo "MSG91 config missing"; exit 0; }
+
+          TPL=""; NS=""
+          if [ -f "$CFG" ]; then
+            TPL=$(grep -m1 '^ALERT_TEMPLATE=' "$CFG" | cut -d= -f2- | tr -d '\r')
+            NS=$(grep -m1 '^ALERT_NAMESPACE=' "$CFG" | cut -d= -f2- | tr -d '\r')
+          fi
+
+          # A template is required in practice: WhatsApp only delivers
+          # business-initiated free-form inside a 24h window after the recipient
+          # last replied, so the text path will NOT arrive for a 3am page. It
+          # exists to test the plumbing, not to rely on.
+          echo "mode: ${TPL:-free-form text (24h window only - will not deliver a cold page)}"
+
+          grep -vE '^[[:space:]]*(#|$)' "$LIST" | tr -d '\r' | while read -r TO; do
+            if [ -n "$TPL" ]; then
+              BODY=$(jq -n --arg n "$NUM" --arg to "$TO" --arg t "$TPL" --arg ns "$NS" --arg m "$MSG" \
+                '{integrated_number:$n, content_type:"template", payload:{
+                   messaging_product:"whatsapp", type:"template",
+                   template:{name:$t, language:{code:"en", policy:"deterministic"},
+                     namespace:(if $ns=="" then null else $ns end),
+                     to_and_components:[{to:[$to], components:{body_1:{type:"text", value:$m}}}]}}}')
+            else
+              BODY=$(jq -n --arg n "$NUM" --arg to "$TO" --arg m "$MSG" \
+                '{integrated_number:$n, content_type:"text", payload:{
+                   to:$to, type:"text", text:{body:$m}}}')
+            fi
+            CODE=$(curl -s -o /tmp/msg91.out -w '%{http_code}' --max-time 25 \
+              -X POST 'https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/' \
+              -H "authkey: $KEY" -H 'Content-Type: application/json' -d "$BODY")
+            echo "paged ${TO:0:4}*****${TO: -3} -> HTTP $CODE $(head -c 160 /tmp/msg91.out)"
+            rm -f /tmp/msg91.out
+          done
+          INNER
+
+          # WHAT GOES IN THE TEMPLATE VARIABLE.
+          #
+          # The approved template body is already
+          #   "JSG Biz Network monitoring alert: {{1}} / Please check."
+          # It is shared with JSG Biz Network and cannot be reworded, so {{1}}
+          # MUST lead with "BizScan" or the page reads as a JSG outage. It must
+          # also not repeat the word "alert", or the page reads
+          # "monitoring alert: BizScan monitoring alert ...".
+          #
+          # NO URL IN THE VARIABLE. Proven by test on 2026-08-21: two sends,
+          # identical except for {{1}}, both accepted with HTTP 200 and a
+          # request_id. The one whose variable held a URL never arrived. MSG91
+          # returns success either way, so this failure is invisible from the
+          # API -- the only signal is a page that does not come.
+          #
+          # Naming which half failed is the difference between a page that sends
+          # you to a laptop and one that tells you whether the box is down or
+          # only the public endpoints are. The run id is enough to find the run,
+          # and the issue this same job opens carries the full link.
+          MSG="BizScan probe=$PROBE_RESULT hosts=$HOSTS_RESULT run $GITHUB_RUN_ID"
+
+          B64=$(base64 -w0 < alert.sh)
+          python3 - "$B64" "$MSG" > params.json <<'PY'
+          import json
+          import sys
+
+          b64, msg = sys.argv[1], sys.argv[2]
+          cmd = (
+              f"echo {b64} | base64 -d > /tmp/_alert.sh && "
+              f"sudo -u ubuntu bash /tmp/_alert.sh {json.dumps(msg)}; "
+              "rm -f /tmp/_alert.sh"
+          )
+          json.dump({"commands": [cmd]}, open(1, "w"))
+          PY
+
+          CMD=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript --comment "page $GITHUB_RUN_ID" \
+            --parameters file://params.json --query Command.CommandId --output text)
+          for _ in $(seq 1 24); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in InProgress|Pending|Delayed) sleep 5 ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+
+      # One issue, then comments on it -- a monitor that files a new issue every
+      # 15 minutes is a monitor people mute.
+      - name: Raise or update the tracking issue
+        continue-on-error: true
+        uses: actions/github-script@v7
+        env:
+          PROBE_RESULT: ${{ needs.probe.result }}
+          HOSTS_RESULT: ${{ needs.hosts.result }}
+        with:
+          script: |
+            const title = 'Monitoring: BizScan checks failing';
+            const body = [
+              `probe: **${process.env.PROBE_RESULT}**`,
+              `hosts: **${process.env.HOSTS_RESULT}**`,
+              '',
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            ].join('\n');
+            const { data: found } = await github.rest.search.issuesAndPullRequests({
+              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}"`,
+            });
+            if (found.total_count > 0) {
+              await github.rest.issues.createComment({
+                ...context.repo, issue_number: found.items[0].number, body,
+              });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title, body });
+            }
