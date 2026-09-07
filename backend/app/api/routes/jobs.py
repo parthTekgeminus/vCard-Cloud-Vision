@@ -375,6 +375,11 @@ async def validate_uploaded_cards(
     if len(files) > 2:
         raise HTTPException(400, "Maximum 2 images allowed (front and back).")
 
+    # This endpoint calls Gemini before any job exists, so there is no job_id to
+    # attribute to -- but there is a user, and without this the validation of
+    # every rejected upload lands in ai_usage owned by nobody.
+    set_usage_context(user_id=current_user["id"], source="validate_endpoint")
+
     side_labels = ["front", "back"]
     for idx, f in enumerate(files):
         side = side_labels[idx] if idx < len(side_labels) else f"image_{idx+1}"
