@@ -14,6 +14,11 @@ import PIL.Image
 from google import genai
 from google.genai import types
 from app.core.config import settings
+from app.services.ai_usage import (
+    PROVIDER_GEMINI,
+    read_token_usage,
+    track_ai_call,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -193,12 +198,23 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
         model_name = settings.GEMINI_LOGO_MODEL if "flash" in settings.GEMINI_LOGO_MODEL else "gemini-2.5-flash"
         config = _get_validation_config()
 
-        response = await client.aio.models.generate_content(
-            model=model_name,
-            contents=[img, _VALIDATION_PROMPT],
-            config=config,
-        )
-        return _parse_validation_response(response.text.strip())
+        with track_ai_call(
+            PROVIDER_GEMINI, "card_validation", model=model_name
+        ) as call:
+            response = await client.aio.models.generate_content(
+                model=model_name,
+                contents=[img, _VALIDATION_PROMPT],
+                config=config,
+            )
+            call.set_tokens(*read_token_usage(response))
+            try:
+                return _parse_validation_response(response.text.strip())
+            except Exception:
+                # Billed, answered, and unusable. The handler below turns this
+                # into a lenient pass, so without recording it the card skips
+                # validation at full cost and nothing says so.
+                call.mark_invalid("validation response was not usable JSON")
+                raise
 
     except Exception as exc:
         logger.warning("Gemini async visual validation error (falling back to lenient pass): %s", exc)
@@ -227,12 +243,20 @@ def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
         model_name = settings.GEMINI_LOGO_MODEL if "flash" in settings.GEMINI_LOGO_MODEL else "gemini-2.5-flash"
         config = _get_validation_config()
 
-        response = client.models.generate_content(
-            model=model_name,
-            contents=[img, _VALIDATION_PROMPT],
-            config=config,
-        )
-        return _parse_validation_response(response.text.strip())
+        with track_ai_call(
+            PROVIDER_GEMINI, "card_validation", model=model_name
+        ) as call:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[img, _VALIDATION_PROMPT],
+                config=config,
+            )
+            call.set_tokens(*read_token_usage(response))
+            try:
+                return _parse_validation_response(response.text.strip())
+            except Exception:
+                call.mark_invalid("validation response was not usable JSON")
+                raise
 
     except Exception as exc:
         logger.warning("Gemini visual validation error (falling back to lenient pass): %s", exc)
