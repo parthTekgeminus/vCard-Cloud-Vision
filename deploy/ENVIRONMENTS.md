@@ -368,6 +368,13 @@ It copies the main database and the archive, renames them in flight, refuses a
 non-empty target without `--force`, and compares per-collection document counts
 at the end. It exits non-zero on any mismatch — **do not cut over on a mismatch.**
 
+The count check is not ceremony. `mongorestore` given a URI that names a
+database treats it as `--db`, then expects `--dir` to point at a single
+database's dump folder, skips the parent with `don't know what to do with
+subdirectory ...`, and **still exits 0 having restored nothing**. The script
+passes a URI with no database path and an explicit `--nsInclude` for that
+reason. Only the counts caught it.
+
 Then, per environment, edit the on-box `.env` and restart:
 
 ```bash

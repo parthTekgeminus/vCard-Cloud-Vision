@@ -70,13 +70,27 @@ fi
 # Atlas-generated passwords can contain characters that are not URI-safe. Encode
 # rather than hoping — an unencoded "@" silently reparses as the host separator
 # and the failure then reads as a DNS error, pointing away from the real cause.
-build_uri() {  # <db>
+build_uri() {  # <db>  — carries the database, for mongosh
   python3 -c '
 import sys, urllib.parse
 user, pw, host, db = sys.argv[1:5]
 print("mongodb+srv://%s:%s@%s/%s?retryWrites=true&w=majority" % (
     urllib.parse.quote_plus(user), urllib.parse.quote_plus(pw), host, db))
 ' "$TARGET_USER" "$TARGET_PASS" "$BIZSCAN_ATLAS_HOST" "$1"
+}
+
+# mongorestore needs a URI with NO database path. When the URI names one,
+# mongorestore treats it as --db, then expects --dir to point at a single
+# database's dump folder and silently skips the parent:
+#   "don't know what to do with subdirectory `dump/<db>`, skipping..."
+# It still exits 0, having restored nothing, so only the count check catches it.
+build_uri_nodb() {
+  python3 -c '
+import sys, urllib.parse
+user, pw, host = sys.argv[1:4]
+print("mongodb+srv://%s:%s@%s/?retryWrites=true&w=majority" % (
+    urllib.parse.quote_plus(user), urllib.parse.quote_plus(pw), host))
+' "$TARGET_USER" "$TARGET_PASS" "$BIZSCAN_ATLAS_HOST"
 }
 
 source_uri() {  # <db>
@@ -143,7 +157,8 @@ for pair in "${PAIRS[@]}"; do
   echo "  restoring..."
   # The scoped user has readWrite on this one database, so the restore must
   # target it by name; --nsFrom/--nsTo does the rename in flight.
-  mongorestore --uri="$TARGET_URI" \
+  mongorestore --uri="$(build_uri_nodb)" \
+    --nsInclude="$SOURCE_DB.*" \
     --nsFrom="$SOURCE_DB.*" --nsTo="$TARGET_DB.*" \
     --dir="$WORKDIR" --quiet
   rm -rf "$WORKDIR"; WORKDIR=""
