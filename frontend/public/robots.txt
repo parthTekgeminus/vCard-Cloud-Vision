@@ -1,0 +1,19 @@
+# BizScan — https://bizscan.jsgbiznetwork.com
+# Only the public entry points are crawlable. Everything below requires a
+# login and would just bounce a crawler to /login, so it is excluded.
+
+User-agent: *
+Allow: /$
+Allow: /login
+Allow: /signup
+Disallow: /account
+Disallow: /cards
+Disallow: /contacts
+Disallow: /dashboard
+Disallow: /review
+Disallow: /scan
+Disallow: /settings
+Disallow: /starred
+Disallow: /assets/
+
+Sitemap: https://bizscan.jsgbiznetwork.com/sitemap.xml

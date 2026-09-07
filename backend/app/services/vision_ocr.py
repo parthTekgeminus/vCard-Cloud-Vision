@@ -2,6 +2,8 @@ import logging
 import unicodedata
 from google.cloud import vision
 
+from app.services.ai_usage import PROVIDER_VISION, track_ai_call
+
 logger = logging.getLogger(__name__)
 
 # Comprehensive language hints covering English, South Asian, Middle Eastern,
@@ -53,10 +55,15 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
             ],
             image_context=image_context,
         )
-        response = client.annotate_image(request)
-
-        if response.error.message:
-            raise Exception(f"Vision API error: {response.error.message}")
+        with track_ai_call(
+            PROVIDER_VISION,
+            "ocr",
+            model="annotate_image",
+            units=len(request.features),
+        ):
+            response = client.annotate_image(request)
+            if response.error.message:
+                raise Exception(f"Vision API error: {response.error.message}")
 
         text = ""
         fields_bboxes = []

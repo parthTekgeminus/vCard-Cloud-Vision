@@ -11,6 +11,7 @@ import PIL.Image
 from google import genai
 from google.genai import types
 from app.core.config import settings
+from app.services.ai_usage import PROVIDER_GEMINI, read_token_usage, track_ai_call
 from app.services.storage_service import upload_logo
 
 logger = logging.getLogger(__name__)
@@ -157,13 +158,22 @@ async def extract_logo_from_image_async(
     config = _get_logo_config()
 
     try:
-        response = await client.aio.models.generate_content(
-            model=settings.GEMINI_LOGO_MODEL,
-            contents=[discovery_img, _LOGO_PROMPT],
-            config=config,
-        )
-        response_text = response.text.strip()
-        result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
+        with track_ai_call(
+            PROVIDER_GEMINI, "logo_bbox", model=settings.GEMINI_LOGO_MODEL
+        ) as call:
+            response = await client.aio.models.generate_content(
+                model=settings.GEMINI_LOGO_MODEL,
+                contents=[discovery_img, _LOGO_PROMPT],
+                config=config,
+            )
+            call.set_tokens(*read_token_usage(response))
+            response_text = response.text.strip()
+            result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
+            if not crop_bytes or not bbox:
+                # Billed, and produced nothing usable. Recorded as its own status
+                # so a key or model regression shows up as a rising rate here
+                # instead of silently degrading every card.
+                call.mark_invalid("no usable logo bounding box in response")
         if not crop_bytes or not bbox:
             return result
 
@@ -213,13 +223,19 @@ def extract_logo_from_image(
     config = _get_logo_config()
 
     try:
-        response = client.models.generate_content(
-            model=settings.GEMINI_LOGO_MODEL,
-            contents=[discovery_img, _LOGO_PROMPT],
-            config=config,
-        )
-        response_text = response.text.strip()
-        result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
+        with track_ai_call(
+            PROVIDER_GEMINI, "logo_bbox", model=settings.GEMINI_LOGO_MODEL
+        ) as call:
+            response = client.models.generate_content(
+                model=settings.GEMINI_LOGO_MODEL,
+                contents=[discovery_img, _LOGO_PROMPT],
+                config=config,
+            )
+            call.set_tokens(*read_token_usage(response))
+            response_text = response.text.strip()
+            result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
+            if not crop_bytes or not bbox:
+                call.mark_invalid("no usable logo bounding box in response")
         if not crop_bytes or not bbox:
             return result
 
