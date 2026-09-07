@@ -295,9 +295,21 @@ Still orphaned by that removal and safe to clean up in a follow-up:
 
 ## 10. MongoDB — the TekGeminus Atlas project
 
-Until 2026-09-07 both environments connected to `cluster0.eacfsp0.mongodb.net`
-as `parthmahale05_db_user` — a **personal-account** cluster, with production and
-staging sharing one credential on it. Everything below replaces that.
+**Cutover completed 2026-09-07.** Both environments now run on the cluster
+below. Until then they connected to `cluster0.eacfsp0.mongodb.net` as
+`parthmahale05_db_user` — a **personal-account** cluster, with production and
+staging sharing one credential on it.
+
+At cutover production moved 916 card_jobs, 643 card_snapshots, 161 contacts and
+19 users, plus the 866-document archive; every document was verified
+byte-identical by hashing both sides. The old cluster was left intact and
+untouched as the rollback path — **retire it only after a full business day of
+writes has landed on the new one**, since anything written post-cutover exists
+only on the new cluster.
+
+The previous `.env` on each side is saved on the box as
+`.env.pre-atlas-20260907-*`, which is the fastest rollback: restore it and
+restart.
 
 | | |
 |---|---|
