@@ -12,7 +12,6 @@ export interface BoundingBox {
 export interface FieldMeta {
   confidence: number;
   level: ConfidenceLevel;
-  evidence_ids: string[];
   source: "deterministic" | "llm" | "user";
 }
 
