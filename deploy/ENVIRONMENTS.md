@@ -453,11 +453,29 @@ visible.
 Read it (admin only — `ADMIN_PHONES` allowlist, empty denies everyone):
 
 ```
-GET  /api/v1/ai-usage/summary?days=7     # who is using it, ranked by calls
-GET  /api/v1/ai-usage/providers?days=7   # per provider/operation/model
-GET  /api/v1/ai-usage/recent?limit=100   # raw recent calls
-POST /api/v1/ai-usage/flush              # force the buffer out
+GET  /api/v1/ai-usage/overview?days=7        # people, calls, tokens, failures
+GET  /api/v1/ai-usage/timeseries?days=30     # daily trend (unit=hour|day|week)
+GET  /api/v1/ai-usage/summary?days=7         # who is using it, ranked by calls
+GET  /api/v1/ai-usage/providers?days=7       # per provider/operation/model
+GET  /api/v1/ai-usage/users/{user_id}        # one user, split by where it ran
+GET  /api/v1/ai-usage/dashboard?days=7       # all of the above in one request
+GET  /api/v1/ai-usage/recent?limit=100       # raw recent calls
+POST /api/v1/ai-usage/flush                  # force the buffer out
 ```
+
+`active_users` counts distinct `user_id`s and excludes the null bucket, so
+unattributed calls never inflate a headcount.
+
+Readable from a terminal without a token or an `ADMIN_PHONES` entry — useful on
+the box, and before the allowlist is set:
+
+```bash
+cd backend && python scripts/ai_usage_report.py --days 30
+cd backend && python scripts/ai_usage_report.py --user <user_id>
+```
+
+It imports the same repository the API uses rather than re-implementing the
+aggregations, so the two cannot drift apart.
 
 `estimated_cost_usd` is **null unless rates are configured** via
 `AI_PRICING_JSON`. That is deliberate: provider prices change, and a plausible

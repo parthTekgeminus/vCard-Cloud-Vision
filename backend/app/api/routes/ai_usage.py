@@ -92,6 +92,76 @@ async def recent_calls(
     return {"environment": settings.ENVIRONMENT, "count": len(rows), "calls": rows}
 
 
+@router.get("/overview")
+async def overview(
+    days: int = Query(7, ge=1, le=365),
+    _: dict = Depends(require_admin),
+) -> dict:
+    """How many people used AI in the window, how much, and how much failed."""
+    start, end = _window(days)
+    return {
+        "environment": settings.ENVIRONMENT,
+        "window_days": days,
+        "from": start,
+        "to": end,
+        **await ai_usage_repo.overview(start, end),
+    }
+
+
+@router.get("/timeseries")
+async def timeseries(
+    days: int = Query(30, ge=1, le=365),
+    unit: str = Query("day", pattern="^(hour|day|week)$"),
+    _: dict = Depends(require_admin),
+) -> dict:
+    start, end = _window(days)
+    return {
+        "environment": settings.ENVIRONMENT,
+        "unit": unit,
+        "from": start,
+        "to": end,
+        "series": await ai_usage_repo.timeseries(start, end, unit=unit),
+    }
+
+
+@router.get("/users/{user_id}")
+async def user_detail(
+    user_id: str,
+    days: int = Query(30, ge=1, le=365),
+    _: dict = Depends(require_admin),
+) -> dict:
+    """One user's activity, split by provider, operation and pipeline source."""
+    start, end = _window(days)
+    return {
+        "environment": settings.ENVIRONMENT,
+        "window_days": days,
+        **await ai_usage_repo.user_detail(user_id, start, end),
+    }
+
+
+@router.get("/dashboard")
+async def dashboard(
+    days: int = Query(7, ge=1, le=365),
+    top: int = Query(20, ge=1, le=200),
+    _: dict = Depends(require_admin),
+) -> dict:
+    """
+    Everything in one request: headline numbers, the daily trend, who is using
+    it, and where. Exists so a UI needs one round trip rather than four.
+    """
+    start, end = _window(days)
+    return {
+        "environment": settings.ENVIRONMENT,
+        "window_days": days,
+        "from": start,
+        "to": end,
+        "overview": await ai_usage_repo.overview(start, end),
+        "series": await ai_usage_repo.timeseries(start, end, unit="day"),
+        "top_users": await ai_usage_repo.summary_by_user(start, end, limit=top),
+        "by_provider": await ai_usage_repo.summary_by_provider(start, end),
+    }
+
+
 @router.post("/flush")
 async def flush_buffer(_: dict = Depends(require_admin)) -> dict:
     """Force the in-memory buffer to Mongo, so a check right after a scan sees it."""
