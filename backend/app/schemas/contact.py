@@ -21,18 +21,10 @@ def confidence_level(score: float) -> ConfidenceLevel:
     return "low"
 
 
-class Evidence(BaseModel):
-    """A pointer back to the OCR text/region that produced a field (PRD 11.1)."""
-    evidence_id: str
-    text: str
-    bounding_box: Optional[List[int]] = None  # [x1, y1, x2, y2]
-
-
 class FieldMeta(BaseModel):
     """Common confidence + provenance wrapper reused by most fields."""
     confidence: float = 0.0
     level: ConfidenceLevel = "low"
-    evidence_ids: List[str] = Field(default_factory=list)
     source: Literal["deterministic", "llm", "user"] = "deterministic"
 
 
@@ -144,7 +136,6 @@ class CardJob(BaseModel):
     draft_contact: Optional[DraftContact] = None
     intermediate_data: dict = Field(default_factory=dict)
     warnings: List[Warning] = Field(default_factory=list)
-    evidence: List[Evidence] = Field(default_factory=list)
     error: Optional[str] = None
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat())

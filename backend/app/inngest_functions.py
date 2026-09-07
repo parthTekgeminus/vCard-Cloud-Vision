@@ -345,7 +345,6 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         "review_required",
         {
             "draft_contact": draft.model_dump(),
-            "processing_meta": draft.processing.model_dump(),
             "intermediate_data": intermediate_data,
         }
     )
