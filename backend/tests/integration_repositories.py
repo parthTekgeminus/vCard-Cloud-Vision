@@ -105,6 +105,18 @@ async def main():
     other = await job_repo.get_job("someone-else", job_id)
     check("a job is not readable by another user", other is None)
 
+    raw_user = await db.users.find_one({"_id": uid})
+    check("user is stored under _id", raw_user is not None)
+    check("user has no leftover duplicate id field",
+          raw_user is not None and "id" not in raw_user)
+
+    raw_job = await db.card_jobs.find_one({"_id": job_id})
+    check("job is stored under _id", raw_job is not None)
+    check("job has no leftover duplicate job_id field",
+          raw_job is not None and "job_id" not in raw_job)
+    check("job.user_id resolves to the user's _id",
+          raw_job is not None and raw_job.get("user_id") == raw_user["_id"])
+
     # ------------------------------------------------------------- contacts
     contact_id = f"contact_{uuid.uuid4().hex[:12]}"
     await contact_repo.save_contact(uid, contact_id, {
@@ -144,6 +156,13 @@ async def main():
     other_c = await contact_repo.get_contact("someone-else", contact_id)
     check("a contact is not readable by another user", other_c is None)
 
+    raw_contact = await db.contacts.find_one({"_id": contact_id})
+    check("contact is stored under _id", raw_contact is not None)
+    check("contact has no leftover duplicate contact_id field",
+          raw_contact is not None and "contact_id" not in raw_contact)
+    check("contact.user_id resolves to the user's _id",
+          raw_contact is not None and raw_contact.get("user_id") == uid)
+
     # ------------------------------------------------------------------ otp
     challenge_id = str(uuid.uuid4())
     await otp_repo.create_otp_challenge(challenge_id, phone, "hash-value")
@@ -151,6 +170,11 @@ async def main():
     check("create then get_otp_challenge round-trips", ch is not None)
     check("the challenge carries its identifier",
           ch and ch.get("challenge_id") == challenge_id)
+
+    raw_ch = await db.otp_challenges.find_one({"_id": challenge_id})
+    check("otp challenge is stored under _id", raw_ch is not None)
+    check("otp challenge has no leftover duplicate challenge_id field",
+          raw_ch is not None and "challenge_id" not in raw_ch)
 
     attempts = await otp_repo.record_failed_attempt(challenge_id)
     check("record_failed_attempt increments", isinstance(attempts, int) and attempts >= 1)
@@ -166,17 +190,22 @@ async def main():
     check("their jobs are gone", await job_repo.get_job(uid, job_id) is None)
 
     archive = database.get_deleted_db()
+    # Assert on stable fields, not on how the identifier is stored -- keying
+    # these off _id would just mirror whatever the code does.
     check("the user was archived, not just deleted",
-          await archive.users.count_documents({"id": uid}) == 1)
+          await archive.users.count_documents({"phone": phone}) == 1)
     check("their contact was archived",
-          await archive.contacts.count_documents({"contact_id": contact_id}) == 1)
+          await archive.contacts.count_documents({"marker": MARKER}) == 1)
+    archived_user = await archive.users.find_one({"phone": phone})
+    check("the archived user kept its identifier",
+          archived_user is not None and archived_user["_id"] == uid)
 
     # -------------------------------------------------------------- cleanup
-    await archive.users.delete_many({"id": uid})
-    await archive.contacts.delete_many({"contact_id": contact_id})
-    await archive.card_jobs.delete_many({"job_id": job_id})
-    await archive.otp_challenges.delete_many({"challenge_id": challenge_id})
-    await db.otp_challenges.delete_many({"challenge_id": challenge_id})
+    await archive.users.delete_many({"phone": phone})
+    await archive.contacts.delete_many({"marker": MARKER})
+    await archive.card_jobs.delete_many({"marker": MARKER})
+    await archive.otp_challenges.delete_many({"phone": phone})
+    await db.otp_challenges.delete_many({"phone": phone})
     await db.users.delete_many({"phone": phone})
     await db.card_jobs.delete_many({"marker": MARKER})
     await db.contacts.delete_many({"marker": MARKER})
