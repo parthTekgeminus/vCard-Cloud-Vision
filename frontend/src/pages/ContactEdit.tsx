@@ -108,7 +108,7 @@ export default function ContactEdit() {
       if (updated[fieldKey]) {
         updated[fieldKey] = { ...updated[fieldKey], value: newValue, source: "user" };
       } else {
-        updated[fieldKey] = { value: newValue, confidence: 1, level: "high", evidence_ids: [], source: "user" };
+        updated[fieldKey] = { value: newValue, confidence: 1, level: "high", source: "user" };
       }
       return { ...c, extra_fields: updated };
     });
@@ -639,7 +639,7 @@ export default function ContactEdit() {
         onAdd={() =>
           update("phones", [
             ...contact.phones,
-            { raw: "", normalized: null, label: null, confidence: 1, level: "high", evidence_ids: [], source: "user" },
+            { raw: "", normalized: null, label: null, confidence: 1, level: "high", source: "user" },
           ])
         }
       />
@@ -662,7 +662,7 @@ export default function ContactEdit() {
         onAdd={() =>
           update("emails", [
             ...contact.emails,
-            { value: "", label: null, confidence: 1, level: "high", evidence_ids: [], source: "user" },
+            { value: "", label: null, confidence: 1, level: "high", source: "user" },
           ])
         }
       />
@@ -685,7 +685,7 @@ export default function ContactEdit() {
         onAdd={() =>
           update("websites", [
             ...contact.websites,
-            { raw: "", normalized: null, confidence: 1, level: "high", evidence_ids: [], source: "user" },
+            { raw: "", normalized: null, confidence: 1, level: "high", source: "user" },
           ])
         }
       />
@@ -708,7 +708,7 @@ export default function ContactEdit() {
         onAdd={() =>
           update("addresses", [
             ...contact.addresses,
-            { label: null, display_lines: [""], locality: null, region: null, postal_code: null, country: null, confidence: 1, level: "high", evidence_ids: [], source: "user" },
+            { label: null, display_lines: [""], locality: null, region: null, postal_code: null, country: null, confidence: 1, level: "high", source: "user" },
           ])
         }
       />

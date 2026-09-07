@@ -336,7 +336,6 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
 
         await job_repo.update_job_status(user_id, job_id, "review_required", {
             "draft_contact": draft.model_dump(),
-            "processing_meta": draft.processing.model_dump()
         })
         timer.step_end("draft saved to DB")
         timer.pipeline_end("review_required")
