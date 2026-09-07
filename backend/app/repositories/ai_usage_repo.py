@@ -58,12 +58,12 @@ async def summary_by_user(
         }},
         {"$sort": {"calls": -1}},
         {"$limit": max(1, min(limit, 1000))},
-        # Identify the user. `users.id` is the application id that ai_usage
-        # stores, not Mongo's _id.
+        # Identify the user. ai_usage stores the same value the users
+        # collection now keeps in _id, so this joins _id to _id.
         {"$lookup": {
             "from": "users",
             "localField": "_id",
-            "foreignField": "id",
+            "foreignField": "_id",
             "as": "_user",
         }},
         {"$project": {
@@ -268,7 +268,7 @@ async def user_detail(
         {"$sort": {"calls": -1}},
     ]
 
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "phone": 1, "full_name": 1})
+    user = await db.users.find_one({"_id": user_id}, {"phone": 1, "full_name": 1})
     return {
         "user_id": user_id,
         "phone": (user or {}).get("phone"),

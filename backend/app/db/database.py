@@ -66,6 +66,29 @@ _deleted_client: Optional[motor.motor_asyncio.AsyncIOMotorClient] = None
 _deleted_db: Optional[motor.motor_asyncio.AsyncIOMotorDatabase] = None
 
 
+# Unique indexes on identifier fields that are now stored in _id. They must be
+# dropped, not merely left unused: none of them was created sparse, so with the
+# field absent every document indexes as null, and the SECOND insert fails with
+# a duplicate-key error on a constraint nobody remembers exists.
+_OBSOLETE_ID_INDEXES = {
+    "users": ("id_1",),
+    "card_jobs": ("job_id_1", "job_id_1_user_id_1"),
+    "contacts": ("contact_id_1",),
+    "otp_challenges": ("challenge_id_1",),
+}
+
+
+async def _drop_obsolete_id_indexes() -> None:
+    for collection, names in _OBSOLETE_ID_INDEXES.items():
+        for name in names:
+            try:
+                await _db[collection].drop_index(name)
+                logger.info("dropped obsolete index %s.%s", collection, name)
+            except Exception:
+                # Already gone, which is the steady state.
+                pass
+
+
 async def init_db() -> None:
     """Call once at app startup (FastAPI lifespan)."""
     global _client, _db
@@ -105,9 +128,12 @@ async def init_db() -> None:
         " (matches EXPECTED_DB_NAME)" if settings.EXPECTED_DB_NAME else "",
     )
 
+    # Must run before creating indexes below, and before any write.
+    await _drop_obsolete_id_indexes()
+
     # 1. Contacts Indexes
     try:
-        await _db.contacts.create_index("contact_id", unique=True)
+        # contact_id is the _id: unique by construction, no index required.
         await _db.contacts.create_index([("emails.value", 1)])
         await _db.contacts.create_index([("phones.normalized", 1)])
         await _db.contacts.create_index([("user_id", 1), ("created_at", -1)])
@@ -118,36 +144,40 @@ async def init_db() -> None:
             ("emails.value", "text"),
         ], name="contact_text_search")
     except Exception as e:
-        # Avoid crashing if index exists with different options
-        pass
+        # Tolerated: these are performance indexes only. Uniqueness is enforced
+        # by _id, not by any index created here, so a failure degrades query
+        # speed rather than correctness. Logged rather than swallowed -- the
+        # previous silent `pass` is how a missing index goes unnoticed for
+        # months.
+        logger.warning("contacts index creation skipped: %s", e)
 
     # 2. Card Jobs Indexes (Fast dashboard queries & job lookups)
     try:
-        await _db.card_jobs.create_index("job_id", unique=True)
-        await _db.card_jobs.create_index([("job_id", 1), ("user_id", 1)])
+        # job_id is the _id: unique by construction, no index required.
+        await _db.card_jobs.create_index([("_id", 1), ("user_id", 1)])
         await _db.card_jobs.create_index([("user_id", 1), ("created_at", -1)])
         await _db.card_jobs.create_index([("user_id", 1), ("status", 1), ("created_at", -1)])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("card_jobs index creation skipped: %s", e)
 
     # 3. User Indexes (Fast auth & phone lookups)
     try:
-        await _db.users.create_index("id", unique=True)
+        # users.id is the _id: unique by construction, no index required.
         try:
             await _db.users.drop_index("email_1")
         except Exception:
             pass
         await _db.users.create_index("phone", sparse=True)
         await _db.users.create_index([("phone", 1), ("is_active", 1)])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("users index creation skipped: %s", e)
 
     # 4. OTP Challenges Indexes (Fast verification & auto-TTL cleanup)
     try:
-        await _db.otp_challenges.create_index("challenge_id", unique=True)
+        # challenge_id is the _id: unique by construction, no index required.
         await _db.otp_challenges.create_index("expires_at", expireAfterSeconds=0)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("otp_challenges index creation skipped: %s", e)
 
     # 5. AI Usage Indexes (per-user attribution, provider rollups, TTL cleanup)
     try:
