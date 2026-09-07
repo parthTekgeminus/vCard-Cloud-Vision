@@ -566,6 +566,23 @@ async def save_card_snapshot(
         "storage_key": storage_res.get("front_image_storage_key"),
     }
 
+
+async def _discard_unqueued_jobs(user_id: str, job_ids: list[str]) -> None:
+    """
+    Remove jobs whose processing event never reached the queue.
+
+    Nothing except the Inngest function advances a job, so one left at "queued"
+    after a failed emit is indistinguishable from one genuinely in flight and
+    simply never completes. Dropping it lets the caller retry -- the client
+    keeps the image in its offline outbox and re-uploads it later.
+    """
+    for job_id in job_ids:
+        try:
+            await job_repo.delete_job(user_id, job_id)
+        except Exception:
+            logger.exception("Could not remove unqueued job %s", job_id)
+
+
 @router.post("")
 async def create_card_job(
     files: list[UploadFile] = File(..., description="One or two images"),
@@ -642,6 +659,12 @@ async def create_card_job(
         logger.info("📡 Emitted Inngest event bizscan/card.process for job %s", job.job_id)
     except Exception as e:
         logger.error("Failed to emit Inngest event for job %s: %s", job.job_id, e)
+        await _discard_unqueued_jobs(user_id, [job.job_id])
+        if idempotency_key:
+            _idempotency_cache.pop(idempotency_key, None)
+        raise HTTPException(
+            503, "Could not schedule the card for processing. Please try again."
+        ) from e
 
     return {"job_id": job.job_id, "status": "queued"}
 
@@ -758,6 +781,10 @@ async def create_batch_card_jobs(
             logger.info("📡 Emitted %d Inngest events for batch %s", len(events_to_send), batch_id)
         except Exception as e:
             logger.error("Failed to emit Inngest events for batch %s: %s", batch_id, e)
+            await _discard_unqueued_jobs(user_id, created_jobs)
+            raise HTTPException(
+                503, "Could not schedule the batch for processing. Please try again."
+            ) from e
 
     return {
         "batch_id": batch_id,
