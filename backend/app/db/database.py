@@ -133,10 +133,18 @@ async def init_db() -> None:
     # 3. User Indexes (Fast auth & phone lookups)
     try:
         await _db.users.create_index("id", unique=True)
-        try:
-            await _db.users.drop_index("email_1")
-        except Exception:
-            pass
+        # Drop indexes left behind by earlier schemas. Both are UNIQUE on fields
+        # nothing writes any more, which is a trap rather than clutter: if code
+        # ever starts writing one again, signup fails with a duplicate-key error
+        # nobody can explain. They also live on in old mongodump metadata, so a
+        # restore reintroduces them — hence dropping on every start, not once.
+        #   email_1  — from password auth, removed in v0.4.0
+        #   msisdn_1 — the phone field before it was renamed to `phone`
+        for dead_index in ("email_1", "msisdn_1"):
+            try:
+                await _db.users.drop_index(dead_index)
+            except Exception:
+                pass
         await _db.users.create_index("phone", sparse=True)
         await _db.users.create_index([("phone", 1), ("is_active", 1)])
     except Exception:
