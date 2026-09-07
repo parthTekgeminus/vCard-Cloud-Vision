@@ -146,7 +146,7 @@ class Warning(BaseModel):
 
 
 class CardJob(BaseModel):
-    job_id: str = Field(default_factory=lambda: f"job_{uuid.uuid4().hex[:12]}")
+    job_id: str = Field(default_factory=lambda: f"job_{uuid.uuid4().hex}")
     status: JobStatus = "draft"
     batch_id: Optional[str] = None
     history: List[dict] = Field(default_factory=list)

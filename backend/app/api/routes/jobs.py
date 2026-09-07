@@ -540,7 +540,7 @@ async def save_card_snapshot(
     # Non-blocking EXIF normalization
     data = await asyncio.to_thread(_normalize_exif_sync, data, file.filename or "")
 
-    snapshot_id = f"snap_{uuid.uuid4().hex[:12]}"
+    snapshot_id = f"snap_{uuid.uuid4().hex}"
 
     # Persist to local disk / S3 non-blocking
     storage_res = await asyncio.to_thread(upload_card_image, data, snapshot_id, "front")
@@ -548,7 +548,7 @@ async def save_card_snapshot(
     db = _get_db()
     from datetime import datetime, timezone
     await db.card_snapshots.insert_one({
-        "snapshot_id": snapshot_id,
+        "_id": snapshot_id,
         "user_id": user_id,
         "filename": file.filename,
         "content_type": file.content_type,
@@ -657,7 +657,7 @@ async def create_batch_card_jobs(
     if not files:
         raise HTTPException(400, "No files provided.")
 
-    batch_id = f"batch_{uuid.uuid4().hex[:8]}"
+    batch_id = f"batch_{uuid.uuid4().hex}"
     created_jobs = []
     processed_images: list[bytes] = []
 
@@ -782,12 +782,12 @@ async def get_queue_status(current_user: dict = Depends(get_current_active_user)
             "user_id": user_id,
             "status": {"$in": ["quality_check", "cropping", "ocr_processing", "extracting"]}
         },
-        {"job_id": 1, "_id": 0}
+        {"_id": 1}
     )
 
     return {
         "queue_depth": queued_count,
-        "currently_processing": active_job.get("job_id") if active_job else None,
+        "currently_processing": active_job.get("_id") if active_job else None,
         "running": True
     }
 
@@ -835,7 +835,7 @@ async def approve_job(
     if approve_req.duplicate_action == "update_existing" and approve_req.existing_contact_id:
         contact_id = approve_req.existing_contact_id
     else:
-        contact_id = f"contact_{uuid.uuid4().hex[:12]}"
+        contact_id = f"contact_{uuid.uuid4().hex}"
 
     contact_dict["contact_id"] = contact_id
 

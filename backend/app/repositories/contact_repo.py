@@ -1,6 +1,7 @@
 import asyncio
 from typing import Optional
 from app.db.database import _get_db
+from app.db.identity import CONTACT_ID, JOB_ID, from_mongo, from_mongo_many
 from datetime import datetime, timezone, timedelta
 from pymongo import ReturnDocument
 
@@ -12,9 +13,12 @@ async def save_contact(user_id: str, contact_id: str, contact: dict) -> dict:
     contact["user_id"] = user_id
     contact.setdefault("created_at", now)
     contact["updated_at"] = now
+    # _id carries the identifier and cannot appear in $set -- Mongo rejects an
+    # update touching it even when the value is unchanged.
+    payload = {k: v for k, v in contact.items() if k not in (CONTACT_ID, "_id")}
     await db.contacts.update_one(
-        {"contact_id": contact_id, "user_id": user_id},
-        {"$set": contact},
+        {"_id": contact_id, "user_id": user_id},
+        {"$set": payload},
         upsert=True,
     )
     return contact
@@ -22,7 +26,8 @@ async def save_contact(user_id: str, contact_id: str, contact: dict) -> dict:
 
 async def get_contact(user_id: str, contact_id: str) -> Optional[dict]:
     db = _get_db()
-    return await db.contacts.find_one({"contact_id": contact_id, "user_id": user_id}, {"_id": 0})
+    doc = await db.contacts.find_one({"_id": contact_id, "user_id": user_id})
+    return from_mongo(doc, CONTACT_ID)
 
 
 async def get_all_contacts(
@@ -45,10 +50,9 @@ async def get_all_contacts(
         {"$sort": {"created_at": -1}},
         {"$skip": skip},
         {"$limit": limit},
-        {"$project": {"_id": 0}}
     ]
     cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
-    return await cursor.to_list(length=limit)
+    return from_mongo_many(await cursor.to_list(length=limit), CONTACT_ID)
 
 
 async def count_contacts(user_id: str, search: Optional[str] = None) -> int:
@@ -84,10 +88,9 @@ async def get_starred_contacts(
         {"$sort": {"starred_at": -1, "created_at": -1}},
         {"$skip": skip},
         {"$limit": limit},
-        {"$project": {"_id": 0}}
     ]
     cursor = db.contacts.aggregate(pipeline, allowDiskUse=True)
-    return await cursor.to_list(length=limit)
+    return from_mongo_many(await cursor.to_list(length=limit), CONTACT_ID)
 
 
 async def count_starred_contacts(user_id: str, search: Optional[str] = None) -> int:
@@ -116,17 +119,16 @@ async def update_contact(user_id: str, contact_id: str, updates: dict) -> Option
             updates["starred_at"] = None
             
     doc = await db.contacts.find_one_and_update(
-        {"contact_id": contact_id, "user_id": user_id},
-        {"$set": updates},
+        {"_id": contact_id, "user_id": user_id},
+        {"$set": {k: v for k, v in updates.items() if k not in (CONTACT_ID, "_id")}},
         return_document=ReturnDocument.AFTER,
-        projection={"_id": 0},
     )
-    return doc
+    return from_mongo(doc, CONTACT_ID)
 
 
 async def delete_contact(user_id: str, contact_id: str) -> bool:
     db = _get_db()
-    result = await db.contacts.delete_one({"contact_id": contact_id, "user_id": user_id})
+    result = await db.contacts.delete_one({"_id": contact_id, "user_id": user_id})
     return result.deleted_count > 0
 
 
@@ -139,17 +141,17 @@ async def find_duplicate(
         doc = await db.contacts.find_one(
             {"user_id": user_id, "emails.value": {
                 "$regex": f"^({'|'.join(lower_emails)})$", "$options": "i"}},
-            {"contact_id": 1, "_id": 0},
+            {"_id": 1},
         )
         if doc:
-            return doc["contact_id"]
+            return doc["_id"]
     if phones:
         doc = await db.contacts.find_one(
             {"user_id": user_id, "phones.normalized": {"$in": phones}},
-            {"contact_id": 1, "_id": 0},
+            {"_id": 1},
         )
         if doc:
-            return doc["contact_id"]
+            return doc["_id"]
     return None
 
 
@@ -158,8 +160,7 @@ async def get_dashboard_stats(user_id: str) -> dict:
 
     # Projection omitting intermediate_data and heavy OCR word bounding box polygons
     dashboard_job_projection = {
-        "_id": 0,
-        "job_id": 1,
+        "_id": 1,
         "status": 1,
         "created_at": 1,
         "updated_at": 1,
@@ -224,5 +225,5 @@ async def get_dashboard_stats(user_id: str) -> dict:
         "failed_count": failed_count,
         "queued_count": queued_count,
         "pending_count": len(pending_jobs),
-        "pending_jobs": pending_jobs,
+        "pending_jobs": from_mongo_many(pending_jobs, JOB_ID),
     }
