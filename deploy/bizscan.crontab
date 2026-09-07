@@ -1,0 +1,4 @@
+# BizScan nightly MongoDB backup.
+# Atlas M0 has no backups; this is the only copy besides the live cluster.
+# 20:30 UTC = 02:00 IST. The box runs UTC.
+30 20 * * * /home/ubuntu/vcard/venv/bin/python /home/ubuntu/bin/bizscan-backup.py >> /home/ubuntu/backups/bizscan-backup.log 2>&1
