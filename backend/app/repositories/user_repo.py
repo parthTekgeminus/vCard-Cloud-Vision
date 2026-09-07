@@ -33,15 +33,6 @@ async def get_user_by_id(user_id: str) -> Optional[dict]:
     return await db.users.find_one({"id": user_id})
 
 
-async def verify_user(user_id: str) -> bool:
-    db = _get_db()
-    result = await db.users.update_one(
-        {"id": user_id},
-        {"$set": {"is_verified": True}}
-    )
-    return result.modified_count > 0
-
-
 async def get_user_by_phone(phone: str) -> Optional[dict]:
     db = _get_db()
     # Normalize phone to digits
