@@ -403,18 +403,34 @@ only on the new cluster, so a late rollback silently loses them.
 
 ### Backups — M0 has none
 
-The free tier provides **no backups of any kind**. BizScan holds real customer
-contact records, so a nightly dump is not optional:
+The free tier provides **no backups of any kind**, so this cron is the only copy
+of production besides the live cluster. Installed 2026-09-07:
 
 ```
-0 19 * * *  /home/ubuntu/bin/bizscan-backup.sh   # 00:30 IST
+30 20 * * *  /home/ubuntu/vcard/venv/bin/python /home/ubuntu/bin/bizscan-backup.py
 ```
 
-Use `bizscan_prod_backup` (read-only). This mirrors the JSG-180 job already
-running on this box for jsgbiznetwork — see that job for the S3 upload and
-retention pattern. **Quote `MONGODB_URI` in any file cron sources**: an unquoted
-`&` truncates the value, and the symptom is a *missing* variable, which points
-away from the real cause.
+**20:30 UTC = 02:00 IST — the box runs UTC**, so schedule in UTC or it lands
+twelve hours out.
+
+Source is `deploy/bizscan-backup.py` (and `deploy/bizscan.crontab`), copied to
+`/home/ubuntu/bin/`. It writes one gzipped `--archive` per database to
+`s3://jsgbiznetwork-backups-851791243936/mongo/<db>/YYYY/MM/DD/`, matching the
+existing `jsgbiznetwork_prod` job exactly, so the bucket's lifecycle rule on the
+`mongo/` prefix (Glacier IR at 30 days, expire at 365) applies with nothing
+further to configure. It verifies each upload's size against the local file and
+exits non-zero if any database fails.
+
+Credentials are in `/home/ubuntu/.bizscan-backup.env` (mode 600), delivered via
+SSM Parameter Store rather than typed into an `aws ssm send-command`, which
+would persist the password in command history. **Quote `MONGODB_URI` in any file
+cron sources**: an unquoted `&` truncates the value, and the symptom is a
+*missing* variable, which points away from the real cause.
+
+> **Known gap.** `bizscan_prod_backup` is granted `read` on `bizscan_prod` only,
+> so `bizscan_prod_deleted` currently fails every night and the job exits 1.
+> Grant it `read` on `bizscan_prod_deleted` in Atlas to close this. The failure
+> is deliberately loud rather than a silently partial backup.
 
 ---
 
