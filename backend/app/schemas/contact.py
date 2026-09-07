@@ -5,7 +5,7 @@ Keep the frontend TypeScript types (frontend/src/types.ts) in sync with this fil
 """
 from __future__ import annotations
 from typing import List, Optional, Literal
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 import uuid
 from datetime import datetime, timezone
 
@@ -70,8 +70,6 @@ class Website(FieldMeta):
 class Address(FieldMeta):
     label: Optional[str] = None
     display_lines: List[str] = Field(default_factory=list)
-    premises: Optional[str] = None
-    street: Optional[str] = None
     locality: Optional[str] = None
     region: Optional[str] = None
     postal_code: Optional[str] = None
@@ -84,8 +82,6 @@ class ExtraField(FieldMeta):
 
 
 class Source(BaseModel):
-    original_image_uri: Optional[str] = None
-    processed_image_uri: Optional[str] = None
     raw_ocr_text: Optional[str] = None
     front_image_url: Optional[str] = None
     front_image_storage_key: Optional[str] = None
@@ -96,14 +92,9 @@ class Source(BaseModel):
 
 
 class ProcessingMeta(BaseModel):
-    # Allow "model_id" without Pydantic warning about protected namespace
-    model_config = ConfigDict(protected_namespaces=())
-
     ocr_provider: str = "cloud_vision"
     extractor_provider: str = "groq"
-    model_id: Optional[str] = None
     pipeline_version: str = "0.1.0"
-    duration_ms: Optional[int] = None
 
 
 JobStatus = Literal[
