@@ -135,6 +135,50 @@ class Settings(BaseModel):
     # which is the correct default for a route that exposes every user's activity.
     ADMIN_PHONES: str = os.environ.get("ADMIN_PHONES", "")
 
+    # Browser origins allowed to make credentialed requests. Comma-separated;
+    # empty falls back to the defaults resolved in cors_allowed_origins().
+    CORS_ALLOWED_ORIGINS: str = os.environ.get("CORS_ALLOWED_ORIGINS", "")
+
 
 settings = Settings()
 
+
+# Origins of the two deployed frontends. The API hostnames are deliberately
+# absent: an origin here is a page making requests, and nothing is served from
+# the API hosts.
+_FRONTEND_ORIGINS = (
+    "https://bizscan.jsgbiznetwork.com",
+    "https://bizscan-test.jsgbiznetwork.com",
+)
+
+_LOCAL_DEV_ORIGINS = (
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:3000",
+)
+
+
+def cors_allowed_origins() -> list[str]:
+    """
+    The exact list of origins allowed to send credentialed requests.
+
+    There is no wildcard and no regex. Until 2026-09-07 this API set
+    `allow_origin_regex=r"^https?://.*"` alongside `allow_credentials=True`,
+    which made the explicit list dead code and let *any* website read a logged
+    in user's contacts: the auth cookie is SameSite=None with a 365-day
+    lifetime, so a browser sends it cross-site, and the response was readable
+    because the origin was reflected back.
+
+    Localhost is excluded in production on purpose. A page served from
+    127.0.0.1 is not part of the deployed product, and allowing it there means
+    any locally-running process can reach production with a user's cookies.
+    """
+    configured = [o.strip() for o in settings.CORS_ALLOWED_ORIGINS.split(",") if o.strip()]
+    if configured:
+        return configured
+
+    origins = list(_FRONTEND_ORIGINS)
+    if settings.ENVIRONMENT != "production":
+        origins.extend(_LOCAL_DEV_ORIGINS)
+    return origins

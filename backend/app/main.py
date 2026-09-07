@@ -13,7 +13,7 @@ if os.path.exists(_env_path):
 else:
     load_dotenv(override=True)
 
-from app.core.config import settings
+from app.core.config import cors_allowed_origins, settings
 from app.api.routes import ai_usage as ai_usage_routes, auth, contacts, jobs
 from app.db import database
 from app.inngest_client import inngest_client
@@ -69,22 +69,13 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://bizscan.jsgbiznetwork.com",
-        "https://bizscan-api.jsgbiznetwork.com",
-        "https://vcard.jsgbiznetwork.com",
-        "https://vcard-api.jsgbiznetwork.com",
-        "https://test.jsgbiznetwork.com",
-        "https://api-test.jsgbiznetwork.com",
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:5173",
-        "http://127.0.0.1:3000",
-    ],
-    allow_origin_regex=r"^https?://.*",
+    # An exact list. NOT a regex -- `allow_origin_regex` alongside
+    # allow_credentials=True reflects whatever Origin is sent, which let any
+    # site read a logged-in user's data. See cors_allowed_origins().
+    allow_origins=cors_allowed_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
 
 # Static local uploads directory for local development image fallback
