@@ -21,7 +21,12 @@ if this file and the box disagree, the box is right and this file is stale.
 | Workers | 2 | 1 |
 | Memory cap | `MemoryMax=2500M` | `MemoryMax=800M` |
 | CPU | default | `CPUWeight=20` |
-| Database | `visiting_card_extractor` | `visiting_card_extractor_staging` |
+| `ENVIRONMENT` | `production` | `test` |
+| Mongo cluster | `bizscan` (TekGeminus org, project BizScan) | same cluster |
+| Database | `bizscan_prod` | `bizscan_test` |
+| Deleted-data archive | `bizscan_prod_deleted` | `bizscan_test_deleted` |
+| Atlas user | `bizscan_prod_app` | `bizscan_test_app` |
+| AI credentials | production Groq/Gemini/Vision | **separate** test set |
 | Inngest app | `bizscan`, `IS_PRODUCTION=true` | `bizscan-staging`, `IS_PRODUCTION=false` |
 | WhatsApp OTP | really sent | `SKIP_WHATSAPP_OTP=true`, fixed code `123456` |
 | Indexing | indexed | `noindex` header + `Disallow: /` |
@@ -86,11 +91,10 @@ Staging is *not* fully isolated. It shares with production:
 
 - the same MongoDB **cluster** (different database — that is the isolation)
 - the same S3 logo bucket `vcard-jsgbiznetwork-logos` and CDN `logos.jsgbiznetwork.com`
-- the same Gemini, Groq, AWS and MSG91 credentials
+- the same AWS and MSG91 credentials
 - the same host, kernel and nginx — a reboot or a bad `nginx -t` affects both
 
-Acceptable today. If staging ever needs to be genuinely independent, the buckets
-and API keys are the next things to split.
+The AI credentials **were** on that list and no longer are; see §10.
 
 ---
 
@@ -286,3 +290,174 @@ Still orphaned by that removal and safe to clean up in a follow-up:
 `get_password_hash`, `verify_password` and `pwd_context` in `core/security.py`
 (note `create_access_token` there is still used), the `UserCreate` schema, and
 `passlib[bcrypt]` plus `bcrypt` in `requirements.txt`.
+
+---
+
+## 10. MongoDB — the TekGeminus Atlas project
+
+Until 2026-09-07 both environments connected to `cluster0.eacfsp0.mongodb.net`
+as `parthmahale05_db_user` — a **personal-account** cluster, with production and
+staging sharing one credential on it. Everything below replaces that.
+
+| | |
+|---|---|
+| Org / project | TekGeminus's Org → **BizScan** |
+| Cluster | `bizscan` — M0 free tier, AWS **ap-south-1** (same region as the API box) |
+| IP access list | the box's Elastic IP `13.200.230.253/32`, plus developer laptops |
+
+### Databases and users
+
+| database | user | privilege |
+|---|---|---|
+| `bizscan_prod` | `bizscan_prod_app` | `readWrite` |
+| `bizscan_prod_deleted` | `bizscan_prod_app` | `readWrite` |
+| `bizscan_prod` | `bizscan_prod_backup` | **`read`** |
+| `bizscan_test` / `bizscan_test_deleted` | `bizscan_test_app` | `readWrite` |
+| `bizscan_dev` / `bizscan_dev_deleted` | `bizscan_dev_app` | `readWrite` |
+
+Every grant is a **specific privilege on a named database**, never a built-in
+role. A built-in `readWriteAnyDatabase` would let the test environment write
+production and defeats the whole split.
+
+Passwords live in `~/Developer/bizscan-atlas-users.env` (chmod 600, outside
+every git repo), the same convention as `jsg-atlas-users.env`.
+
+**`bizscan_prod_backup` is `read`, not `readWrite`, on purpose** — the nightly
+dump only reads, and that credential sits on a server.
+
+**Delete `tekgeminus_db_user`** (`atlasAdmin@admin`) once the scoped users are
+proven. The Atlas wizard creates it; a project-wide admin in a plaintext `.env`
+on a server is exactly the problem this layout exists to remove.
+
+### The deleted-data archive was shared
+
+Neither `.env` set `MONGODB_DELETED_DB_NAME`, so production *and* staging both
+fell back to the default `visiting_card_extractor_deleted` — staging deletions
+landed in production's archive, which held 332 card_jobs, 177 contacts and 18
+users at migration time. Each environment now has its own, and
+`EXPECTED_DELETED_DB_NAME` stops it happening again.
+
+### The wrong-environment guard
+
+`app/db/database.py` refuses to start unless the database it resolved is the one
+the environment expects. Set all three in every deployed environment:
+
+```
+EXPECTED_DB_NAME=bizscan_prod
+EXPECTED_DELETED_DB_NAME=bizscan_prod_deleted
+EXPECTED_DB_HOST=bizscan.xxxxxxx.mongodb.net
+```
+
+`EXPECTED_DB_HOST` is not redundant. The old cluster still holds databases that
+will answer to the new names, so a stale `.env` would connect cleanly and write
+to an abandoned copy with nothing in the logs to say so. The guard checks the
+host portion of the URI and never logs the credential.
+
+`init_db` also pings before creating indexes. Every index block swallows its own
+exceptions, so without that ping an unreachable or unauthorised cluster let the
+app start and only surfaced as request-time errors.
+
+### Migrating and cutting over
+
+```bash
+./scripts/migrate_atlas.sh prod --dry-run   # counts both sides, writes nothing
+./scripts/migrate_atlas.sh prod             # dump, restore, verify counts
+```
+
+It copies the main database and the archive, renames them in flight, refuses a
+non-empty target without `--force`, and compares per-collection document counts
+at the end. It exits non-zero on any mismatch — **do not cut over on a mismatch.**
+
+Then, per environment, edit the on-box `.env` and restart:
+
+```bash
+sudo systemctl restart vcard-backend    # production
+sudo systemctl restart vcard-staging    # test
+```
+
+Restarting production costs ~30-60s of 502s while uvicorn reloads.
+
+**Roll back** by restoring the previous `MONGODB_URI`, `MONGODB_DB_NAME` and
+guard values and restarting. Keep the old cluster intact and read-only until a
+full business day has passed on the new one — writes made after cutover exist
+only on the new cluster, so a late rollback silently loses them.
+
+### Backups — M0 has none
+
+The free tier provides **no backups of any kind**. BizScan holds real customer
+contact records, so a nightly dump is not optional:
+
+```
+0 19 * * *  /home/ubuntu/bin/bizscan-backup.sh   # 00:30 IST
+```
+
+Use `bizscan_prod_backup` (read-only). This mirrors the JSG-180 job already
+running on this box for jsgbiznetwork — see that job for the S3 upload and
+retention pattern. **Quote `MONGODB_URI` in any file cron sources**: an unquoted
+`&` truncates the value, and the symptom is a *missing* variable, which points
+away from the real cause.
+
+---
+
+## 11. AI: per-environment credentials and usage logging
+
+### Separate credentials
+
+Production and test shared one Groq key, one Gemini key and one Google
+service-account file (`bizscan@luminous-span-462510-t3.iam.gserviceaccount.com`)
+— verified identical by hash on 2026-09-07. That meant test traffic was
+indistinguishable from production in every provider console, and a test
+rate-limit could exhaust production's quota.
+
+Each environment now carries its own `GROQ_API_KEY`, `GEMINI_API_KEY` and
+`GOOGLE_APPLICATION_CREDENTIALS`.
+
+> The Google Cloud project `luminous-span-462510-t3` is still a personal-account
+> project, exactly like the old Mongo cluster was. Moving Vision to a TekGeminus
+> project is the same class of work as this migration and has **not** been done.
+
+Point `GOOGLE_APPLICATION_CREDENTIALS` at an **absolute** path. A bare filename
+resolves against the process working directory and only works because systemd
+happens to set `WorkingDirectory` to the app directory.
+
+### Usage logging
+
+Every Cloud Vision, Groq and Gemini call is recorded to the `ai_usage`
+collection: user, job, environment, provider, model, latency, token counts,
+outcome. Attribution comes from `app/core/context.py`, stamped once at each
+pipeline entry point, so no service signature carries a `user_id`.
+
+Records are buffered in memory and flushed by a background task, so Mongo being
+slow never slows a scan, and a failed flush re-buffers rather than dropping.
+
+Three outcomes are distinguished, and the third is the point:
+
+| status | meaning |
+|---|---|
+| `ok` | the call worked |
+| `error` | the provider raised |
+| `invalid` | the provider answered, was billed, and returned nothing usable |
+
+`invalid` is the failure that hides behind a 200. An invalid Gemini key once
+degraded card validation for three days while every endpoint returned 200 and
+every monitoring check stayed green; a rising `invalid` rate is what makes that
+visible.
+
+Read it (admin only — `ADMIN_PHONES` allowlist, empty denies everyone):
+
+```
+GET  /api/v1/ai-usage/summary?days=7     # who is using it, ranked by calls
+GET  /api/v1/ai-usage/providers?days=7   # per provider/operation/model
+GET  /api/v1/ai-usage/recent?limit=100   # raw recent calls
+POST /api/v1/ai-usage/flush              # force the buffer out
+```
+
+`estimated_cost_usd` is **null unless rates are configured** via
+`AI_PRICING_JSON`. That is deliberate: provider prices change, and a plausible
+but wrong number here would be read as a bill. Token and call counts are always
+recorded, so "who is using the AI" works with no pricing configured at all.
+Absent cost is not zero cost.
+
+Retention is `AI_USAGE_RETENTION_DAYS` (default 90) as a TTL index; `0` keeps
+records forever. Changing the window uses `collMod` — Mongo rejects a
+`create_index` that only differs in `expireAfterSeconds`.

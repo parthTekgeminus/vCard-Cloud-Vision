@@ -9,6 +9,7 @@ import logging
 import inngest
 from app.inngest_client import inngest_client
 from app.core.config import settings
+from app.core.context import set_usage_context
 from app.repositories import job_repo
 from app.services.quality import assess_image_quality
 from app.services.vision_ocr import extract_text_from_image
@@ -87,6 +88,10 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
 
     if not job_id or not user_id:
         raise inngest.NonRetriableError("Missing job_id or user_id in event payload")
+
+    # Stamp once here so the OCR, Groq and Gemini calls further down can attribute
+    # themselves without every signature between here and there growing a user_id.
+    set_usage_context(user_id=user_id, job_id=job_id, source="inngest")
 
     # 1. Fetch current job and check idempotency
     job = await job_repo.get_job(user_id, job_id)

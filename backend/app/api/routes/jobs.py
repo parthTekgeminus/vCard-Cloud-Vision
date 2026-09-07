@@ -8,6 +8,7 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, Header, Depends,
 from app.schemas.contact import CardJob, DraftContact, ProcessingMeta, ApproveRequest, confidence_level
 from app.services.quality import assess_image_quality
 from app.services.parsers import run_deterministic_parsers
+from app.core.context import set_usage_context
 from app.services.extraction import extract_ambiguous_fields
 from app.services.validation import validate_is_card, validate_card_image, validate_card_image_async
 from app.repositories import job_repo, contact_repo
@@ -107,6 +108,9 @@ class PipelineTimer:
 
 async def process_job(user_id: str, job_dict: dict, images: list[bytes], deterministic_parser, extract_ambiguous, validate_card):
     job_id = job_dict.get("job_id", "unknown")
+    # Same stamp as the Inngest path — this in-process fallback runs the identical
+    # AI calls and would otherwise record them against no user at all.
+    set_usage_context(user_id=user_id, job_id=job_id, source="background_task")
     timer = PipelineTimer(job_id)
     if "intermediate_data" not in job_dict:
         job_dict["intermediate_data"] = {}

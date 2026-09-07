@@ -30,6 +30,7 @@ from app.schemas.contact import (
     confidence_level,
 )
 from app.core.config import settings
+from app.services.ai_usage import PROVIDER_GROQ, read_token_usage, track_ai_call
 
 logger = logging.getLogger(__name__)
 
@@ -242,9 +243,22 @@ def _call_llm(ocr_text: str, known_values: dict) -> Optional[dict]:
             if os.environ.get("GROQ_JSON_MODE", "true").lower() == "true":
                 request["response_format"] = {"type": "json_object"}
 
-            response = _client().chat.completions.create(**request)
-            raw = response.choices[0].message.content or ""
-            payload = _ExtractionPayload.model_validate(_extract_json_object(raw))
+            with track_ai_call(
+                PROVIDER_GROQ, "field_extraction", model=settings.GROQ_MODEL_ID
+            ) as call:
+                response = _client().chat.completions.create(**request)
+                call.set_tokens(*read_token_usage(response))
+                raw = response.choices[0].message.content or ""
+                try:
+                    payload = _ExtractionPayload.model_validate(
+                        _extract_json_object(raw))
+                except Exception:
+                    # Charged for tokens that produced nothing we can use. The
+                    # retry below is invisible otherwise, so a model that starts
+                    # failing the schema looks like normal traffic at twice the
+                    # cost.
+                    call.mark_invalid("response did not match the extraction schema")
+                    raise
             return payload.model_dump()
         except (
             json.JSONDecodeError,
