@@ -145,10 +145,14 @@ def compose(stats: dict) -> str:
     day = datetime.now(timezone.utc).strftime("%d %b")
     parts = [
         f"BizScan daily {day}:",
-        f"{_plural(stats['new_users'], 'new user')} ({stats['total_users']} total),",
+        # "N new users (M total)" was read as N+M on the first real send. The
+        # total leads now and the window is named, so neither number can be
+        # mistaken for something to add to the other.
+        f"{stats['total_users']} users total,"
+        f" {stats['new_users']} new in last {WINDOW_HOURS}h.",
         f"{_plural(stats['jobs'], 'card')} scanned,",
-        f"{stats['contacts']} saved,",
-        f"{_plural(stats['ai_calls'], 'AI call')}",
+        f"{_plural(stats['contacts'], 'contact')} saved,",
+        f"{_plural(stats['ai_calls'], 'AI call')}.",
     ]
     problems = []
     if stats["ai_bad"]:
@@ -157,7 +161,7 @@ def compose(stats: dict) -> str:
         problems.append(f"{_plural(stats['failed_jobs'], 'card')} failed")
     if stats["stuck"]:
         problems.append(f"{_plural(stats['stuck'], 'job')} STUCK")
-    parts.append(f"- {', '.join(problems)}" if problems else "- no failures")
+    parts.append(f"{', '.join(problems)}." if problems else "No failures.")
     return " ".join(parts)
 
 
