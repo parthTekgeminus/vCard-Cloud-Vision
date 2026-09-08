@@ -15,14 +15,14 @@ graph TD
     A[JMeter Load Engine] --> B[Thread Group 1: Read & Browse Traffic (80%)]
     A --> C[Thread Group 2: Image Upload & Ingestion (20%)]
     
-    B --> B1[GET /api/contacts/dashboard/stats]
-    B --> B2[GET /api/contacts?skip=0&limit=50]
-    B --> B3[GET /api/contacts/starred]
+    B --> B1[GET /api/v1/contacts/dashboard/stats]
+    B --> B2[GET /api/v1/contacts?skip=0&limit=50]
+    B --> B3[GET /api/v1/contacts/starred]
     
-    C --> C1["POST /api/jobs (Multipart Card Upload)"]
+    C --> C1["POST /api/v1/card-jobs (Multipart Card Upload)"]
     C1 -->|JSON Extractor| C2[Extract created job_id]
-    C2 --> C3["GET /api/jobs/{id} (Poll Processing Status)"]
-    C --> C4["POST /api/jobs/snapshot (Camera Snapshot)"]
+    C2 --> C3["GET /api/v1/card-jobs/{id} (Poll Processing Status)"]
+    C --> C4["POST /api/v1/card-jobs/snapshot (Camera Snapshot)"]
 ```
 
 ### Dynamic Features in this Test Plan:
@@ -141,8 +141,8 @@ Open in browser:
 Key charts to review:
 1. **APDEX (Application Performance Index)**: Target score should be **> 0.90**.
 2. **Response Times Percentiles**:
-   * **p90 / p95**: Target `< 200 ms` for `GET /api/contacts` and `GET /api/contacts/dashboard/stats`.
-   * **p95 for Upload**: Target `< 800 ms` for `POST /api/jobs` (uploading a 2MB image).
+   * **p90 / p95**: Target `< 200 ms` for `GET /api/v1/contacts` and `GET /api/v1/contacts/dashboard/stats`.
+   * **p95 for Upload**: Target `< 800 ms` for `POST /api/v1/card-jobs` (uploading a 2MB image).
 3. **Throughput (Transactions/s)**: Total sustained requests per second handled by your server.
 4. **Error Percentage**: Must be **0.00%** (HTTP 200 on all samplers).
 

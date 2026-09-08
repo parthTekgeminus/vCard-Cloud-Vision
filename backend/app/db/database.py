@@ -233,10 +233,18 @@ async def _sync_ai_usage_ttl() -> None:
             logger.warning("Could not apply ai_usage TTL of %s days: %s", days, exc)
 
 
+def is_db_connected() -> bool:
+    """Returns True if the primary MongoDB database has been initialized."""
+    return _db is not None
+
+
 def _get_db() -> motor.motor_asyncio.AsyncIOMotorDatabase:
     if _db is None:
         raise RuntimeError("Database not initialised — call init_db() first.")
     return _db
+
+
+get_db = _get_db
 
 
 def get_deleted_db() -> motor.motor_asyncio.AsyncIOMotorDatabase:

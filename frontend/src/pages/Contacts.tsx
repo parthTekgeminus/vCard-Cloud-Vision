@@ -123,25 +123,33 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
       <div className="page-header">
         <div>
           <h1>{filter === 'starred' ? 'Starred Contacts' : 'My Cards'}</h1>
-          <p className="subtle">{total} contact{total !== 1 ? "s" : ""} saved</p>
+          <p className="subtle">
+            {total > 0
+              ? `${total} contact${total !== 1 ? "s" : ""} saved`
+              : filter === 'starred'
+              ? "Quickly access your favorite cards"
+              : "Let's get you started"}
+          </p>
         </div>
       </div>
 
-      <div className="search-bar">
-        <span className="search-icon"><i className="fa-solid fa-magnifying-glass"></i></span>
-        <input
-          type="text"
-          placeholder="Search by name, company, or email…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="search-input"
-        />
-        {search && (
-          <button className="search-clear" onClick={() => setSearch("")}>
-            <i className="fa-solid fa-xmark"></i>
-          </button>
-        )}
-      </div>
+      {(total > 0 || search) && (
+        <div className="search-bar">
+          <span className="search-icon"><i className="fa-solid fa-magnifying-glass"></i></span>
+          <input
+            type="text"
+            placeholder="Search by name, company, or email…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="search-input"
+          />
+          {search && (
+            <button className="search-clear" onClick={() => setSearch("")}>
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          )}
+        </div>
+      )}
 
       {loading ? (
         <div className="page-loading">
@@ -149,10 +157,120 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
           <p>Loading contacts…</p>
         </div>
       ) : contacts.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-icon"><i className={filter === 'starred' ? "fa-solid fa-star" : "fa-solid fa-address-card"}></i></div>
-          <h3>{search ? "No contacts match your search" : filter === 'starred' ? "No starred contacts yet" : "No contacts yet"}</h3>
-          {search && <p>Try a different search term.</p>}
+        <div className="empty-state" style={{ padding: "52px 24px", textAlign: "center" }}>
+          {search ? (
+            <>
+              <div
+                className="empty-icon"
+                style={{
+                  width: "72px",
+                  height: "72px",
+                  borderRadius: "22px",
+                  background: "var(--bg-secondary, #f1f5f9)",
+                  color: "var(--text-secondary, #64748b)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "1.8rem",
+                  marginBottom: "16px"
+                }}
+              >
+                <i className="fa-solid fa-magnifying-glass" />
+              </div>
+              <h3 style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text-primary, #111827)", marginBottom: "6px" }}>
+                No contacts match your search
+              </h3>
+              <p style={{ fontSize: "0.88rem", color: "var(--text-secondary, #6b7280)" }}>
+                Try searching by a different name, company, or email.
+              </p>
+            </>
+          ) : filter === 'starred' ? (
+            <>
+              <div
+                className="empty-icon"
+                style={{
+                  width: "84px",
+                  height: "84px",
+                  borderRadius: "26px",
+                  background: "linear-gradient(135deg, rgba(250, 206, 29, 0.22), rgba(245, 158, 11, 0.14))",
+                  border: "1.5px solid rgba(250, 206, 29, 0.45)",
+                  color: "#b45309",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "2.4rem",
+                  marginBottom: "18px",
+                  boxShadow: "0 10px 28px rgba(250, 206, 29, 0.25)"
+                }}
+              >
+                <i className="fa-solid fa-star" />
+              </div>
+              <h3 style={{ fontSize: "1.2rem", fontWeight: 800, color: "var(--text-primary, #111827)", marginBottom: "8px" }}>
+                No starred contacts yet
+              </h3>
+              <p style={{ fontSize: "0.9rem", color: "var(--text-secondary, #6b7280)", lineHeight: 1.5 }}>
+                Star important contacts to quickly access them here.
+              </p>
+            </>
+          ) : (
+            <div style={{ maxWidth: "360px", margin: "0 auto" }}>
+              <div
+                className="empty-icon"
+                style={{
+                  width: "88px",
+                  height: "88px",
+                  borderRadius: "28px",
+                  background: "linear-gradient(135deg, rgba(250, 206, 29, 0.25), rgba(245, 158, 11, 0.15))",
+                  border: "1.5px solid rgba(250, 206, 29, 0.5)",
+                  color: "#b45309",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "2.6rem",
+                  marginBottom: "20px",
+                  boxShadow: "0 12px 30px rgba(250, 206, 29, 0.3)"
+                }}
+              >
+                <i className="fa-solid fa-address-card" />
+              </div>
+              <p style={{ fontSize: "0.95rem", color: "var(--text-secondary, #6b7280)", lineHeight: 1.55, marginBottom: "26px" }}>
+                Scan cards instantly, extract contact details with AI, and keep your network organized.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.dispatchEvent(new CustomEvent("bizscan:open-scan-menu"))}
+                style={{
+                  width: "100%",
+                  padding: "15px 22px",
+                  borderRadius: "16px",
+                  fontSize: "1rem",
+                  fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "10px",
+                  background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
+                  color: "#111827",
+                  border: "none",
+                  cursor: "pointer",
+                  boxShadow: "0 6px 22px rgba(250, 206, 29, 0.42)",
+                  transition: "transform 0.15s ease, box-shadow 0.15s ease",
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.transform = "translateY(-1px)";
+                  e.currentTarget.style.boxShadow = "0 8px 26px rgba(250, 206, 29, 0.55)";
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.transform = "none";
+                  e.currentTarget.style.boxShadow = "0 6px 22px rgba(250, 206, 29, 0.42)";
+                }}
+              >
+                <i className="fa-solid fa-qrcode" style={{ fontSize: "1.1rem" }} />
+                Scan your first card
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <>

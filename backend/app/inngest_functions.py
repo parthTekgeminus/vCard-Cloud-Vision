@@ -302,11 +302,25 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
     back_image_url = updated_back_url or data.get("back_image_url") or source_info.get("back_image_url")
     back_image_storage_key = updated_back_key or data.get("back_image_key") or source_info.get("back_image_storage_key")
 
+    # Deduplicate phones before building draft contact
+    raw_phones = deterministic.get("phones", [])
+    deduped_phones = []
+    seen_phone_keys = set()
+    for p in raw_phones:
+        digits = re.sub(r"\D", "", getattr(p, "raw", "") or "")
+        norm = getattr(p, "normalized", "") or ""
+        last10 = digits[-10:] if len(digits) >= 10 else digits
+        keys = {k for k in (norm, digits, last10) if k}
+        if any(k in seen_phone_keys for k in keys):
+            continue
+        seen_phone_keys.update(keys)
+        deduped_phones.append(p)
+
     draft = DraftContact(
         person=llm_fields["person"],
         organization=llm_fields["organization"],
         addresses=llm_fields["addresses"],
-        phones=deterministic.get("phones", []),
+        phones=deduped_phones,
         emails=emails,
         websites=websites,
         extra_fields=llm_fields.get("extra_fields", {}),

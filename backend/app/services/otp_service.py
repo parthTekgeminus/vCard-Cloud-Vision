@@ -43,20 +43,24 @@ async def generate_and_send_otp(phone_no: str, country_code: str = "+91") -> dic
     otp = generate_numeric_otp(6)
     logger.info("🔑 Generated OTP for %s: %s", full_phone, otp)
 
+    dev_bypass_active = (
+        settings.DEV_AUTH_BYPASS or settings.TEST_AUTH_BYPASS or settings.SKIP_WHATSAPP_OTP
+    ) and (settings.ENVIRONMENT != "production")
+
     # 1. Send OTP via MSG91 WhatsApp
     msg_res = await send_msg91_whatsapp_otp(full_phone, otp)
     if not msg_res.get("success", False):
-        if settings.DEV_AUTH_BYPASS:
+        if dev_bypass_active:
             logger.warning(
-                "DEV_AUTH_BYPASS is active: ignoring MSG91 failure and permitting dev login. OTP is %s (or %s)", otp, settings.DEV_FIXED_OTP)
+                "DEV bypass is active: ignoring MSG91 failure and permitting dev login. OTP is %s (or %s)", otp, settings.DEV_FIXED_OTP)
         else:
             return {
                 "success": False,
                 "message": msg_res.get("error", "Failed to send WhatsApp OTP"),
             }
 
-    is_dev = bool(msg_res.get("is_dev", False) or settings.DEV_AUTH_BYPASS or settings.SKIP_WHATSAPP_OTP)
-    active_otp = settings.DEV_FIXED_OTP if (is_dev and settings.DEV_FIXED_OTP) else otp
+    is_dev = bool(msg_res.get("is_dev", False) or dev_bypass_active)
+    active_otp = (settings.DEV_FIXED_OTP if (is_dev and settings.DEV_FIXED_OTP) else otp) if dev_bypass_active else otp
 
     # 2. Store server-side hashed challenge
     challenge_id = str(uuid.uuid4())
@@ -81,6 +85,11 @@ async def verify_user_otp(challenge_id: str, otp: str) -> dict:
     Enforces expiry, max attempts, and single-use replay protection.
     Returns verified phone on success.
     """
+    dev_bypass_active = (
+        settings.DEV_AUTH_BYPASS or settings.TEST_AUTH_BYPASS or settings.SKIP_WHATSAPP_OTP
+    ) and (settings.ENVIRONMENT != "production")
+    dev_otp = settings.DEV_FIXED_OTP if dev_bypass_active else None
+
     challenge = await otp_repo.get_otp_challenge(challenge_id)
     if not challenge:
         return {"ok": False, "reason": "Invalid or expired OTP session. Please request a new code."}
@@ -99,8 +108,7 @@ async def verify_user_otp(challenge_id: str, otp: str) -> dict:
             if used_at and (now - used_at).total_seconds() < 60:
                 expected_hash = challenge.get("otp_hash")
                 provided_hash = hash_otp(otp.strip(), challenge["phone"])
-                dev_otp = settings.DEV_FIXED_OTP
-                if (expected_hash == provided_hash) or (dev_otp and otp.strip() == dev_otp):
+                if (expected_hash == provided_hash) or (dev_bypass_active and dev_otp and otp.strip() == dev_otp):
                     return {
                         "ok": True,
                         "phone": challenge["phone"],
@@ -120,9 +128,8 @@ async def verify_user_otp(challenge_id: str, otp: str) -> dict:
     expected_hash = challenge.get("otp_hash")
     provided_hash = hash_otp(otp.strip(), challenge["phone"])
 
-    dev_otp = settings.DEV_FIXED_OTP
     is_valid = (expected_hash == provided_hash) or (
-        dev_otp and otp.strip() == dev_otp)
+        dev_bypass_active and dev_otp and otp.strip() == dev_otp)
 
     if not is_valid:
         new_attempts = await otp_repo.record_failed_attempt(challenge_id)

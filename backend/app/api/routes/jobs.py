@@ -312,11 +312,25 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
                     logger.error(f"Failed to upload back image: {e}")
 
         from app.schemas.contact import Source
+        # Deduplicate phones before building draft contact
+        raw_phones = deterministic.get("phones", [])
+        deduped_phones = []
+        seen_phone_keys = set()
+        for p in raw_phones:
+            digits = re.sub(r"\D", "", getattr(p, "raw", "") or "")
+            norm = getattr(p, "normalized", "") or ""
+            last10 = digits[-10:] if len(digits) >= 10 else digits
+            keys = {k for k in (norm, digits, last10) if k}
+            if any(k in seen_phone_keys for k in keys):
+                continue
+            seen_phone_keys.update(keys)
+            deduped_phones.append(p)
+
         draft = DraftContact(
             person=llm_fields["person"],
             organization=llm_fields["organization"],
             addresses=llm_fields["addresses"],
-            phones=deterministic["phones"],
+            phones=deduped_phones,
             emails=emails,
             websites=websites,
             extra_fields=llm_fields.get("extra_fields", {}),
@@ -381,6 +395,7 @@ async def validate_uploaded_cards(
     set_usage_context(user_id=current_user["id"], source="validate_endpoint")
 
     side_labels = ["front", "back"]
+    any_degraded = False
     for idx, f in enumerate(files):
         side = side_labels[idx] if idx < len(side_labels) else f"image_{idx+1}"
         if f.content_type not in ALLOWED_TYPES:
@@ -410,13 +425,16 @@ async def validate_uploaded_cards(
                 "side": side,
                 "message": val_res["message"]
             }
+        if val_res.get("degraded", False):
+            any_degraded = True
 
     return {
         "valid": True,
-        "status": "valid_single_card",
+        "status": "lenient_fallback" if any_degraded else "valid_single_card",
+        "degraded": any_degraded,
         "error_code": None,
         "side": "all",
-        "message": "Valid card detected."
+        "message": "Valid card detected (visual validator operating in degraded mode)." if any_degraded else "Valid card detected."
     }
 
 

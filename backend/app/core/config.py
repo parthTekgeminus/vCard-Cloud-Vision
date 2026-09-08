@@ -45,6 +45,8 @@ class Settings(BaseModel):
     # portion of the URI, e.g. "bizscan.xxxxx.mongodb.net".
     EXPECTED_DB_HOST: Optional[str] = os.environ.get("EXPECTED_DB_HOST") or None
 
+    ENVIRONMENT: str = os.environ.get("ENVIRONMENT", "development")
+
     # Security & Long-Lived Auth (One-Time Login)
     DEV_AUTH_BYPASS: bool = os.environ.get(
         "DEV_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false")
@@ -58,18 +60,86 @@ class Settings(BaseModel):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 365  # 365 days (1 year persistent session)
 
     # MSG91 WhatsApp OTP Configuration
-    MSG91_AUTHKEY: Optional[str] = os.environ.get("MSG91_AUTHKEY")
-    MSG91_BULK_ENDPOINT: str = os.environ.get(
-        "MSG91_BULK_ENDPOINT", "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/")
-    MSG91_INTEGRATED_NUMBER: Optional[str] = os.environ.get("MSG91_INTEGRATED_NUMBER")
-    MSG91_OTP_NAMESPACE: Optional[str] = os.environ.get("MSG91_OTP_NAMESPACE")
-    MSG91_TEMPLATE_NAME: str = os.environ.get("MSG91_TEMPLATE_NAME", "otp")
-    DEV_FIXED_OTP: Optional[str] = os.environ.get(
-        "DEV_FIXED_OTP", os.environ.get("TEST_FIXED_OTP", "123456")
-    )
-    SKIP_WHATSAPP_OTP: bool = os.environ.get(
-        "SKIP_WHATSAPP_OTP", "false"
-    ).lower() in ("true", "1", "yes")
+    MSG91_AUTHKEY: Optional[str] = None
+    MSG91_BULK_ENDPOINT: str = "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/"
+    MSG91_INTEGRATED_NUMBER: Optional[str] = None
+    MSG91_OTP_NAMESPACE: Optional[str] = None
+    MSG91_TEMPLATE_NAME: str = "otp"
+    DEV_FIXED_OTP: Optional[str] = None
+    SKIP_WHATSAPP_OTP: bool = False
+
+    def __init__(self, **values):
+        env = values.get("ENVIRONMENT", os.environ.get("ENVIRONMENT", "development")).lower()
+        is_prod = (env == "production")
+
+        raw_dev_bypass = values.get(
+            "DEV_AUTH_BYPASS",
+            os.environ.get("DEV_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false"))
+        )
+        dev_bypass = (
+            raw_dev_bypass.lower() in ("true", "1", "yes")
+            if isinstance(raw_dev_bypass, str)
+            else bool(raw_dev_bypass)
+        )
+
+        raw_test_bypass = values.get("TEST_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false"))
+        test_bypass = (
+            raw_test_bypass.lower() in ("true", "1", "yes") or dev_bypass
+            if isinstance(raw_test_bypass, str)
+            else bool(raw_test_bypass)
+        )
+
+        raw_skip_otp = values.get("SKIP_WHATSAPP_OTP", os.environ.get("SKIP_WHATSAPP_OTP", "false"))
+        skip_otp = (
+            raw_skip_otp.lower() in ("true", "1", "yes")
+            if isinstance(raw_skip_otp, str)
+            else bool(raw_skip_otp)
+        )
+
+        raw_fixed_otp = values.get(
+            "DEV_FIXED_OTP",
+            os.environ.get("DEV_FIXED_OTP") or os.environ.get("TEST_FIXED_OTP")
+        )
+
+        data = {
+            "ENVIRONMENT": env,
+            "DEV_AUTH_BYPASS": False if is_prod else dev_bypass,
+            "TEST_AUTH_BYPASS": False if is_prod else test_bypass,
+            "SKIP_WHATSAPP_OTP": False if is_prod else skip_otp,
+            "DEV_FIXED_OTP": None if is_prod else raw_fixed_otp,
+            "SECRET_KEY": values.get("SECRET_KEY", os.environ.get("SECRET_KEY", "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7")),
+            "MSG91_AUTHKEY": values.get("MSG91_AUTHKEY", os.environ.get("MSG91_AUTHKEY")),
+            "MSG91_BULK_ENDPOINT": values.get("MSG91_BULK_ENDPOINT", os.environ.get("MSG91_BULK_ENDPOINT", "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/")),
+            "MSG91_INTEGRATED_NUMBER": values.get("MSG91_INTEGRATED_NUMBER", os.environ.get("MSG91_INTEGRATED_NUMBER")),
+            "MSG91_OTP_NAMESPACE": values.get("MSG91_OTP_NAMESPACE", os.environ.get("MSG91_OTP_NAMESPACE")),
+            "MSG91_TEMPLATE_NAME": values.get("MSG91_TEMPLATE_NAME", os.environ.get("MSG91_TEMPLATE_NAME", "otp")),
+            "MONGODB_URI": values.get("MONGODB_URI", os.environ.get("MONGODB_URI", "mongodb://localhost:27017")),
+            "MONGODB_DB_NAME": values.get("MONGODB_DB_NAME", os.environ.get("MONGODB_DB_NAME", "visiting_card_extractor")),
+            "MONGODB_DELETED_URI": values.get("MONGODB_DELETED_URI", os.environ.get("MONGODB_DELETED_URI")),
+            "MONGODB_DELETED_DB_NAME": values.get("MONGODB_DELETED_DB_NAME", os.environ.get("MONGODB_DELETED_DB_NAME", "visiting_card_extractor_deleted")),
+            "GROQ_API_KEY": values.get("GROQ_API_KEY", os.environ.get("GROQ_API_KEY")),
+            "GROQ_BASE_URL": values.get("GROQ_BASE_URL", os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")),
+            "GROQ_MODEL_ID": values.get("GROQ_MODEL_ID", os.environ.get("GROQ_MODEL_ID", "openai/gpt-oss-120b")),
+            "GROQ_TIMEOUT_SECONDS": float(values.get("GROQ_TIMEOUT_SECONDS", os.environ.get("GROQ_TIMEOUT_SECONDS", "20"))),
+            "MAX_OCR_CHARS": int(values.get("MAX_OCR_CHARS", os.environ.get("MAX_OCR_CHARS", "12000"))),
+            "GEMINI_API_KEY": values.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY")),
+            "GEMINI_LOGO_MODEL": values.get("GEMINI_LOGO_MODEL", os.environ.get("GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")),
+            "GOOGLE_APPLICATION_CREDENTIALS": values.get("GOOGLE_APPLICATION_CREDENTIALS", os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")),
+            "AWS_REGION": values.get("AWS_REGION", os.environ.get("AWS_REGION", "ap-south-1")),
+            "LOGO_BUCKET_NAME": values.get("LOGO_BUCKET_NAME", os.environ.get("LOGO_BUCKET_NAME", "")),
+            "LOGO_CDN_DOMAIN": values.get("LOGO_CDN_DOMAIN", os.environ.get("LOGO_CDN_DOMAIN", "")),
+            "AWS_ACCESS_KEY_ID": values.get("AWS_ACCESS_KEY_ID", os.environ.get("AWS_ACCESS_KEY_ID")),
+            "AWS_SECRET_ACCESS_KEY": values.get("AWS_SECRET_ACCESS_KEY", os.environ.get("AWS_SECRET_ACCESS_KEY")),
+            "INNGEST_APP_ID": values.get("INNGEST_APP_ID", os.environ.get("INNGEST_APP_ID", "bizscan")),
+            "INNGEST_IS_PRODUCTION": bool(values.get("INNGEST_IS_PRODUCTION", os.environ.get("INNGEST_IS_PRODUCTION", "false").lower() == "true")),
+            "INNGEST_CONCURRENCY_LIMIT": int(values.get("INNGEST_CONCURRENCY_LIMIT", os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))),
+        }
+        event_key = values.get("INNGEST_EVENT_KEY", os.environ.get("INNGEST_EVENT_KEY"))
+        data["INNGEST_EVENT_KEY"] = event_key.strip() if event_key and not event_key.strip().startswith("#") else None
+        signing_key = values.get("INNGEST_SIGNING_KEY", os.environ.get("INNGEST_SIGNING_KEY"))
+        data["INNGEST_SIGNING_KEY"] = signing_key.strip() if signing_key and not signing_key.strip().startswith("#") else None
+
+        super().__init__(**data)
 
     # Groq (extraction.py — ambiguous field resolution)
     GROQ_API_KEY: Optional[str] = os.environ.get("GROQ_API_KEY")

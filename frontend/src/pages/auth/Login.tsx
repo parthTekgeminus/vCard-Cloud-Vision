@@ -4,12 +4,12 @@ import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import OTPInput from "../../components/OTPInput";
 
-type Step = "phone_entry" | "otp_verify";
+type Step = "phone_entry" | "otp_verify" | "name_entry";
 
 const OTP_SESSION_KEY = "bizscan_otp_challenge";
 
 export function Login() {
-  const { isAuthenticated, sendOtp, verifyOtp } = useAuth();
+  const { isAuthenticated, sendOtp, verifyOtp, updateProfile } = useAuth();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<Step>("phone_entry");
@@ -24,12 +24,12 @@ export function Login() {
   const [initialTimer, setInitialTimer] = useState<number>(60);
   const isVerifyingRef = useRef(false);
 
-  // Auto-redirect if already logged in
+  // Auto-redirect on initial load if already logged in
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && step === "phone_entry") {
       navigate("/", { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, step, navigate]);
 
   // Restore any ongoing OTP challenge on mount (protects against browser refresh or app switching)
   useEffect(() => {
@@ -42,12 +42,14 @@ export function Login() {
           setChallengeId(parsed.challengeId);
           setFormattedPhone(parsed.formattedPhone || "");
           setPhone(parsed.phone || "");
-          if (parsed.fullName) setFullName(parsed.fullName);
           if (parsed.devOtp) setDevOtp(parsed.devOtp);
           // Calculate remaining cooldown timer from challenge timestamp
           const elapsed = Math.floor((Date.now() - parsed.timestamp) / 1000);
           setInitialTimer(Math.max(0, 60 - elapsed));
           setStep("otp_verify");
+          try {
+            window.history.pushState({ authStep: "otp_verify" }, "");
+          } catch {}
         } else {
           sessionStorage.removeItem(OTP_SESSION_KEY);
         }
@@ -56,6 +58,19 @@ export function Login() {
       sessionStorage.removeItem(OTP_SESSION_KEY);
     }
   }, []);
+
+  // ── Browser & Hardware Back Button Navigation ──
+  useEffect(() => {
+    const handlePopState = () => {
+      if (step === "otp_verify") {
+        sessionStorage.removeItem(OTP_SESSION_KEY);
+        setStep("phone_entry");
+        setError(null);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [step]);
 
   // ── Step 1: Request WhatsApp OTP ──
   const handleSendOtp = async (e?: React.FormEvent): Promise<boolean> => {
@@ -101,13 +116,15 @@ export function Login() {
       if (data.dev_otp) setDevOtp(data.dev_otp);
       setInitialTimer(60);
       setStep("otp_verify");
+      try {
+        window.history.pushState({ authStep: "otp_verify" }, "");
+      } catch {}
 
       // Save to sessionStorage to survive refreshes
       sessionStorage.setItem(OTP_SESSION_KEY, JSON.stringify({
         challengeId: data.challenge_id,
         formattedPhone: fmtPhone,
         phone: cleanDigits,
-        fullName: fullName.trim(),
         devOtp: data.dev_otp,
         timestamp: Date.now(),
       }));
@@ -141,11 +158,18 @@ export function Login() {
     setIsLoading(true);
 
     try {
-      await verifyOtp(challengeId, otp, fullName.trim() || undefined);
+      const res = await verifyOtp(challengeId, otp);
       // Clear OTP session storage upon successful login
       sessionStorage.removeItem(OTP_SESSION_KEY);
-      // Seamlessly redirect to Dashboard upon success
-      navigate("/", { replace: true });
+
+      // Check if user is new or hasn't configured a custom name yet
+      const existingName = res.user?.full_name?.trim();
+      const isPlaceholder = !existingName || /^User \d{4}$/i.test(existingName);
+      if (res.is_new_user || isPlaceholder) {
+        setStep("name_entry");
+      } else {
+        navigate("/", { replace: true });
+      }
     } catch (err: any) {
       const msg = err.message || "";
       if (msg.includes("Failed to fetch") || msg.includes("NetworkError") || msg.includes("ERR_NETWORK")) {
@@ -161,10 +185,43 @@ export function Login() {
     }
   };
 
-  const handleEditPhone = () => {
-    sessionStorage.removeItem(OTP_SESSION_KEY);
-    setStep("phone_entry");
+  // ── Step 3: Save Full Name ──
+  const handleSaveName = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmed = fullName.trim();
+    if (!trimmed) {
+      navigate("/", { replace: true });
+      return;
+    }
+
+    setIsLoading(true);
     setError(null);
+    try {
+      await updateProfile(trimmed);
+      navigate("/", { replace: true });
+    } catch (err: any) {
+      setError(err.message || "Failed to update profile name.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSkipName = () => {
+    navigate("/", { replace: true });
+  };
+
+  const handleBackToSignIn = () => {
+    sessionStorage.removeItem(OTP_SESSION_KEY);
+    setError(null);
+    if (window.history.state?.authStep === "otp_verify") {
+      window.history.back();
+    } else {
+      setStep("phone_entry");
+    }
+  };
+
+  const handleEditPhone = () => {
+    handleBackToSignIn();
   };
 
   return (
@@ -205,7 +262,7 @@ export function Login() {
 
         <AnimatePresence mode="wait">
           {step === "phone_entry" ? (
-            /* ── STEP 1: Phone Entry ── */
+            /* ── STEP 1: Phone Entry (No Name) ── */
             <motion.div
               key="step1"
               initial={{ opacity: 0, x: -16 }}
@@ -235,24 +292,6 @@ export function Login() {
               )}
 
               <form onSubmit={handleSendOtp} className="auth-form">
-                {/* Full Name Field (Optional) */}
-                <div className="auth-field">
-                  <label className="auth-label">
-                    <span>Full Name</span>
-                    <span className="auth-label-badge">Optional</span>
-                  </label>
-                  <div className="auth-input-wrapper">
-                    <i className="fa-regular fa-user auth-input-icon" />
-                    <input
-                      type="text"
-                      className="auth-input"
-                      placeholder="e.g. Rahul Jain"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                    />
-                  </div>
-                </div>
-
                 {/* WhatsApp Mobile Number Field */}
                 <div className="auth-field">
                   <label className="auth-label">
@@ -271,14 +310,14 @@ export function Login() {
                       pattern="[6-9][0-9]{9}"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      maxLength={14}
+                      maxLength={10}
                       required
                       autoFocus
                     />
                   </div>
                 </div>
 
-                {/* Primary CTA Button with interactive hover physics */}
+                {/* Primary CTA Button */}
                 <motion.button
                   className="auth-submit-btn"
                   whileHover={!isLoading && phone.trim().length >= 10 ? { scale: 1.015, y: -2 } : {}}
@@ -289,7 +328,6 @@ export function Login() {
                   {isLoading ? (
                     <div className="spinner" style={{
                       width: "20px", height: "20px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff"
-
                     }} />
                   ) : (
                     <>
@@ -318,7 +356,7 @@ export function Login() {
                 </div>
               </div>
             </motion.div>
-          ) : (
+          ) : step === "otp_verify" ? (
             /* ── STEP 2: WhatsApp OTP Verification ── */
             <motion.div
               key="step2"
@@ -327,6 +365,19 @@ export function Login() {
               exit={{ opacity: 0, x: -16 }}
               transition={{ duration: 0.28, ease: "easeOut" }}
             >
+              {/* Back to Sign In Navigation */}
+              <div style={{ display: "flex", alignItems: "center", marginBottom: "16px" }}>
+                <button
+                  type="button"
+                  className="auth-back-btn"
+                  onClick={handleBackToSignIn}
+                  aria-label="Back to Sign In"
+                >
+                  <i className="fa-solid fa-arrow-left" />
+                  <span>Back</span>
+                </button>
+              </div>
+
               <div style={{ textAlign: "center", marginBottom: "28px" }}>
                 {/* Verified Avatar */}
                 <motion.div
@@ -411,6 +462,106 @@ export function Login() {
                 )}
               </AnimatePresence>
             </motion.div>
+          ) : (
+            /* ── STEP 3: Name Entry (After OTP verified) ── */
+            <motion.div
+              key="step3"
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -16 }}
+              transition={{ duration: 0.28, ease: "easeOut" }}
+            >
+              <div style={{ textAlign: "center", marginBottom: "24px" }}>
+                <motion.div
+                  className="auth-verify-avatar"
+                  style={{ background: "rgba(124, 58, 237, 0.1)", color: "#7c3aed" }}
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.1, type: "spring", stiffness: 300, damping: 20 }}
+                >
+                  <i className="fa-regular fa-user" />
+                </motion.div>
+
+                <h1 className="auth-heading">
+                  What's your full name?
+                </h1>
+                <p className="auth-subheading">
+                  Let us know what to call you on BizScan
+                </p>
+              </div>
+
+              {/* Error banner */}
+              {error && (
+                <motion.div
+                  className="auth-error-banner"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                >
+                  <i className="fa-solid fa-circle-exclamation" style={{ fontSize: "1.1rem" }} />
+                  <span>{error}</span>
+                </motion.div>
+              )}
+
+              <form onSubmit={handleSaveName} className="auth-form">
+                <div className="auth-field">
+                  <label className="auth-label">
+                    <span>Full Name</span>
+                  </label>
+                  <div className="auth-input-wrapper">
+                    <i className="fa-regular fa-user auth-input-icon" />
+                    <input
+                      type="text"
+                      className="auth-input"
+                      placeholder="e.g. Rahul Jain"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                </div>
+
+                <motion.button
+                  className="auth-submit-btn"
+                  whileHover={!isLoading ? { scale: 1.015, y: -2 } : {}}
+                  whileTap={!isLoading ? { scale: 0.98, y: 1 } : {}}
+                  type="submit"
+                  disabled={isLoading}
+                >
+                  {isLoading ? (
+                    <div className="spinner" style={{
+                      width: "20px", height: "20px", borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff"
+                    }} />
+                  ) : (
+                    <>
+                      <span>Continue</span>
+                      <i className="fa-solid fa-arrow-right" style={{ fontSize: "0.9rem", marginLeft: "4px" }} />
+                    </>
+                  )}
+                </motion.button>
+
+                <button
+                  type="button"
+                  onClick={handleSkipName}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "#6b7280",
+                    fontSize: "0.88rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    padding: "10px",
+                    marginTop: "6px",
+                    textAlign: "center",
+                    width: "100%",
+                    transition: "color 0.2s ease"
+                  }}
+                  onMouseOver={(e) => (e.currentTarget.style.color = "#111827")}
+                  onMouseOut={(e) => (e.currentTarget.style.color = "#6b7280")}
+                >
+                  Skip for now
+                </button>
+              </form>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
@@ -434,4 +585,3 @@ export function Login() {
 }
 
 export default Login;
-

@@ -50,12 +50,18 @@ LANGUAGE & SCRIPT PRESERVATION (CRITICAL)
 3. Clean obvious OCR spacing or punctuation errors when unambiguous.
 
 CLASSIFICATION FIELDS
-- person.display_name: full printed name of the cardholder/contact. If multiple people are listed, capture all names (e.g. 'John Doe & Jane Smith') or the primary contact.
+- person.display_name: full printed name of an individual human cardholder/contact (e.g. 'John Doe', 'Dr. Rajesh Sharma', 'Pooja Patel').
+  CRITICAL RULE: NEVER put company, business, shop, store, firm, agency, or brand names into person.display_name.
+  Examples:
+  * 'Sagar Furniture' is an organization, NOT a person.
+  * 'Sharma Enterprises' is an organization, NOT a person.
+  * 'Acme Corp Ltd' is an organization, NOT a person.
+  * If the card ONLY has a business/shop name and NO human person's name is printed, person.display_name MUST be null. Under NO circumstance should company name be copied into person.display_name.
 - person.honorific: printed title/prefix (e.g. 'Dr.', 'Prof.', 'Mr.', 'Er.', 'Adv.').
 - person.given_name / family_name: first/last name when clearly separable.
-- organization.name: printed company, shop, firm, agency, or institution name (e.g. 'सागर फर्निचर', 'Acme Corp').
+- organization.name: printed company, shop, firm, store, agency, brand, or institution name (e.g. 'सागर फर्निचर', 'Sharma Enterprises', 'Acme Corp').
 - organization.department: division or branch within the company.
-- organization.job_title: printed professional designation or role (e.g. 'Managing Director', 'Advocate', 'Founder & CEO', 'Software Architect'). Note: degrees like 'B.Tech', 'MBA', 'CA' must go into extra_fields['qualifications'].
+- organization.job_title: printed professional designation or role (e.g. 'Managing Director', 'Proprietor', 'Advocate', 'Founder & CEO', 'Software Architect'). Note: degrees like 'B.Tech', 'MBA', 'CA' must go into extra_fields['qualifications'].
 - addresses: physical address blocks, including locality, region, postal_code, and country when printed.
 - emails: list any email addresses present on the card.
 - websites: list any websites, domains, or web portals present on the card (e.g. 'oracle.com', 'amazon.com', 'https://startup.tech').
@@ -423,7 +429,107 @@ def validate_against_ocr(parsed: dict, ocr_text: str, region_hints: Optional[dic
             valid_emails.append(grounded_em)
     result["emails"] = valid_emails
 
+    _disambiguate_person_and_org(result, evidence)
+
     return result
+
+
+COMPANY_INDICATOR_WORDS = {
+    # English corporate & business entity identifiers
+    "ltd", "limited", "pvt", "private", "inc", "incorporated", "corp", "corporation",
+    "llp", "llc", "co", "company", "enterprises", "enterprise", "traders", "trading",
+    "solutions", "technologies", "technology", "services", "service", "agency",
+    "consultancy", "consulting", "industries", "industry", "works", "associates",
+    "firm", "jewellers", "jewelers", "furniture", "furnishers", "motors", "automobiles",
+    "auto", "clinic", "hospital", "hotels", "hotel", "resort", "restaurant", "cafe",
+    "stores", "store", "shop", "shopee", "shopper", "supermarket", "bazaar", "textiles",
+    "garments", "collection", "collections", "studio", "travels", "tours", "logistics",
+    "transport", "hardware", "electricals", "electronics", "pharma", "pharmacy",
+    "chemists", "chemist", "laboratories", "lab", "builders", "developers", "properties",
+    "realtors", "group", "holdings", "ventures", "academy", "school", "college",
+    "institute", "institution", "foundation", "trust", "center", "centre", "printing",
+    "press", "opticals", "sweets", "bakery", "dairy", "creations", "creatives",
+    "infotech", "softwares", "software", "graphics", "stationery", "mart", "bazar",
+    
+    # Devanagari / Hindi / Marathi entity types & corporate terms
+    "फर्निचर", "एंटरप्रायजेस", "एन्टरप्रायजेस", "एंटरप्राइजेस", "एन्टरप्राइजेस",
+    "ट्रेडर्स", "इंडस्ट्रीज", "इण्डस्ट्रीज", "सर्व्हिसेस", "सर्व्हिस", "सर्विस", "सर्व्हिसेज",
+    "सोल्युशन्स", "सोल्यूशन्स", "सोल्युशन", "टेक्नॉलॉजी", "प्रायव्हेट", "प्राइवेट",
+    "लिमिटेड", "कंपनी", "असोसिएट्स", "ज्वेलर्स", "स्टुडिओ", "हॉटेल", "दुकान",
+    "दवाखाना", "हॉस्पिटल", "क्लिनिक", "एजन्सी", "एजंसी", "ऑटो", "मोर्ट्स", "मोटर्स",
+    "ट्रांसपोर्ट", "लॉजिस्टिक्स", "गारमेंट्स", "कलेक्शन", "टेक्स्टाईल", "डेव्हलपर्स",
+    "बिल्डर्स", "इलेक्ट्रिकल्स", "इलेक्ट्रॉनिक्स", "हार्डवेअर", "हार्डवेयर", "प्रिंटिंग",
+    "प्रेस", "मार्ट", "बाजार", "डेअरी", "डेयरी", "स्वीट्स", "मिठाई", "ग्रुप", "फाउंडेशन"
+}
+
+_PERSON_PREFIXES = re.compile(
+    r"^(?:Mr\.|Mrs\.|Ms\.|Dr\.|Er\.|Adv\.|Prof\.|Shri|Smt)\s+",
+    re.IGNORECASE
+)
+
+_JOB_PREFIXES = re.compile(
+    r"^(?:Prop(?:rietor)?|Director|Managing Director|MD|CEO|Founder|Co-Founder|Partner|Owner|Manager|President|Secretary|Advocate|Consultant)\s*[:.-]?\s*",
+    re.IGNORECASE
+)
+
+
+def _is_company_name(name: Optional[str]) -> bool:
+    if not name:
+        return False
+    normalized = unicodedata.normalize("NFC", name).lower()
+    tokens = set(re.findall(r"[\w']+", normalized, flags=re.UNICODE))
+    if bool(tokens & COMPANY_INDICATOR_WORDS):
+        return True
+    for word in COMPANY_INDICATOR_WORDS:
+        if len(word) >= 3:
+            if word.isascii():
+                if re.search(rf"\b{re.escape(word)}\b", normalized):
+                    return True
+            else:
+                if unicodedata.normalize("NFC", word) in normalized:
+                    return True
+    return False
+
+
+def _disambiguate_person_and_org(result: dict, ocr_text: str) -> None:
+    person = result.get("person", {})
+    org = result.get("organization", {})
+    p_name = (person.get("display_name") or "").strip()
+    o_name = (org.get("name") or "").strip()
+
+    is_p_company = _is_company_name(p_name)
+    is_same = bool(p_name and o_name and p_name.lower() == o_name.lower())
+
+    if is_p_company or is_same:
+        # person.display_name was assigned a company name
+        if not o_name or is_same:
+            org["name"] = p_name
+            org["confidence"] = max(org.get("confidence", 0.0), person.get("confidence", 0.85))
+
+        # Clear person fields
+        person["display_name"] = None
+        person["given_name"] = None
+        person["family_name"] = None
+        person["confidence"] = 0.0
+
+        # Try to extract the real person's name from OCR text
+        lines = [line.strip() for line in (ocr_text or "").split("\n") if line.strip()]
+        for line in lines:
+            if _PERSON_PREFIXES.search(line):
+                cand = line.strip(" ,;:-")
+                if not _is_company_name(cand) and len(cand.split()) <= 4:
+                    person["display_name"] = cand
+                    person["confidence"] = 0.85
+                    break
+            match = _JOB_PREFIXES.match(line)
+            if match:
+                cand = line[match.end():].strip(" ,;:-")
+                if cand and not _is_company_name(cand) and 1 <= len(cand.split()) <= 4:
+                    person["display_name"] = cand
+                    person["confidence"] = 0.85
+                    if not org.get("job_title"):
+                        org["job_title"] = match.group(0).strip(" :.-")
+                    break
 
 
 def _model_kwargs(model_type: type, values: dict[str, Any]) -> dict[str, Any]:

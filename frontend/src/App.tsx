@@ -23,6 +23,15 @@ export default function App() {
     setScanMenuOpen(false);
   }, [location]);
 
+  // Allow other components to trigger the scan menu
+  useEffect(() => {
+    const handleOpenScan = () => {
+      setScanMenuOpen(true);
+    };
+    window.addEventListener("bizscan:open-scan-menu", handleOpenScan);
+    return () => window.removeEventListener("bizscan:open-scan-menu", handleOpenScan);
+  }, []);
+
   if (isLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', color: 'var(--text-secondary)' }}>
@@ -153,6 +162,41 @@ export default function App() {
                 border: '1px solid var(--border-color, #e5e7eb)',
               }}
             >
+              {/* Close Button (Cross Icon) */}
+              <button
+                type="button"
+                onClick={() => setScanMenuOpen(false)}
+                aria-label="Close"
+                style={{
+                  position: 'absolute',
+                  top: '16px',
+                  right: '16px',
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '50%',
+                  background: 'var(--bg-secondary, #f1f5f9)',
+                  border: '1px solid var(--border-color, #e2e8f0)',
+                  color: 'var(--text-secondary, #64748b)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  transition: 'all 0.15s ease',
+                  zIndex: 2,
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.background = '#e2e8f0';
+                  e.currentTarget.style.color = '#0f172a';
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.background = 'var(--bg-secondary, #f1f5f9)';
+                  e.currentTarget.style.color = 'var(--text-secondary, #64748b)';
+                }}
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ textAlign: 'center', marginBottom: '4px' }}>
                   <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: 'var(--text-primary, #111827)' }}>
@@ -240,58 +284,57 @@ export default function App() {
         style={{ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0, pointerEvents: 'none' }}
       />
 
-      {/* Center Floating Action Button — hidden on scanner */}
+      {/* Bottom Navigation (Docked at bottom of flex layout) — hidden on scanner */}
       {!isOnScanRoute && (
-        <div className="fab-container">
-          <button
-            type="button"
-            className={`fab-button ${scanMenuOpen ? 'fab-open' : ''}`}
-            onClick={() => setScanMenuOpen(!scanMenuOpen)}
-            aria-label="New scan"
-          >
-            <i className={scanMenuOpen ? "fa-solid fa-xmark" : "fa-solid fa-qrcode"}></i>
-          </button>
+        <div className="bottom-nav-wrapper">
+          <div className="fab-container">
+            <button
+              type="button"
+              className={`fab-button ${scanMenuOpen ? 'fab-open' : ''}`}
+              onClick={() => setScanMenuOpen(!scanMenuOpen)}
+              aria-label="New scan"
+            >
+              <i className={scanMenuOpen ? "fa-solid fa-xmark" : "fa-solid fa-qrcode"}></i>
+            </button>
+          </div>
+
+          <nav className="bottom-tab-bar">
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
+            >
+              <i className="fa-solid fa-chart-pie"></i>
+              <span className="tab-item-label">Dashboard</span>
+            </NavLink>
+
+            <NavLink
+              to="/cards"
+              className={({ isActive }) => `tab-item ${isActive || location.pathname.startsWith('/contacts') ? 'active' : ''}`}
+            >
+              <i className="fa-regular fa-id-badge"></i>
+              <span className="tab-item-label">My Cards</span>
+            </NavLink>
+
+            <div className="tab-spacer" aria-hidden="true" />
+
+            <NavLink
+              to="/starred"
+              className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
+            >
+              <i className="fa-solid fa-star"></i>
+              <span className="tab-item-label">Starred</span>
+            </NavLink>
+
+            <NavLink
+              to="/account"
+              className={({ isActive }) => `tab-item ${isActive || location.pathname === '/settings' ? 'active' : ''}`}
+            >
+              <i className="fa-regular fa-user"></i>
+              <span className="tab-item-label">Account</span>
+            </NavLink>
+          </nav>
         </div>
-      )}
-
-      {/* Bottom Tab Bar — hidden on scanner */}
-      {!isOnScanRoute && (
-        <nav className="bottom-tab-bar">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
-          >
-            <i className="fa-solid fa-chart-pie"></i>
-            <span className="tab-item-label">Dashboard</span>
-          </NavLink>
-
-          <NavLink
-            to="/cards"
-            className={({ isActive }) => `tab-item ${isActive || location.pathname.startsWith('/contacts') ? 'active' : ''}`}
-          >
-            <i className="fa-regular fa-id-badge"></i>
-            <span className="tab-item-label">My Cards</span>
-          </NavLink>
-
-          <div className="tab-spacer" aria-hidden="true" />
-
-          <NavLink
-            to="/starred"
-            className={({ isActive }) => `tab-item ${isActive ? 'active' : ''}`}
-          >
-            <i className="fa-solid fa-star"></i>
-            <span className="tab-item-label">Starred</span>
-          </NavLink>
-
-          <NavLink
-            to="/account"
-            className={({ isActive }) => `tab-item ${isActive || location.pathname === '/settings' ? 'active' : ''}`}
-          >
-            <i className="fa-regular fa-user"></i>
-            <span className="tab-item-label">Account</span>
-          </NavLink>
-        </nav>
       )}
     </div>
   );

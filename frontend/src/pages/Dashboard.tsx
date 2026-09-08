@@ -62,20 +62,33 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, [loadDashboard]);
 
-  const handleDeleteDraft = async (jobId: string, e?: React.MouseEvent) => {
+  const handleDeleteDraft = async (jobId: string, e?: React.MouseEvent, statusHint?: "review_required" | "failed" | string) => {
     e?.stopPropagation();
     setDeletingId(jobId);
     try {
       await deleteCardJob(jobId);
       setStats((prev) => {
         if (!prev) return prev;
+
+        // 1. Find the target job to check its status (or fallback to status Hint)
+        const jobToDelete = (prev.pending_jobs || []).find((j) => j.job_id === jobId);
+        const jobStatus = statusHint || jobToDelete?.status;
+
+        const isFailed = jobStatus === "failed";
+        const isReview = jobStatus === "review_required" || (!jobStatus && !isFailed);
+
         const updatedPending = (prev.pending_jobs || []).filter((j) => j.job_id !== jobId);
-        const updatedReviewCount = Math.max(0, (prev.review_required_count ?? 1) - 1);
+        
         return {
           ...prev,
           pending_jobs: updatedPending,
           pending_count: Math.max(0, (prev.pending_count || 1) - 1),
-          review_required_count: updatedReviewCount,
+
+          // Only decrement review count if the card was actually review_required
+          review_required_count: isReview ? Math.max(0, (prev.review_required_count ?? 1) - 1) : prev.review_required_count,
+
+          // Decrement failed count if the card was failed
+          failed_count: isFailed ? Math.max(0, (prev.failed_count ?? 1) - 1) : prev.failed_count,
         };
       });
     } catch (err) {
@@ -162,7 +175,7 @@ export default function Dashboard() {
   const displayedFailedJobs = showAllFailed ? failedJobs : failedJobs.slice(0, 5);
 
   return (
-    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "20px 16px 120px" }}>
+    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "20px 16px 32px" }}>
       {/* Header */}
       <div style={{ marginBottom: "24px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
@@ -519,7 +532,7 @@ export default function Dashboard() {
                     </button>
 
                     <button
-                      onClick={(e) => handleDeleteDraft(job.job_id, e)}
+                      onClick={(e) => handleDeleteDraft(job.job_id, e, "review_required")}
                       disabled={deletingId === job.job_id}
                       style={{
                         background: "none",
@@ -788,7 +801,7 @@ export default function Dashboard() {
                       Retake
                     </button>
                     <button
-                      onClick={(e) => handleDeleteDraft(job.job_id, e)}
+                      onClick={(e) => handleDeleteDraft(job.job_id, e, "failed")}
                       style={{
                         background: "none",
                         border: "none",
@@ -1022,7 +1035,7 @@ export default function Dashboard() {
                         onClick={() => {
                           const jid = previewModalData.jobId!;
                           setPreviewModalData(null);
-                          handleDeleteDraft(jid);
+                          handleDeleteDraft(jid, undefined, previewModalData.status);
                         }}
                         style={{
                           padding: "8px 14px",
