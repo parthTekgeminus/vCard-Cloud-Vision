@@ -53,6 +53,27 @@ jobs:
           set -uo pipefail   # NOT -e: every probe must run even after one fails
           fail=0
 
+          # A failing availability probe is retried once before it is believed.
+          #
+          # Deploying restarts the API for about six seconds, and nginx answers
+          # 502 for that window. The first alert this workflow ever sent (run
+          # 34191621489, 2026-09-08 05:41 UTC) was exactly that: a staging
+          # deploy, not an outage. A monitor that pages on every deploy is one
+          # people mute, and then it is worth nothing when something real breaks.
+          #
+          # A genuine outage still pages, because it fails both attempts. The
+          # cost is ~20s of extra detection latency on a 15-minute cadence.
+          #
+          # Only *availability* results are retried. A 200 where 401 belongs, or
+          # a reflected Origin, are security regressions rather than transients:
+          # they are believed immediately and never retried away.
+          RETRY_PAUSE=20
+
+          http_code() {  # url [curl args...]
+            local url="$1"; shift
+            curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@" "$url" || echo 000
+          }
+
           # GET /api/auth/me with no token must be 401.
           #
           # A 200 from a /health route would only prove the process is up. A 401
@@ -61,22 +82,28 @@ jobs:
           # the API is serving user data to anyone who asks.
           check_auth() {
             local name="$1" url="$2" code
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
-                     "$url/api/auth/me" || echo 000)
+            code=$(http_code "$url/api/auth/me")
+            case "$code" in
+              401|200) ;;                       # decisive either way, do not retry
+              *) sleep "$RETRY_PAUSE"; code=$(http_code "$url/api/auth/me") ;;
+            esac
             case "$code" in
               401) echo "ok       $name  GET /api/auth/me -> 401 (up, auth enforced)" ;;
               200) echo "CRITICAL $name  GET /api/auth/me -> 200 -- UNAUTHENTICATED READ ACCEPTED"; fail=1 ;;
-              *)   echo "FAIL     $name  GET /api/auth/me -> $code (expected 401)"; fail=1 ;;
+              *)   echo "FAIL     $name  GET /api/auth/me -> $code twice, ${RETRY_PAUSE}s apart (expected 401)"; fail=1 ;;
             esac
           }
 
           check_200() {
             local name="$1" url="$2" code
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -L "$url" || echo 000)
+            code=$(http_code "$url" -L)
+            if [ "$code" != "200" ]; then
+              sleep "$RETRY_PAUSE"; code=$(http_code "$url" -L)
+            fi
             if [ "$code" = "200" ]; then
               echo "ok       $name  -> 200"
             else
-              echo "FAIL     $name  -> $code (expected 200)"; fail=1
+              echo "FAIL     $name  -> $code twice, ${RETRY_PAUSE}s apart (expected 200)"; fail=1
             fi
           }
 
@@ -90,15 +117,30 @@ jobs:
           #
           # One misplaced config line reopens that. This asserts the hole is
           # still shut, which no test in the repo can do against production.
+          # The absence of a header is only meaningful if a response arrived at
+          # all. An unreachable API returns nothing, which contains no
+          # Access-Control-Allow-Origin -- so a naive grep reports "rejected"
+          # and this check passes hardest exactly when it can verify nothing.
+          # It must prove it got an HTTP reply before drawing any conclusion.
           check_cors() {
-            local name="$1" url="$2" hdrs
+            local name="$1" url="$2" hdrs status
             hdrs=$(curl -s -i -X OPTIONS "$url/api/v1/contacts" \
                      -H 'Origin: https://monitoring-probe.invalid' \
                      -H 'Access-Control-Request-Method: GET' --max-time 20 || echo)
-            if echo "$hdrs" | grep -qi '^access-control-allow-origin:'; then
+            status=$(printf '%s' "$hdrs" | head -1 | grep -oE 'HTTP/[0-9.]+ [0-9]{3}' || echo)
+            if [ -z "$status" ]; then
+              sleep "$RETRY_PAUSE"
+              hdrs=$(curl -s -i -X OPTIONS "$url/api/v1/contacts" \
+                       -H 'Origin: https://monitoring-probe.invalid' \
+                       -H 'Access-Control-Request-Method: GET' --max-time 20 || echo)
+              status=$(printf '%s' "$hdrs" | head -1 | grep -oE 'HTTP/[0-9.]+ [0-9]{3}' || echo)
+            fi
+            if [ -z "$status" ]; then
+              echo "FAIL     $name  no response to the CORS probe -- cannot verify the origin policy"; fail=1
+            elif printf '%s' "$hdrs" | grep -qi '^access-control-allow-origin:'; then
               echo "CRITICAL $name  reflects an arbitrary Origin -- credentialed CORS hole is OPEN"; fail=1
             else
-              echo "ok       $name  arbitrary Origin rejected (no ACAO)"
+              echo "ok       $name  arbitrary Origin rejected ($status, no ACAO)"
             fi
           }
 
