@@ -80,10 +80,10 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,
-    # An exact list in production. During development/testing (non-production),
-    # regex allows local/LAN dev servers (e.g. mobile testing).
+    # Use exact origins in every environment: staging also uses credentialed
+    # cookies. Localhost defaults and explicit LAN origins are supported by
+    # cors_allowed_origins() / CORS_ALLOWED_ORIGINS without a catch-all regex.
     allow_origins=cors_allowed_origins(),
-    allow_origin_regex=r"^https?://.*" if settings.ENVIRONMENT != "production" else None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],

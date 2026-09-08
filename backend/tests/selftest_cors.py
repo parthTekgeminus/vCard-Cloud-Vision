@@ -14,6 +14,7 @@ the allow-list sitting above the regex looks careful and correct.
 """
 
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -41,8 +42,8 @@ def run_for(environment: str):
     import app.main as m
     from starlette.testclient import TestClient
 
-    # The middleware captured the list at import; rebuild the app's CORS layer
-    # by asking the resolver directly, then exercise the running app.
+    # Each environment runs in a fresh process so app.main builds its actual
+    # middleware with that environment, rather than reusing production's app.
     allowed = config.cors_allowed_origins()
     client = TestClient(m.app)
 
@@ -57,16 +58,20 @@ def run_for(environment: str):
     return allowed, preflight
 
 
-def main():
+def main(environment):
     import logging
     logging.disable(logging.INFO)
 
-    allowed, preflight = run_for("production")
+    allowed, preflight = run_for(environment)
+    print(f"\n{environment}:")
 
-    check("production allows the production frontend",
+    check("the allowed list includes the production frontend",
           "https://bizscan.jsgbiznetwork.com" in allowed)
-    check("production does NOT allow localhost",
-          not any("localhost" in o or "127.0.0.1" in o for o in allowed))
+    localhost = "http://localhost:5173"
+    check("localhost follows the environment policy",
+          (localhost in allowed) == (environment != "production"))
+    check("middleware enforces the localhost policy",
+          preflight(localhost) == (localhost if environment != "production" else None))
     check("no wildcard or regex in the allowed list",
           not any("*" in o for o in allowed))
 
@@ -78,6 +83,10 @@ def main():
           preflight("https://bizscan.jsgbiznetwork.com.evil.com") is None)
     check("a lookalike prefix domain is refused",
           preflight("https://evil-bizscan.jsgbiznetwork.com") is None)
+    check("an unlisted LAN origin is refused",
+          preflight("http://192.168.1.123:5173") is None)
+    check("an opaque origin is refused",
+          preflight("null") is None)
     check("the production frontend is allowed",
           preflight("https://bizscan.jsgbiznetwork.com") == "https://bizscan.jsgbiznetwork.com")
     check("the staging frontend is allowed",
@@ -100,4 +109,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if len(sys.argv) == 2:
+        sys.exit(main(sys.argv[1]))
+    results = [subprocess.run([sys.executable, __file__, environment]).returncode
+               for environment in ("production", "staging", "development")]
+    sys.exit(1 if any(results) else 0)
