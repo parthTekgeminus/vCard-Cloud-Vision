@@ -6,6 +6,7 @@ quality checks, bounding box grounding, and failure recovery.
 
 import asyncio
 import logging
+import re
 import inngest
 from app.inngest_client import inngest_client
 from app.core.config import settings
@@ -33,7 +34,7 @@ QUALITY_ISSUE_MESSAGES = {
 }
 
 
-async def on_card_process_failure(ctx: inngest.Context) -> None:
+async def on_card_process_failure(ctx: inngest.Context, step: inngest.Step = None, **kwargs) -> None:
     """
     Invoked by Inngest if all retries are exhausted.
     Ensures MongoDB jobs never remain stuck in 'processing' or 'queued'.
