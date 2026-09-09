@@ -337,18 +337,52 @@ jobs:
     needs: [probe, hosts]
     if: failure()
     steps:
+      # PAGE ONCE PER INCIDENT, NOT ONCE PER RUN.
+      #
+      # The CORS regression on 2026-09-08 was open for about four hours. This
+      # workflow ran every 15 minutes throughout and paged every time: 15 runs
+      # x 2 recipients = 30 WhatsApp messages for ONE problem. The finding was
+      # correct and valuable -- the volume was not, and a pager that behaves
+      # like that gets muted, which costs more than it ever saved.
+      #
+      # The open tracking issue IS the incident state. No issue means this is a
+      # new incident and worth waking someone for; an existing one means they
+      # have already been told. Using the issue rather than a file on the box
+      # keeps the state off the machine being monitored -- which may be the
+      # thing that is down.
+      - name: Is this a new incident?
+        id: incident
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Monitoring: BizScan checks failing';
+            const { data } = await github.rest.search.issuesAndPullRequests({
+              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}"`,
+            });
+            const isNew = data.total_count === 0;
+            core.setOutput('is_new', String(isNew));
+            core.info(isNew
+              ? 'No open tracking issue -- new incident, paging.'
+              : `Tracking issue #${data.items[0].number} already open -- already paged, staying quiet.`);
+
       # Sent by SSM from the app host, NOT from this runner. MSG91 rejects
       # non-allowlisted source IPs with a 401 and Actions runners have dynamic
       # egress, so a page sent from here would always fail -- silently, exactly
       # when it is needed. The authkey is already on that host, so no GitHub
       # secret has to exist.
+      #
+      # If the incident check itself failed we page anyway: a missed page is
+      # worse than a duplicate one.
       - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.incident.outputs.is_new != 'false'
         continue-on-error: true
         with:
           role-to-assume: arn:aws:iam::851791243936:role/BizScan-GitHubDeploy
           aws-region: ap-south-1
 
       - name: WhatsApp the on-call list
+        if: steps.incident.outputs.is_new != 'false'
         continue-on-error: true # a failed page must never mask the failure itself
         env:
           PROBE_RESULT: ${{ needs.probe.result }}
@@ -478,3 +512,120 @@ jobs:
             } else {
               await github.rest.issues.create({ ...context.repo, title, body });
             }
+
+  # ---------------------------------------------------------------------------
+  # Recovery. Runs only when everything passed, and says nothing unless there
+  # was an open incident to close -- so a normal green run stays silent.
+  # ---------------------------------------------------------------------------
+  recover:
+    name: Close the incident
+    runs-on: ubuntu-latest
+    needs: [probe, hosts]
+    if: success()
+    steps:
+      - name: Was there an open incident?
+        id: incident
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Monitoring: BizScan checks failing';
+            const { data } = await github.rest.search.issuesAndPullRequests({
+              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}"`,
+            });
+            if (data.total_count === 0) {
+              core.setOutput('number', '');
+              core.info('Nothing open. Normal green run, saying nothing.');
+              return;
+            }
+            const issue = data.items[0];
+            const mins = Math.round((Date.now() - new Date(issue.created_at).getTime()) / 60000);
+            core.setOutput('number', String(issue.number));
+            core.setOutput('minutes', String(mins));
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: issue.number,
+              body: `Recovered after ~${mins} min. Closed by run ${context.runId}.`,
+            });
+            await github.rest.issues.update({
+              ...context.repo, issue_number: issue.number, state: 'closed',
+            });
+            core.info(`Closed #${issue.number} after ~${mins} min.`);
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.incident.outputs.number != ''
+        continue-on-error: true
+        with:
+          role-to-assume: arn:aws:iam::851791243936:role/BizScan-GitHubDeploy
+          aws-region: ap-south-1
+
+      # Exactly one recovery page, and only after a real incident. Two messages
+      # per incident in total -- one when it breaks, one when it is over --
+      # instead of one every fifteen minutes for as long as it lasts.
+      - name: Tell the on-call list it is over
+        if: steps.incident.outputs.number != ''
+        continue-on-error: true
+        env:
+          MINUTES: ${{ steps.incident.outputs.minutes }}
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          cat > alert.sh <<'INNER'
+          #!/bin/bash
+          set -uo pipefail
+          MSG="$1"
+          LIST=/home/ubuntu/alert-recipients.txt
+          CFG=/home/ubuntu/alert-config.env
+          ENVF=/home/ubuntu/vcard/.env
+
+          [ -f "$LIST" ] || { echo "no recipients file at $LIST - nobody to tell"; exit 0; }
+          KEY=$(grep -m1 '^MSG91_AUTHKEY=' "$ENVF" | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r')
+          NUM=$(grep -m1 '^MSG91_INTEGRATED_NUMBER=' "$ENVF" | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r')
+          [ -n "$KEY" ] && [ -n "$NUM" ] || { echo "MSG91 config missing"; exit 0; }
+          TPL=$(grep -m1 '^ALERT_TEMPLATE=' "$CFG" | cut -d= -f2- | tr -d '\r')
+          NS=$(grep -m1 '^ALERT_NAMESPACE=' "$CFG" | cut -d= -f2- | tr -d '\r')
+          [ -n "$TPL" ] || { echo "no ALERT_TEMPLATE - not sending"; exit 0; }
+
+          grep -vE '^[[:space:]]*(#|$)' "$LIST" | tr -d '\r' | while read -r TO; do
+            BODY=$(jq -n --arg n "$NUM" --arg to "$TO" --arg t "$TPL" --arg ns "$NS" --arg m "$MSG" \
+              '{integrated_number:$n, content_type:"template", payload:{
+                 messaging_product:"whatsapp", type:"template",
+                 template:{name:$t, language:{code:"en", policy:"deterministic"},
+                   namespace:(if $ns=="" then null else $ns end),
+                   to_and_components:[{to:[$to], components:{body_1:{type:"text", value:$m}}}]}}}')
+            CODE=$(curl -s -o /tmp/msg91.out -w '%{http_code}' --max-time 25 \
+              -X POST 'https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/' \
+              -H "authkey: $KEY" -H 'Content-Type: application/json' -d "$BODY")
+            echo "told ${TO:0:4}*****${TO: -3} -> HTTP $CODE $(head -c 140 /tmp/msg91.out)"
+            rm -f /tmp/msg91.out
+          done
+          INNER
+
+          # Same template constraints as the failure page: lead with "BizScan",
+          # do not repeat the word "alert", and never put a URL in the variable.
+          MSG="BizScan recovered after ${MINUTES} min. All checks passing again."
+
+          B64=$(base64 -w0 < alert.sh)
+          python3 - "$B64" "$MSG" > params.json <<'PY'
+          import json
+          import sys
+
+          b64, msg = sys.argv[1], sys.argv[2]
+          cmd = (
+              f"echo {b64} | base64 -d > /tmp/_ok.sh && "
+              f"sudo -u ubuntu bash /tmp/_ok.sh {json.dumps(msg)}; "
+              "rm -f /tmp/_ok.sh"
+          )
+          json.dump({"commands": [cmd]}, open(1, "w"))
+          PY
+
+          CMD=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript --comment "recovery $GITHUB_RUN_ID" \
+            --parameters file://params.json --query Command.CommandId --output text)
+          for _ in $(seq 1 24); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in InProgress|Pending|Delayed) sleep 5 ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
