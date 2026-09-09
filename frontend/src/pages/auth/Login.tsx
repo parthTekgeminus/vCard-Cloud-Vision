@@ -190,7 +190,6 @@ export function Login() {
     if (e) e.preventDefault();
     const trimmed = fullName.trim();
     if (!trimmed) {
-      navigate("/", { replace: true });
       return;
     }
 
@@ -522,10 +521,11 @@ export function Login() {
 
                 <motion.button
                   className="auth-submit-btn"
-                  whileHover={!isLoading ? { scale: 1.015, y: -2 } : {}}
-                  whileTap={!isLoading ? { scale: 0.98, y: 1 } : {}}
+                  whileHover={!isLoading && fullName.trim() ? { scale: 1.015, y: -2 } : {}}
+                  whileTap={!isLoading && fullName.trim() ? { scale: 0.98, y: 1 } : {}}
                   type="submit"
-                  disabled={isLoading}
+                  disabled={isLoading || !fullName.trim()}
+                  style={!fullName.trim() ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
                 >
                   {isLoading ? (
                     <div className="spinner" style={{

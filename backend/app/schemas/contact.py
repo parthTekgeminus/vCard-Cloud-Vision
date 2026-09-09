@@ -45,18 +45,18 @@ class Organization(FieldMeta):
 
 
 class Phone(FieldMeta):
-    raw: str
+    raw: Optional[str] = None
     normalized: Optional[str] = None
     label: Optional[str] = None  # mobile / office / fax
 
 
 class Email(FieldMeta):
-    value: str
+    value: Optional[str] = None
     label: Optional[str] = None
 
 
 class Website(FieldMeta):
-    raw: str
+    raw: Optional[str] = None
     normalized: Optional[str] = None
 
 
@@ -247,6 +247,8 @@ def validate_email_address(email_value: Optional[str]) -> Optional[str]:
     if not re.match(email_regex, trimmed):
         raise ValueError("Please enter a valid email address (e.g. name@company.com).")
         
+    return trimmed
+        
 def validate_website_url(website_raw: Optional[str]) -> Optional[str]:
     """
     Validates website URL:
@@ -320,13 +322,23 @@ class ApproveRequest(BaseModel):
         if v.phones:
             v.phones = _deduplicate_phones_list(v.phones) or []
         if v.emails:
+            cleaned_emails = []
             for e in v.emails:
-                if e.value:
-                    e.value = validate_email_address(e.value)
+                if e and e.value:
+                    val = validate_email_address(e.value)
+                    if val:
+                        e.value = val
+                        cleaned_emails.append(e)
+            v.emails = cleaned_emails
         if v.websites:
+            cleaned_websites = []
             for w in v.websites:
-                if w.raw:
-                    w.raw = validate_website_url(w.raw)
+                if w and w.raw:
+                    val = validate_website_url(w.raw)
+                    if val:
+                        w.raw = val
+                        cleaned_websites.append(w)
+            v.websites = cleaned_websites
         return v
 
 
@@ -388,18 +400,28 @@ class ContactUpdate(BaseModel):
     @classmethod
     def validate_emails_list(cls, v: Optional[List[Email]]) -> Optional[List[Email]]:
         if v:
+            cleaned = []
             for e in v:
-                if e.value:
-                    e.value = validate_email_address(e.value)
+                if e and e.value:
+                    val = validate_email_address(e.value)
+                    if val:
+                        e.value = val
+                        cleaned.append(e)
+            return cleaned
         return v
 
     @field_validator("websites")
     @classmethod
     def validate_websites_list(cls, v: Optional[List[Website]]) -> Optional[List[Website]]:
         if v:
+            cleaned = []
             for w in v:
-                if w.raw:
-                    w.raw = validate_website_url(w.raw)
+                if w and w.raw:
+                    val = validate_website_url(w.raw)
+                    if val:
+                        w.raw = val
+                        cleaned.append(w)
+            return cleaned
         return v
 
 

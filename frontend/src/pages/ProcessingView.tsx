@@ -94,13 +94,13 @@ export default function ProcessingView({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showThankYou, setShowThankYou] = useState(false);
 
-  // 15-second timer for model lags, latency spikes, or API delays
+  // 20-second timer for model lags, latency spikes, or API delays
   useEffect(() => {
     if (isFinished) return;
     const timer = setInterval(() => {
       setElapsedSeconds((prev) => {
         const next = prev + 1;
-        if (next >= 15 && !isFinished) {
+        if (next >= 20 && !isFinished) {
           setShowThankYou(true);
         }
         return next;

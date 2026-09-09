@@ -65,6 +65,7 @@ export default function ContactEdit() {
   const [isEditing, setIsEditing] = useState<boolean>(isInitialEdit);
 
   const [contact, setContact] = useState<Contact | null>(null);
+  const [originalContact, setOriginalContact] = useState<Contact | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,18 +77,25 @@ export default function ContactEdit() {
   const [showAddField, setShowAddField] = useState(false);
 
   useEffect(() => {
-    setIsEditing(searchParams.get("mode") === "edit");
+    const editMode = searchParams.get("mode") === "edit";
+    setIsEditing(editMode);
+    if (!editMode && originalContact) {
+      setContact(JSON.parse(JSON.stringify(originalContact)));
+      setError(null);
+    }
   }, [searchParams]);
 
   useEffect(() => {
     if (!contactId) return;
     getContact(contactId)
       .then((c) => {
-        setContact({
+        const prepared: Contact = {
           ...c,
           phones: deduplicatePhones(c.phones || []),
           extra_fields: c.extra_fields || {},
-        });
+        };
+        setContact(prepared);
+        setOriginalContact(JSON.parse(JSON.stringify(prepared)));
       })
       .catch(() => setError("Contact not found"));
   }, [contactId]);
@@ -174,16 +182,27 @@ export default function ContactEdit() {
     setError(null);
     try {
       const dedupedPhones = deduplicatePhones(contact.phones || []);
+      const cleanedPhones = dedupedPhones.filter((p) => p && p.raw && p.raw.trim());
+      const cleanedEmails = (contact.emails || []).filter((e) => e && e.value && e.value.trim());
+      const cleanedWebsites = (contact.websites || []).filter((w) => w && w.raw && w.raw.trim());
+
       await updateContact(contactId, {
         person: contact.person,
         organization: contact.organization,
-        phones: dedupedPhones,
-        emails: contact.emails,
-        websites: contact.websites,
+        phones: cleanedPhones,
+        emails: cleanedEmails,
+        websites: cleanedWebsites,
         addresses: contact.addresses,
         extra_fields: contact.extra_fields || {},
       });
-      setContact((c) => (c ? { ...c, phones: dedupedPhones } : c));
+      const updatedContact: Contact = {
+        ...contact,
+        phones: cleanedPhones,
+        emails: cleanedEmails,
+        websites: cleanedWebsites,
+      };
+      setContact(updatedContact);
+      setOriginalContact(JSON.parse(JSON.stringify(updatedContact)));
       setSaved(true);
       setIsEditing(false);
       setSearchParams({});
@@ -193,6 +212,15 @@ export default function ContactEdit() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleCancelEdit() {
+    if (originalContact) {
+      setContact(JSON.parse(JSON.stringify(originalContact)));
+    }
+    setError(null);
+    setIsEditing(false);
+    setSearchParams({});
   }
 
   async function onDelete() {
@@ -548,10 +576,7 @@ export default function ContactEdit() {
         <div>
           <button
             className="btn btn-ghost btn-sm"
-            onClick={() => {
-              setIsEditing(false);
-              setSearchParams({});
-            }}
+            onClick={handleCancelEdit}
           >
             <i className="fa-solid fa-arrow-left" /> Cancel Edit
           </button>

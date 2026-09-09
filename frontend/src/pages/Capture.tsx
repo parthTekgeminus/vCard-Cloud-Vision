@@ -510,8 +510,8 @@ export default function Capture() {
           </div>
         </motion.div>
 
-        <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />
-        <input type="file" accept="image/*,image/heic,image/heif" multiple ref={uploadInputRef} onChange={handleUploadChange} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />
+        <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0, pointerEvents: "none" }} />
+        <input type="file" accept="image/*,image/heic,image/heif" multiple ref={uploadInputRef} onChange={handleUploadChange} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0, pointerEvents: "none" }} />
       </div>
     );
   }
@@ -743,7 +743,7 @@ export default function Capture() {
       </AnimatePresence>
 
       {/* Hidden fallback input */}
-      <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />
+      <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0, pointerEvents: "none" }} />
     </div>
   );
 }

@@ -128,7 +128,11 @@ async def update_contact(user_id: str, contact_id: str, updates: dict) -> Option
 
 async def delete_contact(user_id: str, contact_id: str) -> bool:
     db = _get_db()
-    result = await db.contacts.delete_one({"_id": contact_id, "user_id": user_id})
+    query = {
+        "$or": [{"_id": contact_id}, {"contact_id": contact_id}],
+        "user_id": user_id,
+    }
+    result = await db.contacts.delete_one(query)
     return result.deleted_count > 0
 
 
