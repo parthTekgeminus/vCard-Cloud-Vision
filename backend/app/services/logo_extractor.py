@@ -13,6 +13,12 @@ from google.genai import types
 from app.core.config import settings
 from app.services.ai_usage import PROVIDER_GEMINI, read_token_usage, track_ai_call
 from app.services.storage_service import upload_logo
+from app.services.gemini_status import (
+    record_gemini_success,
+    record_gemini_failure,
+    set_gemini_startup_status,
+    get_gemini_health_details,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +157,10 @@ async def extract_logo_from_image_async(
 
     try:
         client = get_genai_client()
-    except Exception:
+    except Exception as e:
+        logger.error(f"Failed to initialize Gemini client: {e}")
+        record_gemini_failure(f"Failed to initialize Gemini client: {e}")
+        result["logo_extraction_error"] = True
         return result
 
     discovery_img = _prepare_discovery_image(img)
@@ -166,6 +175,7 @@ async def extract_logo_from_image_async(
                 contents=[discovery_img, _LOGO_PROMPT],
                 config=config,
             )
+            record_gemini_success()
             call.set_tokens(*read_token_usage(response))
             response_text = response.text.strip()
             result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
@@ -196,6 +206,8 @@ async def extract_logo_from_image_async(
 
     except Exception as e:
         logger.error(f"Async logo extraction error: {e}")
+        record_gemini_failure(f"Async logo extraction error: {e}")
+        result["logo_extraction_error"] = True   # new field, absent/False on the normal "no logo" path
         return result
 
 
@@ -216,7 +228,10 @@ def extract_logo_from_image(
 
     try:
         client = get_genai_client()
-    except Exception:
+    except Exception as e:
+        logger.error(f"Failed to initialize Gemini client: {e}")
+        record_gemini_failure(f"Failed to initialize Gemini client: {e}")
+        result["logo_extraction_error"] = True
         return result
 
     discovery_img = _prepare_discovery_image(img)
@@ -231,6 +246,7 @@ def extract_logo_from_image(
                 contents=[discovery_img, _LOGO_PROMPT],
                 config=config,
             )
+            record_gemini_success()
             call.set_tokens(*read_token_usage(response))
             response_text = response.text.strip()
             result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
@@ -258,6 +274,8 @@ def extract_logo_from_image(
 
     except Exception as e:
         logger.error(f"Logo extraction error: {e}")
+        record_gemini_failure(f"Logo extraction error: {e}")
+        result["logo_extraction_error"] = True
         return result
 
 
@@ -272,3 +290,35 @@ def extract_logo_base64(
         text_boxes=text_boxes,
         company_name=company_name
     ).get("logo_base64")
+
+async def validate_gemini_key() -> bool:
+    """Call once at app startup. Returns False (and logs CRITICAL) if the Gemini key is dead."""
+    if not settings.GEMINI_API_KEY:
+        msg = "GEMINI_API_KEY is not configured"
+        logger.critical(f"{msg} at startup — logo extraction and card validation are degraded.")
+        set_gemini_startup_status(False, msg)
+        record_gemini_failure(msg)
+        return False
+    try:
+        client = get_genai_client()
+        # cheapest possible real call that requires valid auth
+        await client.aio.models.generate_content(
+            model=settings.GEMINI_LOGO_MODEL,
+            contents=["ping"],
+            config=types.GenerateContentConfig(max_output_tokens=1),
+        )
+        logger.info("Gemini API key validated successfully at startup")
+        set_gemini_startup_status(True)
+        record_gemini_success()
+        return True
+    except Exception as e:
+        err_msg = f"Startup validation failed: {e}"
+        logger.critical(f"GEMINI_API_KEY validation FAILED at startup — logo extraction is degraded: {e}")
+        set_gemini_startup_status(False, err_msg)
+        record_gemini_failure(err_msg)
+        return False
+
+
+def get_gemini_failure_count() -> int:
+    details = get_gemini_health_details()
+    return details["consecutive_failures"]

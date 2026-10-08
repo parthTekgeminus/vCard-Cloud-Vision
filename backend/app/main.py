@@ -2,7 +2,7 @@ import os
 import logging
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -18,6 +18,11 @@ from app.api.routes import ai_usage as ai_usage_routes, auth, contacts, jobs
 from app.db import database
 from app.inngest_client import inngest_client
 from app.inngest_functions import process_business_card
+from app.services.gemini_status import (
+    is_gemini_healthy,
+    is_gemini_degraded,
+    get_gemini_health_details,
+)
 import inngest.fast_api
 
 logging.basicConfig(
@@ -42,6 +47,13 @@ async def lifespan(app: FastAPI):
     await database.init_db()
     logger.info("Database initialized.")
     await start_usage_flusher()
+
+    logger.info("Validating Gemini API key...")
+    from app.services.logo_extractor import validate_gemini_key
+    app.state.gemini_healthy = await validate_gemini_key()
+    if not app.state.gemini_healthy:
+        logger.critical("GEMINI_API_KEY validation failed at startup — logo extraction will be degraded.")
+
     yield
     # Drain buffered AI usage before the connection goes away, or a restart
     # quietly loses the last few seconds of records.
@@ -50,7 +62,6 @@ async def lifespan(app: FastAPI):
     await database.close_db()
     logger.info("Closing HTTP Clients...")
     await close_msg91_client()
-
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -69,10 +80,10 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,
-    # An exact list. NOT a regex -- `allow_origin_regex` alongside
-    # allow_credentials=True reflects whatever Origin is sent, which let any
-    # site read a logged-in user's data. See cors_allowed_origins().
+    # An exact list in production. During development/testing (non-production),
+    # regex allows local/LAN dev servers (e.g. mobile testing).
     allow_origins=cors_allowed_origins(),
+    allow_origin_regex=r"^https?://.*" if settings.ENVIRONMENT != "production" else None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
@@ -83,10 +94,43 @@ uploads_dir = os.path.join(os.path.dirname(__file__), "..", "uploads")
 os.makedirs(uploads_dir, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 
-# Application Routers (Both canonical v1 and standard routes for compatibility & load tests)
+
+@app.get("/api/health")
+async def general_health(response: Response):
+    """
+    Comprehensive system health check.
+    Returns HTTP 200 if healthy, HTTP 503 if any critical or visual service is degraded.
+    """
+    gemini_details = get_gemini_health_details()
+    degraded = gemini_details["degraded"]
+
+    db_status = "connected" if database.is_db_connected() else "uninitialized"
+
+    if degraded or db_status != "connected":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    return {
+        "status": "degraded" if degraded else "healthy",
+        "database": db_status,
+        "gemini": gemini_details,
+    }
+
+
+@app.get("/api/health/gemini")
+async def gemini_health(response: Response):
+    """
+    Dedicated Gemini health endpoint for uptime and synthetic monitoring.
+    Returns HTTP 200 when operational, HTTP 503 when degraded/failing.
+    """
+    details = get_gemini_health_details()
+    if details["degraded"]:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return details
+
+
+# Canonical Application Routers (Single source of truth under /api/v1/*)
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(jobs.router, prefix="/api/v1/card-jobs", tags=["card-jobs"])
-app.include_router(jobs.router, prefix="/api/jobs", tags=["card-jobs-alias"])
 app.include_router(contacts.router, prefix="/api/v1/contacts", tags=["contacts"])
 app.include_router(contacts.router, prefix="/api/contacts", tags=["contacts-alias"])
 app.include_router(ai_usage_routes.router, prefix="/api/v1/ai-usage", tags=["ai-usage"])

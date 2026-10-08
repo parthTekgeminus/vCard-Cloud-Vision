@@ -33,23 +33,16 @@ async def send_msg91_whatsapp_otp(mobile: str, otp: str) -> dict:
     Sends OTP strictly via MSG91 WhatsApp Template API (No SMS fallback).
     Matches CommunityGenAI msg91.service.ts implementation.
     """
-    auth_key = settings.MSG91_AUTHKEY
-    endpoint = settings.MSG91_BULK_ENDPOINT
-    integrated_number = settings.MSG91_INTEGRATED_NUMBER
-    namespace = settings.MSG91_OTP_NAMESPACE
-    template_name = settings.MSG91_TEMPLATE_NAME or "otp"
-
     # Sanitize phone number (digits only, e.g. 919226051984)
     clean_mobile = "".join(filter(str.isdigit, mobile))
 
-    # Dev / Load-test mode fallback: skip real WhatsApp API delivery if bypass is enabled or auth key is unset
+    # Dev / Test mode fallback: ONLY bypass real delivery if explicit dev bypass flag is active AND not in production
     should_skip = (
-        not auth_key
-        or settings.DEV_AUTH_BYPASS
-        or getattr(settings, "TEST_AUTH_BYPASS", False)
+        settings.DEV_AUTH_BYPASS
+        or settings.TEST_AUTH_BYPASS
         or settings.SKIP_WHATSAPP_OTP
-        or os.environ.get("TEST_AUTH_BYPASS", "false").lower() in ("true", "1", "yes")
-    )
+    ) and (settings.ENVIRONMENT != "production")
+
     if should_skip:
         fixed_otp = settings.DEV_FIXED_OTP or otp
         logger.info(
@@ -63,6 +56,20 @@ async def send_msg91_whatsapp_otp(mobile: str, otp: str) -> dict:
             "otp": fixed_otp,
             "is_dev": True,
         }
+
+    # In production / real delivery mode: MSG91_AUTHKEY is strictly required
+    auth_key = settings.MSG91_AUTHKEY
+    if not auth_key:
+        logger.error("MSG91_AUTHKEY is not configured and bypass is disabled — cannot send WhatsApp OTP (JSG-204)")
+        return {
+            "success": False,
+            "error": "OTP delivery service is not configured (missing MSG91_AUTHKEY)",
+        }
+
+    endpoint = settings.MSG91_BULK_ENDPOINT
+    integrated_number = settings.MSG91_INTEGRATED_NUMBER
+    namespace = settings.MSG91_OTP_NAMESPACE
+    template_name = settings.MSG91_TEMPLATE_NAME or "otp"
 
     # ── MSG91 WhatsApp Outbound Template Delivery ──
     payload = {

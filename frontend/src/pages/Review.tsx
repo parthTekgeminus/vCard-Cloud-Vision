@@ -3,9 +3,25 @@ import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { getCardJob, approveCardJob, deleteCardJob } from "../api";
 import type { DraftContact, ConfidenceLevel, ExtraField } from "../types";
+import { validateCompanyName, validatePhoneNumber, validateEmail, validateWebsite } from "../utils/validators";
+import { detectSocialPlatform } from "../utils/social";
+
+/** Deduplicates phone numbers by normalized sequence or national 10-digit number. */
+function deduplicatePhones<T extends { raw: string; normalized?: string | null }>(phones: T[]): T[] {
+  const seen = new Set<string>();
+  return (phones || []).filter((p) => {
+    const digits = p.raw ? p.raw.replace(/\D/g, "") : "";
+    const key = p.normalized || (digits.length >= 10 ? digits.slice(-10) : digits || p.raw?.trim());
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 /** Human-readable labels for extra field keys. */
 const EXTRA_FIELD_LABELS: Record<string, string> = {
+  social_media: "Social Media",
   blood_group: "Blood Group",
   business_description: "Business Description",
   tagline: "Tagline",
@@ -45,7 +61,15 @@ export default function Review() {
 
   useEffect(() => {
     if (!jobId) return;
-    getCardJob(jobId).then((job) => setContact(job.draft_contact));
+    getCardJob(jobId).then((job) => {
+      const draft = job.draft_contact;
+      if (draft) {
+        setContact({
+          ...draft,
+          phones: deduplicatePhones(draft.phones || []),
+        });
+      }
+    });
   }, [jobId]);
 
   if (!contact) return <div className="page-loading"><div className="spinner" /><p>Loading contact form…</p></div>;
@@ -80,10 +104,29 @@ export default function Review() {
 
   async function onSave() {
     if (!jobId || !contact) return;
+
+    // Validate fields before approving
+    const compErr = validateCompanyName(contact.organization?.name);
+    const phErrors = (contact.phones || []).map((p) => validatePhoneNumber(p.raw));
+    const emErrors = (contact.emails || []).map((e) => validateEmail(e.value));
+    const webErrors = (contact.websites || []).map((w) => validateWebsite(w.raw));
+
+    if (
+      compErr ||
+      phErrors.some((err) => err !== null) ||
+      emErrors.some((err) => err !== null) ||
+      webErrors.some((err) => err !== null)
+    ) {
+      setSaveError("Please fix the validation errors before saving.");
+      return;
+    }
+
     setSaving(true);
     setSaveError(null);
     try {
-      const result = await approveCardJob(jobId, contact);
+      const dedupedPhones = deduplicatePhones(contact.phones || []);
+      const payload = { ...contact, phones: dedupedPhones };
+      const result = await approveCardJob(jobId, payload);
       if (result.status === "duplicate_warning") {
         setSaveError(`${result.message} Save again to create a new contact anyway.`);
         return;
@@ -207,10 +250,22 @@ export default function Review() {
           </span>
           <input
             value={contact.organization.name ?? ""}
-            onChange={(e) =>
-              update("organization", { ...contact.organization, name: e.target.value, source: "user" })
+            onChange={(e) => {
+              update("organization", { ...contact.organization, name: e.target.value, source: "user" });
+              if (saveError) setSaveError(null);
+            }}
+            placeholder="e.g. Acme Corporation"
+            style={
+              validateCompanyName(contact.organization.name)
+                ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" }
+                : undefined
             }
           />
+          {validateCompanyName(contact.organization.name) && (
+            <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+              <i className="fa-solid fa-circle-exclamation" /> {validateCompanyName(contact.organization.name)}
+            </span>
+          )}
         </label>
 
         <label>
@@ -227,16 +282,29 @@ export default function Review() {
       <RepeatedList
         title="Phone numbers"
         items={contact.phones}
-        render={(item, i) => (
-          <input
-            value={item.raw}
-            onChange={(e) => {
-              const next = [...contact.phones];
-              next[i] = { ...item, raw: e.target.value, source: "user" };
-              update("phones", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const pError = validatePhoneNumber(item.raw);
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              <input
+                value={item.raw}
+                onChange={(e) => {
+                  const next = [...contact.phones];
+                  next[i] = { ...item, raw: e.target.value, source: "user" };
+                  update("phones", next);
+                  if (saveError) setSaveError(null);
+                }}
+                placeholder="e.g. +1 555 123 4567"
+                style={pError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+              />
+              {pError && (
+                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+                  <i className="fa-solid fa-circle-exclamation" /> {pError}
+                </span>
+              )}
+            </div>
+          );
+        }}
         level={(item) => item.level}
         onRemove={(i) => update("phones", contact.phones.filter((_, idx) => idx !== i))}
         onAdd={() =>
@@ -250,16 +318,29 @@ export default function Review() {
       <RepeatedList
         title="Emails"
         items={contact.emails}
-        render={(item, i) => (
-          <input
-            value={item.value}
-            onChange={(e) => {
-              const next = [...contact.emails];
-              next[i] = { ...item, value: e.target.value, source: "user" };
-              update("emails", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const eError = validateEmail(item.value);
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              <input
+                value={item.value}
+                onChange={(e) => {
+                  const next = [...contact.emails];
+                  next[i] = { ...item, value: e.target.value, source: "user" };
+                  update("emails", next);
+                  if (saveError) setSaveError(null);
+                }}
+                placeholder="e.g. alex@company.com"
+                style={eError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+              />
+              {eError && (
+                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+                  <i className="fa-solid fa-circle-exclamation" /> {eError}
+                </span>
+              )}
+            </div>
+          );
+        }}
         level={(item) => item.level}
         onRemove={(i) => update("emails", contact.emails.filter((_, idx) => idx !== i))}
         onAdd={() =>
@@ -273,16 +354,35 @@ export default function Review() {
       <RepeatedList
         title="Websites"
         items={contact.websites}
-        render={(item, i) => (
-          <input
-            value={item.raw}
-            onChange={(e) => {
-              const next = [...contact.websites];
-              next[i] = { ...item, raw: e.target.value, source: "user" };
-              update("websites", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const wError = validateWebsite(item.raw);
+          const platform = detectSocialPlatform(item.raw);
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              {platform && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: platform.color, background: platform.bg, border: `1px solid ${platform.borderColor}`, padding: "2px 8px", borderRadius: "6px", fontSize: "0.74rem", fontWeight: 700, marginBottom: "4px", alignSelf: "flex-start" }}>
+                  <i className={platform.icon} /> {platform.name}
+                </div>
+              )}
+              <input
+                value={item.raw}
+                onChange={(e) => {
+                  const next = [...contact.websites];
+                  next[i] = { ...item, raw: e.target.value, source: "user" };
+                  update("websites", next);
+                  if (saveError) setSaveError(null);
+                }}
+                placeholder="e.g. https://company.com or social link"
+                style={wError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+              />
+              {wError && (
+                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+                  <i className="fa-solid fa-circle-exclamation" /> {wError}
+                </span>
+              )}
+            </div>
+          );
+        }}
         level={(item) => item.level}
         onRemove={(i) => update("websites", contact.websites.filter((_, idx) => idx !== i))}
         onAdd={() =>
@@ -346,6 +446,7 @@ export default function Review() {
             {extraFieldKeys.map((key) => {
               const field = contact.extra_fields[key];
               if (!field) return null;
+              const platform = detectSocialPlatform(field.value);
               return (
                 <motion.div
                   key={key}
@@ -365,19 +466,39 @@ export default function Review() {
                       marginBottom: 4,
                       display: "flex",
                       alignItems: "center",
+                      justifyContent: "space-between",
                       gap: 6,
                     }}>
-                      {humanizeKey(key)}
-                      <span style={{
-                        fontSize: "0.6rem",
-                        background: "var(--accent-glow)",
-                        color: "var(--accent)",
-                        padding: "1px 7px",
-                        borderRadius: "var(--radius-full)",
-                        fontWeight: 700,
-                      }}>
-                        NEW
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>{humanizeKey(key)}</span>
+                        <span style={{
+                          fontSize: "0.6rem",
+                          background: "var(--accent-glow)",
+                          color: "var(--accent)",
+                          padding: "1px 7px",
+                          borderRadius: "var(--radius-full)",
+                          fontWeight: 700,
+                        }}>
+                          NEW
+                        </span>
+                      </div>
+                      {platform && (
+                        <span style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          color: platform.color,
+                          background: platform.bg,
+                          border: `1px solid ${platform.borderColor}`,
+                          padding: "1px 7px",
+                          borderRadius: "6px",
+                          fontSize: "0.68rem",
+                          fontWeight: 700,
+                          textTransform: "none",
+                        }}>
+                          <i className={platform.icon} /> {platform.name}
+                        </span>
+                      )}
                     </div>
                     <input
                       value={field.value}
@@ -447,10 +568,17 @@ function RepeatedList<T>({
     <section className="field-group">
       <h2 className="group-title">{title}</h2>
       {items.map((item, i) => (
-        <div className="repeated-row" key={i}>
-          <ConfidenceDot level={level(item)} />
+        <div className="repeated-row" key={i} style={{ alignItems: "flex-start" }}>
+          <div style={{ paddingTop: "10px" }}>
+            <ConfidenceDot level={level(item)} />
+          </div>
           {render(item, i)}
-          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${singular}`}>
+          <button
+            className="btn-icon"
+            onClick={() => onRemove(i)}
+            aria-label={`Remove ${singular}`}
+            style={{ marginTop: "6px" }}
+          >
             <i className="fa-solid fa-xmark"></i>
           </button>
         </div>

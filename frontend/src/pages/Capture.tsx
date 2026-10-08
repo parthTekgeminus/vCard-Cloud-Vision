@@ -383,17 +383,21 @@ export default function Capture() {
         </AnimatePresence>
 
         {/* Header */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" }}>
-          <button
-            type="button"
-            onClick={() => navigate("/", { replace: true })}
-            style={{ background: "none", border: "none", color: "var(--text-secondary, #6b7280)", cursor: "pointer", fontSize: "14px", display: "flex", alignItems: "center", gap: "6px", fontWeight: 600 }}
-          >
-            <i className="fa-solid fa-arrow-left" /> Back
-          </button>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(124, 58, 237, 0.1)", color: "#7c3aed", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700 }}>
-            <i className="fa-solid fa-circle-check" />
-            {lastQueuedCard.count === 1 ? "Single-Sided Queued" : "Double-Sided Queued"}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "start", gap: "45px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" }}>
+            <button
+              type="button"
+              onClick={() => navigate("/", { replace: true })}
+              style={{ background: "none", border: "none", color: "var(--text-secondary, #6b7280)", cursor: "pointer", fontSize: "14px", display: "flex", alignItems: "center", gap: "6px", fontWeight: 600 }}
+            >
+              <i className="fa-solid fa-arrow-left" /> Back
+            </button>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-start", marginBottom: "20px" }}>
+            <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px", background: "rgba(124, 58, 237, 0.1)", color: "#7c3aed", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700 }}>
+              <i className="fa-solid fa-circle-check" />
+              {lastQueuedCard.count === 1 ? "Single-Sided Queued" : "Double-Sided Queued"}
+            </div>
           </div>
         </div>
 
@@ -428,7 +432,7 @@ export default function Capture() {
               : "Upload another business card from your files or finish scanning."}
           </p>
 
-          <div style={{ display: "flex", flexDirection: "column"}}>
+          <div style={{ display: "flex", flexDirection: "column" }}>
             {sourceMode === "camera" ? (
               <button
                 type="button"
@@ -506,8 +510,8 @@ export default function Capture() {
           </div>
         </motion.div>
 
-        <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />
-        <input type="file" accept="image/*,image/heic,image/heif" multiple ref={uploadInputRef} onChange={handleUploadChange} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />
+        <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0, pointerEvents: "none" }} />
+        <input type="file" accept="image/*,image/heic,image/heif" multiple ref={uploadInputRef} onChange={handleUploadChange} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0, pointerEvents: "none" }} />
       </div>
     );
   }
@@ -575,8 +579,8 @@ export default function Capture() {
             {photos.length === 0
               ? "Tap anywhere or press the shutter to capture"
               : photos.length === 1
-              ? "Front saved — tap to snap the back side"
-              : "2/2 captured — tap ✓ to submit"}
+                ? "Front saved — tap to snap the back side"
+                : "2/2 captured — tap ✓ to submit"}
           </div>
         )}
       </div>
@@ -739,7 +743,7 @@ export default function Capture() {
       </AnimatePresence>
 
       {/* Hidden fallback input */}
-      <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0 }} />
+      <input type="file" accept="image/*,image/heic,image/heif" capture="environment" ref={cameraInputRef} onChange={handleFallbackCameraCapture} style={{ position: "fixed", top: "-1000px", left: "-1000px", opacity: 0, pointerEvents: "none" }} />
     </div>
   );
 }

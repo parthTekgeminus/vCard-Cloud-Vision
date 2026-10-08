@@ -2,9 +2,25 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { getContact, updateContact, deleteContact } from "../api";
 import type { Contact, ConfidenceLevel, ExtraField } from "../types";
+import { validateCompanyName, validatePhoneNumber, validateEmail, validateWebsite } from "../utils/validators";
+import { detectSocialPlatform } from "../utils/social";
+
+/** Deduplicates phone numbers by normalized sequence or national 10-digit number. */
+function deduplicatePhones<T extends { raw: string; normalized?: string | null }>(phones: T[]): T[] {
+  const seen = new Set<string>();
+  return (phones || []).filter((p) => {
+    const digits = p.raw ? p.raw.replace(/\D/g, "") : "";
+    const key = p.normalized || (digits.length >= 10 ? digits.slice(-10) : digits || p.raw?.trim());
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 /** Human-readable labels for extra field keys. */
 const EXTRA_FIELD_LABELS: Record<string, string> = {
+  social_media: "Social Media",
   qualifications: "Qualifications",
   blood_group: "Blood Group",
   business_description: "Business Description",
@@ -49,6 +65,7 @@ export default function ContactEdit() {
   const [isEditing, setIsEditing] = useState<boolean>(isInitialEdit);
 
   const [contact, setContact] = useState<Contact | null>(null);
+  const [originalContact, setOriginalContact] = useState<Contact | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,17 +77,25 @@ export default function ContactEdit() {
   const [showAddField, setShowAddField] = useState(false);
 
   useEffect(() => {
-    setIsEditing(searchParams.get("mode") === "edit");
+    const editMode = searchParams.get("mode") === "edit";
+    setIsEditing(editMode);
+    if (!editMode && originalContact) {
+      setContact(JSON.parse(JSON.stringify(originalContact)));
+      setError(null);
+    }
   }, [searchParams]);
 
   useEffect(() => {
     if (!contactId) return;
     getContact(contactId)
       .then((c) => {
-        setContact({
+        const prepared: Contact = {
           ...c,
+          phones: deduplicatePhones(c.phones || []),
           extra_fields: c.extra_fields || {},
-        });
+        };
+        setContact(prepared);
+        setOriginalContact(JSON.parse(JSON.stringify(prepared)));
       })
       .catch(() => setError("Contact not found"));
   }, [contactId]);
@@ -136,18 +161,48 @@ export default function ContactEdit() {
 
   async function onSave() {
     if (!contactId || !contact) return;
+
+    // Validate Company, Phone, Email, and Website fields
+    const compErr = validateCompanyName(contact.organization?.name);
+    const phErrors = (contact.phones || []).map((p) => validatePhoneNumber(p.raw));
+    const emErrors = (contact.emails || []).map((e) => validateEmail(e.value));
+    const webErrors = (contact.websites || []).map((w) => validateWebsite(w.raw));
+
+    if (
+      compErr ||
+      phErrors.some((err) => err !== null) ||
+      emErrors.some((err) => err !== null) ||
+      webErrors.some((err) => err !== null)
+    ) {
+      setError("Please fix the validation errors before saving.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
+      const dedupedPhones = deduplicatePhones(contact.phones || []);
+      const cleanedPhones = dedupedPhones.filter((p) => p && p.raw && p.raw.trim());
+      const cleanedEmails = (contact.emails || []).filter((e) => e && e.value && e.value.trim());
+      const cleanedWebsites = (contact.websites || []).filter((w) => w && w.raw && w.raw.trim());
+
       await updateContact(contactId, {
         person: contact.person,
         organization: contact.organization,
-        phones: contact.phones,
-        emails: contact.emails,
-        websites: contact.websites,
+        phones: cleanedPhones,
+        emails: cleanedEmails,
+        websites: cleanedWebsites,
         addresses: contact.addresses,
         extra_fields: contact.extra_fields || {},
       });
+      const updatedContact: Contact = {
+        ...contact,
+        phones: cleanedPhones,
+        emails: cleanedEmails,
+        websites: cleanedWebsites,
+      };
+      setContact(updatedContact);
+      setOriginalContact(JSON.parse(JSON.stringify(updatedContact)));
       setSaved(true);
       setIsEditing(false);
       setSearchParams({});
@@ -157,6 +212,15 @@ export default function ContactEdit() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleCancelEdit() {
+    if (originalContact) {
+      setContact(JSON.parse(JSON.stringify(originalContact)));
+    }
+    setError(null);
+    setIsEditing(false);
+    setSearchParams({});
   }
 
   async function onDelete() {
@@ -362,6 +426,7 @@ export default function ContactEdit() {
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 {contact.websites.map((w, i) => {
                   const url = w.normalized || (w.raw.startsWith("http") ? w.raw : `https://${w.raw}`);
+                  const platform = detectSocialPlatform(w.raw);
                   return (
                     <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                       <a
@@ -370,8 +435,15 @@ export default function ContactEdit() {
                         rel="noreferrer"
                         style={{ color: "#2563eb", fontWeight: 600, fontSize: "0.95rem", textDecoration: "none", display: "flex", alignItems: "center", gap: "10px" }}
                       >
-                        <i className="fa-solid fa-globe" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
-                        {w.raw}
+                        {platform ? (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: platform.color, background: platform.bg, border: `1px solid ${platform.borderColor}`, padding: "2px 8px", borderRadius: "8px", fontSize: "0.82rem", fontWeight: 700 }}>
+                            <i className={platform.icon} style={{ fontSize: "0.95rem" }} />
+                            {platform.name}
+                          </span>
+                        ) : (
+                          <i className="fa-solid fa-globe" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
+                        )}
+                        <span>{w.raw}</span>
                       </a>
                       <i className="fa-solid fa-arrow-up-right-from-square" style={{ color: "var(--text-tertiary, #9ca3af)", fontSize: "0.8rem" }} />
                     </div>
@@ -440,10 +512,16 @@ export default function ContactEdit() {
                 {extraFieldKeys.map((key) => {
                   const field = contact.extra_fields?.[key];
                   if (!field || !field.value) return null;
+                  const platform = detectSocialPlatform(field.value);
                   return (
                     <div key={key} style={{ background: "var(--bg-secondary, #f9fafb)", borderRadius: "12px", padding: "10px 14px", border: "1px solid var(--border-color, #f3f4f6)" }}>
-                      <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "2px" }}>
-                        {humanizeKey(key)}
+                      <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary, #6b7280)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "4px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                        <span>{humanizeKey(key)}</span>
+                        {platform && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: platform.color, background: platform.bg, border: `1px solid ${platform.borderColor}`, padding: "1px 6px", borderRadius: "6px", fontSize: "0.68rem", fontWeight: 700, textTransform: "none" }}>
+                            <i className={platform.icon} /> {platform.name}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text-primary, #111827)", wordBreak: "break-word" }}>
                         {field.value}
@@ -498,10 +576,7 @@ export default function ContactEdit() {
         <div>
           <button
             className="btn btn-ghost btn-sm"
-            onClick={() => {
-              setIsEditing(false);
-              setSearchParams({});
-            }}
+            onClick={handleCancelEdit}
           >
             <i className="fa-solid fa-arrow-left" /> Cancel Edit
           </button>
@@ -604,10 +679,22 @@ export default function ContactEdit() {
           </span>
           <input
             value={contact.organization?.name ?? ""}
-            onChange={(e) =>
-              update("organization", { ...contact.organization, name: e.target.value, source: "user" })
+            onChange={(e) => {
+              update("organization", { ...contact.organization, name: e.target.value, source: "user" });
+              if (error) setError(null);
+            }}
+            placeholder="e.g. Acme Corporation"
+            style={
+              validateCompanyName(contact.organization?.name)
+                ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" }
+                : undefined
             }
           />
+          {validateCompanyName(contact.organization?.name) && (
+            <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+              <i className="fa-solid fa-circle-exclamation" /> {validateCompanyName(contact.organization?.name)}
+            </span>
+          )}
         </label>
 
         <label>
@@ -624,16 +711,29 @@ export default function ContactEdit() {
       <RepeatedList
         title="Phone numbers"
         items={contact.phones || []}
-        render={(item, i) => (
-          <input
-            value={item.raw}
-            onChange={(e) => {
-              const next = [...contact.phones];
-              next[i] = { ...item, raw: e.target.value, source: "user" };
-              update("phones", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const pError = validatePhoneNumber(item.raw);
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              <input
+                value={item.raw}
+                onChange={(e) => {
+                  const next = [...contact.phones];
+                  next[i] = { ...item, raw: e.target.value, source: "user" };
+                  update("phones", next);
+                  if (error) setError(null);
+                }}
+                placeholder="e.g. +1 555 123 4567"
+                style={pError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+              />
+              {pError && (
+                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+                  <i className="fa-solid fa-circle-exclamation" /> {pError}
+                </span>
+              )}
+            </div>
+          );
+        }}
         level={(item) => item.level || "high"}
         onRemove={(i) => update("phones", contact.phones.filter((_, idx) => idx !== i))}
         onAdd={() =>
@@ -647,16 +747,29 @@ export default function ContactEdit() {
       <RepeatedList
         title="Emails"
         items={contact.emails || []}
-        render={(item, i) => (
-          <input
-            value={item.value}
-            onChange={(e) => {
-              const next = [...contact.emails];
-              next[i] = { ...item, value: e.target.value, source: "user" };
-              update("emails", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const eError = validateEmail(item.value);
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              <input
+                value={item.value}
+                onChange={(e) => {
+                  const next = [...contact.emails];
+                  next[i] = { ...item, value: e.target.value, source: "user" };
+                  update("emails", next);
+                  if (error) setError(null);
+                }}
+                placeholder="e.g. alex@company.com"
+                style={eError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+              />
+              {eError && (
+                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+                  <i className="fa-solid fa-circle-exclamation" /> {eError}
+                </span>
+              )}
+            </div>
+          );
+        }}
         level={(item) => item.level || "high"}
         onRemove={(i) => update("emails", contact.emails.filter((_, idx) => idx !== i))}
         onAdd={() =>
@@ -670,16 +783,35 @@ export default function ContactEdit() {
       <RepeatedList
         title="Websites"
         items={contact.websites || []}
-        render={(item, i) => (
-          <input
-            value={item.raw}
-            onChange={(e) => {
-              const next = [...contact.websites];
-              next[i] = { ...item, raw: e.target.value, source: "user" };
-              update("websites", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const wError = validateWebsite(item.raw);
+          const platform = detectSocialPlatform(item.raw);
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              {platform && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: platform.color, background: platform.bg, border: `1px solid ${platform.borderColor}`, padding: "2px 8px", borderRadius: "6px", fontSize: "0.74rem", fontWeight: 700, marginBottom: "4px", alignSelf: "flex-start" }}>
+                  <i className={platform.icon} /> {platform.name}
+                </div>
+              )}
+              <input
+                value={item.raw}
+                onChange={(e) => {
+                  const next = [...contact.websites];
+                  next[i] = { ...item, raw: e.target.value, source: "user" };
+                  update("websites", next);
+                  if (error) setError(null);
+                }}
+                placeholder="e.g. https://company.com or social link"
+                style={wError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+              />
+              {wError && (
+                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+                  <i className="fa-solid fa-circle-exclamation" /> {wError}
+                </span>
+              )}
+            </div>
+          );
+        }}
         level={(item) => item.level || "high"}
         onRemove={(i) => update("websites", contact.websites.filter((_, idx) => idx !== i))}
         onAdd={() =>
@@ -753,15 +885,21 @@ export default function ContactEdit() {
             marginBottom: "12px"
           }}>
             <input
-              placeholder="Field name (e.g. Qualifications, LinkedIn, Tagline)"
+              placeholder="Field name (e.g. Social Media, Qualifications, Tagline)"
               value={newFieldKey}
               onChange={(e) => setNewFieldKey(e.target.value)}
             />
             <input
-              placeholder="Field value"
+              placeholder="Field value (e.g. https://instagram.com/bizscan)"
               value={newFieldValue}
               onChange={(e) => setNewFieldValue(e.target.value)}
             />
+            {detectSocialPlatform(newFieldValue) && (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.78rem", fontWeight: 700, color: detectSocialPlatform(newFieldValue)!.color }}>
+                <i className={detectSocialPlatform(newFieldValue)!.icon} />
+                Detected Platform: {detectSocialPlatform(newFieldValue)!.name}
+              </div>
+            )}
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -778,6 +916,7 @@ export default function ContactEdit() {
           extraFieldKeys.map((key) => {
             const field = contact.extra_fields?.[key];
             if (!field) return null;
+            const platform = detectSocialPlatform(field.value);
             return (
               <div key={key} className="repeated-row">
                 <ConfidenceDot level={field.level || "high"} />
@@ -791,9 +930,27 @@ export default function ContactEdit() {
                     marginBottom: 4,
                     display: "flex",
                     alignItems: "center",
+                    justifyContent: "space-between",
                     gap: 6,
                   }}>
-                    {humanizeKey(key)}
+                    <span>{humanizeKey(key)}</span>
+                    {platform && (
+                      <span style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        color: platform.color,
+                        background: platform.bg,
+                        border: `1px solid ${platform.borderColor}`,
+                        padding: "1px 7px",
+                        borderRadius: "6px",
+                        fontSize: "0.68rem",
+                        fontWeight: 700,
+                        textTransform: "none",
+                      }}>
+                        <i className={platform.icon} /> {platform.name}
+                      </span>
+                    )}
                   </div>
                   <input
                     value={field.value ?? ""}
@@ -819,7 +976,24 @@ export default function ContactEdit() {
         )}
       </section>
 
-      {error && <p className="error-text">{error}</p>}
+      {error && (
+        <div style={{
+          background: "#fef2f2",
+          border: "1px solid #fecaca",
+          borderRadius: "12px",
+          padding: "10px 14px",
+          color: "#991b1b",
+          fontSize: "0.85rem",
+          fontWeight: 600,
+          marginTop: "16px",
+          display: "flex",
+          alignItems: "center",
+          gap: "8px"
+        }}>
+          <i className="fa-solid fa-circle-exclamation" />
+          <span>{error}</span>
+        </div>
+      )}
 
       <button className="btn btn-primary btn-wide" onClick={onSave} disabled={saving} style={{ marginTop: "24px" }}>
         {saving ? "Saving…" : "Save Changes"}
@@ -851,10 +1025,17 @@ function RepeatedList<T>({
     <section className="field-group">
       <h2 className="group-title">{title}</h2>
       {items.map((item, i) => (
-        <div className="repeated-row" key={i}>
-          <ConfidenceDot level={level(item)} />
+        <div className="repeated-row" key={i} style={{ alignItems: "flex-start" }}>
+          <div style={{ paddingTop: "10px" }}>
+            <ConfidenceDot level={level(item)} />
+          </div>
           {render(item, i)}
-          <button className="btn-icon" onClick={() => onRemove(i)} aria-label={`Remove ${singular}`}>
+          <button
+            className="btn-icon"
+            onClick={() => onRemove(i)}
+            aria-label={`Remove ${singular}`}
+            style={{ marginTop: "6px" }}
+          >
             <i className="fa-solid fa-xmark" />
           </button>
         </div>

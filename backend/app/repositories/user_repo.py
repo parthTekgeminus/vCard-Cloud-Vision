@@ -1,3 +1,4 @@
+from bson import ObjectId
 from typing import Optional, Dict, Any
 from app.db.database import _get_db, get_deleted_db
 from app.db.identity import USER_ID, from_mongo
@@ -25,7 +26,10 @@ async def create_user(user_data: dict) -> dict:
 
 async def get_user_by_id(user_id: str) -> Optional[dict]:
     db = _get_db()
-    return from_mongo(await db.users.find_one({"_id": user_id}), USER_ID)
+    queries = [{"_id": user_id}, {"id": user_id}]
+    if ObjectId.is_valid(user_id):
+        queries.append({"_id": ObjectId(user_id)})    
+    return from_mongo(await db.users.find_one({"$or": queries}), USER_ID)
 
 
 async def get_user_by_phone(phone: str) -> Optional[dict]:
@@ -60,7 +64,7 @@ async def find_or_create_user_by_phone(phone: str, full_name: Optional[str] = No
     new_user = {
         "_id": user_id,
         "phone": clean_phone,
-        "full_name": full_name or f"User {clean_phone[-4:]}",
+        "full_name": full_name or None,
         "is_active": True,
         "is_verified": True,
         "created_at": datetime.now(timezone.utc).isoformat(),

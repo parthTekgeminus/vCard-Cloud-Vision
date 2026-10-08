@@ -37,8 +37,15 @@ def from_mongo(doc: Optional[dict], field: str) -> Optional[dict]:
     if doc is None:
         return None
     out = dict(doc)
-    if "_id" in out:
-        out[field] = out.pop("_id")
+    raw_id = out.pop("_id", None)
+
+    # Preserve existing public id (UUID) if present; otherwise use stringified _id
+    if field not in out or not out[field]:
+        if raw_id is not None:
+            out[field] = str(raw_id)
+    else:
+        out[field] = str(out[field])
+
     return out
 
 

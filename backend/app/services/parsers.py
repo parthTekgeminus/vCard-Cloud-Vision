@@ -152,18 +152,26 @@ def _try_parse_phone(
             normalized = phonenumbers.format_number(
                 parsed, phonenumbers.PhoneNumberFormat.E164
             )
-            if normalized not in seen:
-                seen.add(normalized)
-                found.append(
-                    Phone(
-                        raw=raw.strip(),
-                        normalized=normalized,
-                        confidence=confidence,
-                        level=confidence_level(confidence),
-                        source="deterministic",
-                    )
+            clean_digits = re.sub(r"\D", "", normalized)
+            last10 = clean_digits[-10:] if len(clean_digits) >= 10 else clean_digits
+            raw_digits = re.sub(r"\D", "", raw)
+            raw_last10 = raw_digits[-10:] if len(raw_digits) >= 10 else raw_digits
+
+            keys = {k for k in (normalized, clean_digits, last10, raw_digits, raw_last10) if k}
+            if any(k in seen for k in keys):
+                return True  # Already captured without duplicating
+
+            seen.update(keys)
+            found.append(
+                Phone(
+                    raw=raw.strip(),
+                    normalized=normalized,
+                    confidence=confidence,
+                    level=confidence_level(confidence),
+                    source="deterministic",
                 )
-                return True
+            )
+            return True
     except phonenumbers.NumberParseException:
         pass
     return False

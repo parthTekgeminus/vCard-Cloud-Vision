@@ -19,6 +19,7 @@ from app.services.ai_usage import (
     read_token_usage,
     track_ai_call,
 )
+from app.services.gemini_status import record_gemini_success, record_gemini_failure
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +207,7 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
                 contents=[img, _VALIDATION_PROMPT],
                 config=config,
             )
+            record_gemini_success()
             call.set_tokens(*read_token_usage(response))
             try:
                 return _parse_validation_response(response.text.strip())
@@ -218,14 +220,16 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
 
     except Exception as exc:
         logger.warning("Gemini async visual validation error (falling back to lenient pass): %s", exc)
+        record_gemini_failure(f"Validation async error: {exc}")
         return {
             "valid": True,
             "is_card": True,
             "card_count": 1,
             "quality_ok": True,
-            "validation_status": "valid_single_card",
+            "validation_status": "lenient_fallback",
+            "degraded": True,
             "error_code": None,
-            "message": "Valid card detected.",
+            "message": "Valid card detected (visual validator operating in degraded mode).",
         }
 
 
@@ -251,6 +255,7 @@ def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
                 contents=[img, _VALIDATION_PROMPT],
                 config=config,
             )
+            record_gemini_success()
             call.set_tokens(*read_token_usage(response))
             try:
                 return _parse_validation_response(response.text.strip())
@@ -260,14 +265,16 @@ def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
 
     except Exception as exc:
         logger.warning("Gemini visual validation error (falling back to lenient pass): %s", exc)
+        record_gemini_failure(f"Validation sync error: {exc}")
         return {
             "valid": True,
             "is_card": True,
             "card_count": 1,
             "quality_ok": True,
-            "validation_status": "valid_single_card",
+            "validation_status": "lenient_fallback",
+            "degraded": True,
             "error_code": None,
-            "message": "Valid card detected.",
+            "message": "Valid card detected (visual validator operating in degraded mode).",
         }
 
 
