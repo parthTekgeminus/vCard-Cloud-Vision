@@ -10,6 +10,14 @@ from app.schemas.user import (
     AuthResponse,
     UserResponse,
     UserUpdate,
+    CommunityExchangeRequest,
+    CommunityExchangeResponse,
+)
+from app.services.community_bridge import (
+    CommunityBridgeAuthError,
+    CommunityBridgeConfigError,
+    CommunityBridgeInactiveUserError,
+    exchange_community_assertion,
 )
 from app.services.otp_service import generate_and_send_otp, verify_user_otp
 from app.api.dependencies import get_current_active_user
@@ -124,6 +132,31 @@ async def verify_otp(body: VerifyOtpRequest, response: Response, request: Reques
         user=user_resp,
         is_new_user=is_new_user,
     )
+
+
+@router.post("/community/exchange", response_model=CommunityExchangeResponse)
+async def community_exchange(body: CommunityExchangeRequest) -> Any:
+    """
+    Exchanges a short-lived CommunityGenAI HS256 bridge assertion for a
+    15-minute BizScan access token.
+    """
+    try:
+        return await exchange_community_assertion(body.assertion)
+    except CommunityBridgeConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except CommunityBridgeInactiveUserError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except CommunityBridgeAuthError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get("/me", response_model=UserResponse)

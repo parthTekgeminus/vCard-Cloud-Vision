@@ -4,6 +4,7 @@ Combines Gemini multimodal visual inspection (detecting multi-card frames, non-c
 with post-OCR content heuristics.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -33,7 +34,13 @@ _genai_client = None
 def get_genai_client() -> genai.Client:
     global _genai_client
     if _genai_client is None:
-        _genai_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        _genai_client = genai.Client(
+            api_key=settings.GEMINI_API_KEY,
+            http_options=types.HttpOptions(
+                timeout=int(settings.GEMINI_TIMEOUT_SECONDS * 1000),
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
     return _genai_client
 
 
@@ -202,10 +209,13 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
         with track_ai_call(
             PROVIDER_GEMINI, "card_validation", model=model_name
         ) as call:
-            response = await client.aio.models.generate_content(
-                model=model_name,
-                contents=[img, _VALIDATION_PROMPT],
-                config=config,
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=model_name,
+                    contents=[img, _VALIDATION_PROMPT],
+                    config=config,
+                ),
+                timeout=settings.GEMINI_TIMEOUT_SECONDS,
             )
             record_gemini_success()
             call.set_tokens(*read_token_usage(response))

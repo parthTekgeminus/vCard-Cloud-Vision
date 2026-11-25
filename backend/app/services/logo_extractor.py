@@ -29,7 +29,13 @@ _genai_client = None
 def get_genai_client() -> genai.Client:
     global _genai_client
     if _genai_client is None:
-        _genai_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        _genai_client = genai.Client(
+            api_key=settings.GEMINI_API_KEY,
+            http_options=types.HttpOptions(
+                timeout=int(settings.GEMINI_TIMEOUT_SECONDS * 1000),
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
     return _genai_client
 
 
@@ -170,10 +176,13 @@ async def extract_logo_from_image_async(
         with track_ai_call(
             PROVIDER_GEMINI, "logo_bbox", model=settings.GEMINI_LOGO_MODEL
         ) as call:
-            response = await client.aio.models.generate_content(
-                model=settings.GEMINI_LOGO_MODEL,
-                contents=[discovery_img, _LOGO_PROMPT],
-                config=config,
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=settings.GEMINI_LOGO_MODEL,
+                    contents=[discovery_img, _LOGO_PROMPT],
+                    config=config,
+                ),
+                timeout=settings.GEMINI_TIMEOUT_SECONDS,
             )
             record_gemini_success()
             call.set_tokens(*read_token_usage(response))
