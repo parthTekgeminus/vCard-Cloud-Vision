@@ -50,3 +50,13 @@ class AuthResponse(BaseModel):
 
 class TokenPayload(BaseModel):
     sub: Optional[str] = None
+
+
+class CommunityExchangeRequest(BaseModel):
+    assertion: str
+
+
+class CommunityExchangeResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int = 900

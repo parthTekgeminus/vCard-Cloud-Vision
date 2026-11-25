@@ -19,7 +19,7 @@ from app.services.validation import validate_is_card, validate_card_image, valid
 from app.repositories import job_repo, contact_repo
 from app.services.vision_ocr import extract_text_from_image
 from app.services.logo_extractor import extract_logo_base64
-from app.services.storage_service import upload_card_image
+from app.services.storage_service import get_card_image_bytes, upload_card_image
 from app.api.dependencies import get_current_active_user
 import base64
 import io
@@ -55,6 +55,11 @@ def _normalize_exif_sync(data: bytes, filename: str = "") -> bytes:
     """Synchronous EXIF orientation normalizer to be run in a worker thread."""
     try:
         with PIL.Image.open(io.BytesIO(data)) as img:
+            # Canvas captures/optimized uploads carry no EXIF. Preserve their
+            # bytes instead of re-encoding every already-upright JPEG at the
+            # encoder's default quality.
+            if not img.getexif():
+                return data
             img_exif = PIL.ImageOps.exif_transpose(img)
             if img_exif is not img:
                 out = io.BytesIO()
@@ -237,7 +242,7 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             "websites": [w.raw for w in deterministic["websites"]],
         }
 
-        from app.services.logo_extractor import extract_logo_from_image
+        from app.services.logo_extractor import extract_logo_from_image_async
 
         async def run_llm_extraction():
             return await asyncio.to_thread(extract_ambiguous, combined_text, known_values)
@@ -247,8 +252,7 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
                 return {}
             try:
                 # company_name is not strictly needed by the current Gemini prompt, so we can run concurrently
-                return await asyncio.to_thread(
-                    extract_logo_from_image,
+                return await extract_logo_from_image_async(
                     images[0],
                     storage_uri=job_dict["job_id"],
                     text_boxes=front_fields_bboxes,
@@ -316,28 +320,38 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         # ── Step 6: Build Draft Contact ──
         timer.step_start("Build Draft Contact")
 
-        front_image_url = None
-        front_image_storage_key = None
-        back_image_url = None
-        back_image_storage_key = None
+        # Draft creation already persisted these exact, EXIF-normalized bytes.
+        # Preserve their references instead of uploading the same photos again.
+        source = (job_dict.get("draft_contact") or {}).get("source") or {}
+        front_image_url = source.get("front_image_url")
+        front_image_storage_key = source.get("front_image_storage_key")
+        back_image_url = source.get("back_image_url")
+        back_image_storage_key = source.get("back_image_storage_key")
 
-        if images:
+        async def persist_missing_image(index: int, side: str):
+            if index >= len(images):
+                return None
+            existing_url = source.get(f"{side}_image_url")
+            existing_key = source.get(f"{side}_image_storage_key")
+            if existing_url and existing_key:
+                return None
             try:
-                res = upload_card_image(
-                    images[0], job_dict["job_id"], side="front")
-                front_image_url = res["front_image_url"]
-                front_image_storage_key = res["front_image_storage_key"]
-            except Exception as e:
-                logger.error(f"Failed to upload front image: {e}")
+                return await asyncio.to_thread(
+                    upload_card_image, images[index], job_id, side=side)
+            except Exception as exc:
+                logger.error("Failed to persist %s card image: %s", side, exc)
+                return None
 
-            if len(images) > 1:
-                try:
-                    res = upload_card_image(
-                        images[1], job_dict["job_id"], side="back")
-                    back_image_url = res["back_image_url"]
-                    back_image_storage_key = res["back_image_storage_key"]
-                except Exception as e:
-                    logger.error(f"Failed to upload back image: {e}")
+        front_saved, back_saved = await asyncio.gather(
+            persist_missing_image(0, "front"),
+            persist_missing_image(1, "back"),
+        )
+        if front_saved:
+            front_image_url = front_saved.get("front_image_url")
+            front_image_storage_key = front_saved.get("front_image_storage_key")
+        if back_saved:
+            back_image_url = back_saved.get("back_image_url")
+            back_image_storage_key = back_saved.get("back_image_storage_key")
 
         from app.schemas.contact import Source
         # Deduplicate phones before building draft contact
@@ -539,27 +553,20 @@ async def start_job_scan(
     if job["status"] not in ("draft", "uploaded"):
         raise HTTPException(400, "Job has already been started")
 
-    # Download images from S3 to pass to background task
-    images = []
-    source = job.get("draft_contact", {}).get("source", {})
-
-    async def fetch_image(url):
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(url)
-            if resp.status_code == 200:
-                return resp.content
-        return None
-
-    if source.get("front_image_url"):
-        img = await fetch_image(source["front_image_url"])
-        if img:
-            images.append(img)
-    if source.get("back_image_url"):
-        img = await fetch_image(source["back_image_url"])
-        if img:
-            images.append(img)
-
-    if not images:
+    # Prefer the durable key: upload_card_image has already cached it locally.
+    # Load both sides concurrently, preserving their order and side identity.
+    source = (job.get("draft_contact") or {}).get("source") or {}
+    front_ref = source.get("front_image_storage_key") or source.get("front_image_url")
+    back_ref = source.get("back_image_storage_key") or source.get("back_image_url")
+    if not front_ref:
+        raise HTTPException(400, "Could not fetch images from storage")
+    refs = [front_ref] + ([back_ref] if back_ref else [])
+    try:
+        images = await asyncio.gather(*(get_card_image_bytes(ref) for ref in refs))
+    except Exception as exc:
+        logger.warning("Could not load stored card photos for job %s: %s", job_id, exc)
+        raise HTTPException(502, "Could not load the card photos. Please try again.") from exc
+    if any(not image for image in images):
         raise HTTPException(400, "Could not fetch images from storage")
 
     await job_repo.update_job_status(user_id, job_id, "quality_check")

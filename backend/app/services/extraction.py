@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import threading
 import unicodedata
 from difflib import SequenceMatcher
 from typing import Any, Optional
@@ -160,13 +161,23 @@ class _ExtractionPayload(_StrictModel):
     extra_fields: dict[str, _ExtraValuePayload] = Field(default_factory=dict)
 
 
+_openai_client = None
+_openai_client_lock = threading.Lock()
+
+
 def _client() -> OpenAI:
-    return OpenAI(
-        api_key=settings.GROQ_API_KEY,
-        base_url=settings.GROQ_BASE_URL,
-        timeout=settings.GROQ_TIMEOUT_SECONDS,
-        max_retries=1,
-    )
+    """Reuse the thread-safe HTTP connection pool between field extractions."""
+    global _openai_client
+    if _openai_client is None:
+        with _openai_client_lock:
+            if _openai_client is None:
+                _openai_client = OpenAI(
+                    api_key=settings.GROQ_API_KEY,
+                    base_url=settings.GROQ_BASE_URL,
+                    timeout=settings.GROQ_TIMEOUT_SECONDS,
+                    max_retries=1,
+                )
+    return _openai_client
 
 
 def _sanitize_ocr_text(value: Any) -> str:

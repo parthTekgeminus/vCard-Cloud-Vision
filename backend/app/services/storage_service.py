@@ -1,4 +1,5 @@
 import os
+import asyncio
 import uuid
 import logging
 from typing import Optional
@@ -129,20 +130,28 @@ async def get_card_image_bytes(storage_key_or_url: str) -> bytes:
     elif clean_key.startswith("/uploads/"):
         clean_key = clean_key.replace("/uploads/", "")
 
-    local_bytes = _read_local(clean_key)
+    local_bytes = await asyncio.to_thread(_read_local, clean_key)
     if local_bytes:
         return local_bytes
 
     # 2. Try S3 fetch if key exists
-    client = _get_client()
-    if client and settings.LOGO_BUCKET_NAME and not storage_key_or_url.startswith("http"):
-        try:
-            response = client.get_object(Bucket=settings.LOGO_BUCKET_NAME, Key=storage_key_or_url)
-            data = response["Body"].read()
-            _save_local(storage_key_or_url, data)
+    if not storage_key_or_url.startswith("http"):
+        def read_s3_image():
+            client = _get_client()
+            if not client or not settings.LOGO_BUCKET_NAME:
+                return None
+            try:
+                response = client.get_object(Bucket=settings.LOGO_BUCKET_NAME, Key=storage_key_or_url)
+                data = response["Body"].read()
+                _save_local(storage_key_or_url, data)
+                return data
+            except Exception as exc:
+                logger.warning("Failed to fetch %s from S3: %s", storage_key_or_url, exc)
+                return None
+
+        data = await asyncio.to_thread(read_s3_image)
+        if data:
             return data
-        except Exception as e:
-            logger.warning(f"Failed to fetch {storage_key_or_url} from S3: {e}")
 
     # 3. Try HTTP fetch if it's a remote URL
     if storage_key_or_url.startswith("http://") or storage_key_or_url.startswith("https://"):
@@ -150,7 +159,7 @@ async def get_card_image_bytes(storage_key_or_url: str) -> bytes:
             resp = await http_client.get(storage_key_or_url)
             if resp.status_code == 200:
                 data = resp.content
-                _save_local(clean_key, data)
+                await asyncio.to_thread(_save_local, clean_key, data)
                 return data
             raise RuntimeError(f"HTTP fetch failed for {storage_key_or_url}: status {resp.status_code}")
 

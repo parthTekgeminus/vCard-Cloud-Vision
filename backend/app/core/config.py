@@ -1,7 +1,7 @@
 import os
 from typing import Optional
 from dotenv import load_dotenv
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Automatically load environment variables from backend/.env with override=True
 _env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
@@ -124,6 +124,8 @@ class Settings(BaseModel):
             "MAX_OCR_CHARS": int(values.get("MAX_OCR_CHARS", os.environ.get("MAX_OCR_CHARS", "12000"))),
             "GEMINI_API_KEY": values.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY")),
             "GEMINI_LOGO_MODEL": values.get("GEMINI_LOGO_MODEL", os.environ.get("GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")),
+            "GEMINI_TIMEOUT_SECONDS": float(values.get("GEMINI_TIMEOUT_SECONDS", os.environ.get("GEMINI_TIMEOUT_SECONDS", "20"))),
+            "VISION_TIMEOUT_SECONDS": float(values.get("VISION_TIMEOUT_SECONDS", os.environ.get("VISION_TIMEOUT_SECONDS", "20"))),
             "GOOGLE_APPLICATION_CREDENTIALS": values.get("GOOGLE_APPLICATION_CREDENTIALS", os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")),
             "AWS_REGION": values.get("AWS_REGION", os.environ.get("AWS_REGION", "ap-south-1")),
             "LOGO_BUCKET_NAME": values.get("LOGO_BUCKET_NAME", os.environ.get("LOGO_BUCKET_NAME", "")),
@@ -133,11 +135,19 @@ class Settings(BaseModel):
             "INNGEST_APP_ID": values.get("INNGEST_APP_ID", os.environ.get("INNGEST_APP_ID", "bizscan")),
             "INNGEST_IS_PRODUCTION": bool(values.get("INNGEST_IS_PRODUCTION", os.environ.get("INNGEST_IS_PRODUCTION", "false").lower() == "true")),
             "INNGEST_CONCURRENCY_LIMIT": int(values.get("INNGEST_CONCURRENCY_LIMIT", os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))),
+            "CORS_ALLOWED_ORIGINS": values.get("CORS_ALLOWED_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")),
         }
         event_key = values.get("INNGEST_EVENT_KEY", os.environ.get("INNGEST_EVENT_KEY"))
         data["INNGEST_EVENT_KEY"] = event_key.strip() if event_key and not event_key.strip().startswith("#") else None
         signing_key = values.get("INNGEST_SIGNING_KEY", os.environ.get("INNGEST_SIGNING_KEY"))
         data["INNGEST_SIGNING_KEY"] = signing_key.strip() if signing_key and not signing_key.strip().startswith("#") else None
+        for bridge_key in (
+            "COMMUNITY_BRIDGE_ISSUER",
+            "COMMUNITY_BRIDGE_AUDIENCE",
+            "COMMUNITY_BRIDGE_SECRET",
+        ):
+            raw_val = values.get(bridge_key, os.environ.get(bridge_key))
+            data[bridge_key] = raw_val.strip() if isinstance(raw_val, str) and raw_val.strip() else None
 
         super().__init__(**data)
 
@@ -155,6 +165,10 @@ class Settings(BaseModel):
     GEMINI_API_KEY: Optional[str] = os.environ.get("GEMINI_API_KEY")
     GEMINI_LOGO_MODEL: str = os.environ.get(
         "GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")
+
+    # Bound model/RPC calls so a stalled provider cannot hold a scan indefinitely.
+    GEMINI_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0)
+    VISION_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0)
 
     # Google Cloud Vision (vision_ocr.py — OCR + logo_detection)
     GOOGLE_APPLICATION_CREDENTIALS: Optional[str] = os.environ.get(
@@ -209,16 +223,23 @@ class Settings(BaseModel):
     # empty falls back to the defaults resolved in cors_allowed_origins().
     CORS_ALLOWED_ORIGINS: str = os.environ.get("CORS_ALLOWED_ORIGINS", "")
 
+    # CommunityGenAI -> BizScan short-lived JWT assertion exchange
+    COMMUNITY_BRIDGE_ISSUER: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_ISSUER") or None
+    COMMUNITY_BRIDGE_AUDIENCE: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_AUDIENCE") or None
+    COMMUNITY_BRIDGE_SECRET: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_SECRET") or None
+
 
 settings = Settings()
 
 
-# Origins of the two deployed frontends. The API hostnames are deliberately
+# Origins of the deployed frontends. The API hostnames are deliberately
 # absent: an origin here is a page making requests, and nothing is served from
 # the API hosts.
 _FRONTEND_ORIGINS = (
     "https://bizscan.jsgbiznetwork.com",
     "https://bizscan-test.jsgbiznetwork.com",
+    "https://test.jsgbiznetwork.com",
+    "https://jsgbiznetwork.com",
 )
 
 _LOCAL_DEV_ORIGINS = (

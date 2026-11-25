@@ -1,10 +1,24 @@
 import logging
 import unicodedata
+import threading
 from google.cloud import vision
 
+from app.core.config import settings
 from app.services.ai_usage import PROVIDER_VISION, track_ai_call
 
 logger = logging.getLogger(__name__)
+_vision_client = None
+_vision_client_lock = threading.Lock()
+
+
+def _get_vision_client():
+    """Share the thread-safe gRPC channel across front/back and later scans."""
+    global _vision_client
+    if _vision_client is None:
+        with _vision_client_lock:
+            if _vision_client is None:
+                _vision_client = vision.ImageAnnotatorClient()
+    return _vision_client
 
 # Comprehensive language hints covering English, South Asian, Middle Eastern,
 # East Asian, European, and Cyrillic scripts.
@@ -40,7 +54,7 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
     Returns a tuple of (full_text, fields_bboxes).
     """
     try:
-        client = vision.ImageAnnotatorClient()
+        client = _get_vision_client()
         image = vision.Image(content=image_bytes)
 
         # Supply language hints so Cloud Vision activates multilingual OCR models
@@ -50,7 +64,6 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
             image=image,
             features=[
                 vision.Feature(type_=vision.Feature.Type.DOCUMENT_TEXT_DETECTION),
-                vision.Feature(type_=vision.Feature.Type.TEXT_DETECTION),
                 vision.Feature(type_=vision.Feature.Type.LOGO_DETECTION),
             ],
             image_context=image_context,
@@ -61,7 +74,8 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
             model="annotate_image",
             units=len(request.features),
         ):
-            response = client.annotate_image(request)
+            response = client.annotate_image(
+                request, timeout=settings.VISION_TIMEOUT_SECONDS, retry=None)
             if response.error.message:
                 raise Exception(f"Vision API error: {response.error.message}")
 

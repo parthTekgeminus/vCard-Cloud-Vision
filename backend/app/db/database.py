@@ -178,6 +178,7 @@ async def init_db() -> None:
         # users.id is the _id: unique by construction, no index required.
         # Legacy index drops are handled by _drop_obsolete_id_indexes above.
         await _db.users.create_index("phone", sparse=True)
+        await _db.users.create_index("community_sub", sparse=True)
         await _db.users.create_index([("phone", 1), ("is_active", 1)])
     except Exception as e:
         logger.warning("users index creation skipped: %s", e)
@@ -189,7 +190,13 @@ async def init_db() -> None:
     except Exception as e:
         logger.warning("otp_challenges index creation skipped: %s", e)
 
-    # 5. AI Usage Indexes (per-user attribution, provider rollups, TTL cleanup)
+    # 5. Community Bridge JTI Indexes (single-use assertion replay protection)
+    try:
+        await _db.community_bridge_jtis.create_index("expires_at", expireAfterSeconds=0)
+    except Exception as e:
+        logger.warning("community_bridge_jtis index creation skipped: %s", e)
+
+    # 6. AI Usage Indexes (per-user attribution, provider rollups, TTL cleanup)
     try:
         await _db.ai_usage.create_index([("ts", -1)])
         await _db.ai_usage.create_index([("user_id", 1), ("ts", -1)])

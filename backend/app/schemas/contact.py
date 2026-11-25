@@ -42,6 +42,8 @@ class Organization(FieldMeta):
     name: Optional[str] = None
     department: Optional[str] = None
     job_title: Optional[str] = None
+    category: Optional[str] = None
+    sub_category: Optional[str] = None
 
 
 class Phone(FieldMeta):
@@ -63,6 +65,8 @@ class Website(FieldMeta):
 class Address(FieldMeta):
     label: Optional[str] = None
     display_lines: List[str] = Field(default_factory=list)
+    street: Optional[str] = None
+    street2: Optional[str] = None
     locality: Optional[str] = None
     region: Optional[str] = None
     postal_code: Optional[str] = None

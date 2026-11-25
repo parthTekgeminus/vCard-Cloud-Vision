@@ -73,6 +73,70 @@ async def find_or_create_user_by_phone(phone: str, full_name: Optional[str] = No
     return from_mongo(new_user, USER_ID), True
 
 
+async def get_user_by_community_sub(sub: str) -> Optional[dict]:
+    db = _get_db()
+    doc = await db.users.find_one({"community_sub": sub})
+    return from_mongo(doc, USER_ID)
+
+
+async def find_or_create_community_user(
+    *,
+    sub: str,
+    phone: Optional[str] = None,
+    full_name: Optional[str] = None,
+) -> tuple[dict, bool]:
+    """
+    Find or provision a BizScan user for CommunityGenAI assertion exchange.
+
+    Looks up by phone first (matching existing WhatsApp OTP accounts), then by
+    community_sub. Links community_sub (and missing full_name) on match without
+    overwriting user-edited names. Returns (user_dict, is_new_user).
+    """
+    db = _get_db()
+    clean_phone = "".join(filter(str.isdigit, phone or ""))
+    existing: Optional[dict] = None
+
+    if clean_phone:
+        existing = await get_user_by_phone(phone.strip() if phone else clean_phone)
+        if existing is None and len(clean_phone) == 10 and clean_phone[0] in "6789":
+            existing = await get_user_by_phone(f"91{clean_phone}")
+
+    if existing is None and sub:
+        existing = await get_user_by_community_sub(sub)
+
+    if existing:
+        patch: dict[str, Any] = {}
+        if sub and not existing.get("community_sub"):
+            patch["community_sub"] = sub
+        if full_name and not existing.get("full_name"):
+            patch["full_name"] = full_name
+        if patch:
+            await db.users.update_one({"_id": existing[USER_ID]}, {"$set": patch})
+            existing.update(patch)
+        return existing, False
+
+    user_id = str(uuid.uuid4())
+    stored_phone: Optional[str] = None
+    if clean_phone:
+        stored_phone = (
+            f"91{clean_phone}"
+            if len(clean_phone) == 10 and clean_phone[0] in "6789"
+            else clean_phone
+        )
+
+    new_user = {
+        "_id": user_id,
+        "phone": stored_phone,
+        "community_sub": sub,
+        "full_name": full_name or None,
+        "is_active": True,
+        "is_verified": True,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.users.insert_one(new_user)
+    return from_mongo(new_user, USER_ID), True
+
+
 async def update_user_profile(user_id: str, updates: dict) -> Optional[dict]:
     db = _get_db()
     allowed_updates = {k: v for k, v in updates.items() if k in ["full_name", "phone"]}
