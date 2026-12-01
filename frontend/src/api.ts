@@ -1,8 +1,12 @@
 import type { CardJob, DraftContact, Contact, ContactUpdate, ContactsListResponse, DashboardStats } from "./types";
 // Determine API URL based on environment variables or current hostname for maximum flexibility
-let API_URL = import.meta.env.VITE_API_URL;
-if (!API_URL) {
+const RAW_API_URL = import.meta.env.VITE_API_URL;
+let API_URL = RAW_API_URL;
+if (RAW_API_URL === "same-origin" || RAW_API_URL === "/") {
+  API_URL = "";
+} else if (!API_URL) {
   const host = window.location.hostname;
+  const isIpHost = /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":");
   if (host === 'bizscan.jsgbiznetwork.com') {
     API_URL = 'https://bizscan-api.jsgbiznetwork.com';
   } else if (host === 'bizscan-test.jsgbiznetwork.com') {
@@ -11,7 +15,10 @@ if (!API_URL) {
     API_URL = 'https://api-test.jsgbiznetwork.com';
   } else if (host === 'vcard.jsgbiznetwork.com') {
     API_URL = 'https://vcard-api.jsgbiznetwork.com';
-  } else if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host.startsWith('10.') || host.startsWith('172.')) {
+  } else if (window.location.protocol === 'https:' && isIpHost) {
+    // Accessed over HTTPS by IP address behind a single-origin reverse proxy
+    API_URL = '';
+  } else if (host === 'localhost' || host === '127.0.0.1' || isIpHost) {
     API_URL = `http://${host}:8000`;
   } else {
     API_URL = 'https://bizscan-api.jsgbiznetwork.com';

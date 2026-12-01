@@ -1,0 +1,109 @@
+# BizScan IP-Address Deployment (Oracle Linux 8 + Podman)
+
+Isolated single-pod deployment (`bizscan-pod`) for co-hosting alongside existing host services (such as C2M/Oracle/WebLogic) without modifying host Python (`3.6.8`), Node (`v10`), or C2M ports.
+
+## Safety Guardrails
+- Never stop, restart, or bind over existing C2M ports (`1521`, `1527`, `5500`, `5556`, `6500`, `6501`, `7001`, `7574`, `31657`, `31955`).
+- Only mount subdirectories under `/opt/bizscan/` with Podman SELinux labels (`:Z`). Never pass `:Z` on `/etc` or system paths.
+- Frontend builds default `VITE_API_URL=same-origin` so the browser calls `/api/*` on whichever IP address (`https://<SERVER_IP>`) served the page.
+
+## 1. Pre-Flight & External Allowlists
+```bash
+# Confirm outbound public IP (allowlist in MongoDB Atlas Network Access & MSG91)
+curl -s https://ifconfig.me && echo
+
+# Confirm 80/443 are free
+ss -tlnp | grep -E ':(80|443)\b' || echo "Ports 80 and 443 are free"
+
+# Confirm image pulls succeed
+podman pull docker.io/library/python:3.11-slim
+```
+
+## 2. Clone Repository & Prepare Secrets
+```bash
+mkdir -p /opt/bizscan/{repo,secrets,certs,data/uploads}
+chmod 700 /opt/bizscan/secrets /opt/bizscan/certs
+
+git clone -b test https://github.com/parthTekgeminus/vCard-Cloud-Vision.git /opt/bizscan/repo
+cp /opt/bizscan/repo/deploy/podman/backend.env.example /opt/bizscan/secrets/backend.env
+chmod 600 /opt/bizscan/secrets/backend.env
+
+# Copy your Google Cloud Vision service-account JSON and fill /opt/bizscan/secrets/backend.env
+chmod 600 /opt/bizscan/secrets/gcp-vision.json
+```
+
+## 3. Generate IP-SAN TLS Certificate (Required for HTTPS & Camera Capture)
+Modern browsers require `subjectAltName` with `IP:...` on IP certificates (replace `<SERVER_IP>`; add extra `,IP:...` entries if accessible by multiple IPs):
+
+```bash
+SERVER_IP="<SERVER_IP>"
+openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
+  -keyout /opt/bizscan/certs/privkey.pem \
+  -out /opt/bizscan/certs/fullchain.pem \
+  -subj "/CN=${SERVER_IP}" \
+  -addext "subjectAltName = IP:${SERVER_IP},IP:127.0.0.1" \
+  -addext "basicConstraints = CA:FALSE" \
+  -addext "keyUsage = digitalSignature,keyEncipherment" \
+  -addext "extendedKeyUsage = serverAuth"
+chmod 600 /opt/bizscan/certs/privkey.pem
+```
+
+> **Note on browser trust for camera scanning & PWA install:** Clicking "Proceed anyway" on a self-signed cert lets the web app load, but Chrome/Safari may block `ServiceWorker` registration (`sw.js`) or camera prompts unless the certificate (or a local root CA generated with `mkcert`) is trusted on client devices. Gallery/file photo upload continues to work even with a self-signed warning accepted.
+
+## 4. Build Images & Start `bizscan-pod`
+```bash
+podman build -t bizscan-backend:latest \
+  -f /opt/bizscan/repo/deploy/podman/Containerfile.backend \
+  /opt/bizscan/repo/backend
+
+podman build -t bizscan-web:latest \
+  --build-arg VITE_API_URL=same-origin \
+  -f /opt/bizscan/repo/deploy/podman/Containerfile.frontend \
+  /opt/bizscan/repo/frontend
+
+# Bind to a specific IP with -p ${SERVER_IP}:80:80 -p ${SERVER_IP}:443:443, or 0.0.0.0 for all server IPs:
+podman pod create --name bizscan-pod -p 80:80 -p 443:443
+
+podman run -d --name bizscan-backend --pod bizscan-pod \
+  --restart=always \
+  --memory=2g --cpus=2 \
+  -v /opt/bizscan/secrets/backend.env:/app/.env:ro,Z \
+  -v /opt/bizscan/secrets/gcp-vision.json:/app/secrets/gcp-vision.json:ro,Z \
+  -v /opt/bizscan/data/uploads:/app/uploads:Z \
+  bizscan-backend:latest
+
+podman run -d --name bizscan-inngest --pod bizscan-pod \
+  --restart=always \
+  --memory=512m --cpus=1 \
+  docker.io/inngest/inngest \
+  inngest dev --no-discovery -u http://127.0.0.1:8000/api/inngest
+
+podman run -d --name bizscan-web --pod bizscan-pod \
+  --restart=always \
+  --memory=256m --cpus=1 \
+  -v /opt/bizscan/repo/deploy/podman/nginx.ip.conf:/etc/nginx/conf.d/default.conf:ro,Z \
+  -v /opt/bizscan/certs:/etc/nginx/certs:ro,Z \
+  bizscan-web:latest
+```
+
+## 5. Persist Pod Across Server Reboots (Oracle Linux 8 / Podman 4.9)
+```bash
+cd /etc/systemd/system
+podman generate systemd --new --files --name bizscan-pod
+podman pod stop bizscan-pod && podman pod rm bizscan-pod
+systemctl daemon-reload
+systemctl enable --now pod-bizscan-pod.service
+```
+
+## 6. Verify Health & Endpoints
+```bash
+podman pod ps
+podman ps --pod
+podman logs --tail 50 bizscan-backend
+
+curl -sk -o /dev/null -w "site:       %{http_code}\n" https://127.0.0.1/
+curl -sk -o /dev/null -w "login SPA:  %{http_code}\n" https://127.0.0.1/login
+curl -sk -o /dev/null -w "auth guard: %{http_code}\n" https://127.0.0.1/api/auth/me
+curl -sk -o /dev/null -w "no schema:  %{http_code}\n" https://127.0.0.1/openapi.json
+curl -sk https://127.0.0.1/api/health
+```
