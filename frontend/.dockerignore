@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dev-dist/
+.vite/
+tsconfig.tsbuildinfo
+.env
+.env.*

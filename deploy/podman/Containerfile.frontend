@@ -1,0 +1,20 @@
+FROM docker.io/library/node:22-alpine AS builder
+WORKDIR /build
+
+ARG VITE_API_URL=same-origin
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+RUN rm -f .env .env.test .env.production && \
+    printf 'VITE_API_URL=%s\n' "$VITE_API_URL" > .env.production && \
+    npm run build && \
+    if [ "$VITE_API_URL" != "same-origin" ] && [ "$VITE_API_URL" != "/" ]; then \
+      HOST_ONLY="${VITE_API_URL#https://}"; \
+      HOST_ONLY="${HOST_ONLY#http://}"; \
+      grep -rq "$HOST_ONLY" dist/assets/*.js; \
+    fi
+
+FROM docker.io/library/nginx:1.27-alpine
+COPY --from=builder /build/dist /usr/share/nginx/html
