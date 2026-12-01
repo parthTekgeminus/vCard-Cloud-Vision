@@ -13,6 +13,9 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, Header, Depends,
 from app.schemas.contact import CardJob, DraftContact, ProcessingMeta, ApproveRequest, confidence_level
 from app.services.quality import assess_image_quality
 from app.services.parsers import run_deterministic_parsers
+from app.services.contact_dedup import merge_and_deduplicate_contact_fields
+from app.services.field_judge import judge_contact_fields
+from app.services.inngest_reconciler import IN_FLIGHT_STATUSES, reconcile_user_in_flight_jobs
 from app.core.context import set_usage_context
 from app.services.extraction import extract_ambiguous_fields
 from app.services.validation import validate_is_card, validate_card_image, validate_card_image_async
@@ -271,49 +274,26 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
         logo_url = logo_result.get("logo_url")
         logo_storage_key = logo_result.get("storage_uri")
 
-        websites = list(deterministic.get("websites", []))
-        existing_urls = {w.normalized.lower()
-                         for w in websites if getattr(w, "normalized", None)}
-
-        # After (safe against None):
-        for w in llm_fields.get("websites", []):
-            raw_url = getattr(w, "normalized", None) or getattr(
-                w, "raw", None) or ""
-            w_norm = raw_url.lower()
-            if w_norm and w_norm not in existing_urls:
-                websites.append(w)
-                existing_urls.add(w_norm)
-
-        emails = list(deterministic.get("emails", []))
-        existing_emails = {e.value.lower()
-                           for e in emails if getattr(e, "value", None)}
-        for e in llm_fields.get("emails", []):
-            raw_val = getattr(e, "value", None) or (str(e) if e else "")
-            e_val = raw_val.lower()
-            if e_val and e_val not in existing_emails:
-                emails.append(e)
-                existing_emails.add(e_val)
+        merged = merge_and_deduplicate_contact_fields(deterministic, llm_fields)
 
         # Build extra_fields dict for serialization
         extra_fields_dump = {}
-        for key, ef in llm_fields.get("extra_fields", {}).items():
+        for key, ef in merged["extra_fields"].items():
             extra_fields_dump[key] = ef.model_dump(
             ) if hasattr(ef, "model_dump") else ef
 
         job_dict["intermediate_data"]["llm_fields"] = {
-            "person": llm_fields["person"].model_dump() if llm_fields.get("person") else None,
-            "organization": llm_fields["organization"].model_dump() if llm_fields.get("organization") else None,
-            "addresses": [a.model_dump() for a in llm_fields.get("addresses", [])],
-            "websites": [w.model_dump() for w in llm_fields.get("websites", [])],
-            "emails": [e.model_dump() for e in llm_fields.get("emails", [])],
+            "person": merged["person"].model_dump(),
+            "organization": merged["organization"].model_dump(),
+            "addresses": [a.model_dump() for a in merged["addresses"]],
+            "websites": [w.model_dump() for w in merged["websites"]],
+            "emails": [e.model_dump() for e in merged["emails"]],
             "extra_fields": extra_fields_dump
         }
         await job_repo.save_job(user_id, job_dict)
 
-        person_name = llm_fields["person"].display_name if llm_fields.get(
-            "person") else "?"
-        org_name = llm_fields["organization"].name if llm_fields.get(
-            "organization") else "?"
+        person_name = merged["person"].display_name or "?"
+        org_name = merged["organization"].name or "?"
         timer.step_end(
             f"person={person_name}, org={org_name}, extra_fields={len(extra_fields_dump)}, logo={'found' if logo_url else 'none'}")
 
@@ -353,29 +333,15 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             back_image_url = back_saved.get("back_image_url")
             back_image_storage_key = back_saved.get("back_image_storage_key")
 
-        from app.schemas.contact import Source
-        # Deduplicate phones before building draft contact
-        raw_phones = deterministic.get("phones", [])
-        deduped_phones = []
-        seen_phone_keys = set()
-        for p in raw_phones:
-            digits = re.sub(r"\D", "", getattr(p, "raw", "") or "")
-            norm = getattr(p, "normalized", "") or ""
-            last10 = digits[-10:] if len(digits) >= 10 else digits
-            keys = {k for k in (norm, digits, last10) if k}
-            if any(k in seen_phone_keys for k in keys):
-                continue
-            seen_phone_keys.update(keys)
-            deduped_phones.append(p)
-
+        from app.schemas.contact import DraftContact, ProcessingMeta, Source
         draft = DraftContact(
-            person=llm_fields["person"],
-            organization=llm_fields["organization"],
-            addresses=llm_fields["addresses"],
-            phones=deduped_phones,
-            emails=emails,
-            websites=websites,
-            extra_fields=llm_fields.get("extra_fields", {}),
+            person=merged["person"],
+            organization=merged["organization"],
+            addresses=merged["addresses"],
+            phones=merged["phones"],
+            emails=merged["emails"],
+            websites=merged["websites"],
+            extra_fields=merged["extra_fields"],
             logo_url=logo_url,
             logo_storage_key=logo_storage_key,
             source=Source(
@@ -390,8 +356,11 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
                 ocr_provider="cloud_vision", extractor_provider="groq"),
         )
 
+        field_warnings = judge_contact_fields(draft, llm_fields.get("warnings"))
+
         await job_repo.update_job_status(user_id, job_id, "review_required", {
             "draft_contact": draft.model_dump(),
+            "warnings": [w.model_dump() for w in field_warnings],
         })
         timer.step_end("draft saved to DB")
         timer.pipeline_end("review_required")
@@ -706,7 +675,7 @@ async def create_card_job(
 
     # 3. Emit durable Inngest event
     try:
-        await inngest_client.send(
+        event_ids = await inngest_client.send(
             inngest.Event(
                 name="bizscan/card.process",
                 data={
@@ -719,8 +688,14 @@ async def create_card_job(
                 }
             )
         )
+        if not event_ids:
+            raise RuntimeError("Inngest returned no event ID for single card job")
+        await job_repo.set_inngest_event_id(user_id, job.job_id, event_ids[0])
         logger.info(
-            "📡 Emitted Inngest event bizscan/card.process for job %s", job.job_id)
+            "📡 Emitted Inngest event %s (bizscan/card.process) for job %s",
+            event_ids[0],
+            job.job_id,
+        )
     except Exception as e:
         logger.error(
             "Failed to emit Inngest event for job %s: %s", job.job_id, e)
@@ -850,7 +825,17 @@ async def create_batch_card_jobs(
     # Emit all Inngest events in batch
     if events_to_send:
         try:
-            await inngest_client.send(events_to_send)
+            event_ids = await inngest_client.send(events_to_send)
+            if not event_ids or len(event_ids) != len(created_jobs):
+                raise RuntimeError(
+                    f"Expected {len(created_jobs)} Inngest event IDs, got {len(event_ids or [])}"
+                )
+            await asyncio.gather(
+                *(
+                    job_repo.set_inngest_event_id(user_id, job_id, event_id)
+                    for job_id, event_id in zip(created_jobs, event_ids)
+                )
+            )
             logger.info("📡 Emitted %d Inngest events for batch %s",
                         len(events_to_send), batch_id)
         except Exception as e:
@@ -871,11 +856,12 @@ async def create_batch_card_jobs(
 @router.get("/queue/status")
 async def get_queue_status(current_user: dict = Depends(get_current_active_user)):
     user_id = current_user["id"]
+    await reconcile_user_in_flight_jobs(user_id)
     db = _get_db()
 
     queued_count = await db.card_jobs.count_documents({
         "user_id": user_id,
-        "status": {"$in": ["queued", "quality_check", "cropping", "ocr_processing", "extracting"]}
+        "status": {"$in": list(IN_FLIGHT_STATUSES)}
     })
 
     active_job = await db.card_jobs.find_one(
@@ -900,6 +886,8 @@ async def list_card_jobs(
     current_user: dict = Depends(get_current_active_user)
 ):
     user_id = current_user["id"]
+    if not status or status in ("pending", *IN_FLIGHT_STATUSES):
+        await reconcile_user_in_flight_jobs(user_id)
     jobs = await job_repo.get_jobs_by_user(user_id, status=status, limit=limit)
     return {"jobs": jobs, "total": len(jobs)}
 
@@ -910,6 +898,10 @@ async def get_card_job(job_id: str, current_user: dict = Depends(get_current_act
     job = await job_repo.get_job(user_id, job_id)
     if not job:
         raise HTTPException(404, "Job not found")
+    if job.get("status") in IN_FLIGHT_STATUSES:
+        cleaned = await reconcile_user_in_flight_jobs(user_id, target_job_id=job_id)
+        if cleaned:
+            job = await job_repo.get_job(user_id, job_id)
     return job
 
 

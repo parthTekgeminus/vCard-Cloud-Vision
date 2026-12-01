@@ -2,6 +2,7 @@ import asyncio
 from typing import Optional
 from app.db.database import _get_db
 from app.db.identity import CONTACT_ID, JOB_ID, from_mongo, from_mongo_many
+from app.services.inngest_reconciler import IN_FLIGHT_STATUSES, reconcile_user_in_flight_jobs
 from datetime import datetime, timezone, timedelta
 from pymongo import ReturnDocument
 
@@ -160,6 +161,8 @@ async def find_duplicate(
 
 
 async def get_dashboard_stats(user_id: str) -> dict:
+    # Transition dead or unlisted Inngest runs before counting queued items
+    await reconcile_user_in_flight_jobs(user_id)
     db = _get_db()
 
     # Projection omitting intermediate_data and heavy OCR word bounding box polygons
@@ -185,11 +188,7 @@ async def get_dashboard_stats(user_id: str) -> dict:
                 "$in": [
                     "review_required",
                     "failed",
-                    "queued",
-                    "quality_check",
-                    "cropping",
-                    "ocr_processing",
-                    "extracting",
+                    *IN_FLIGHT_STATUSES,
                 ]
             },
         },
@@ -210,15 +209,7 @@ async def get_dashboard_stats(user_id: str) -> dict:
         db.card_jobs.count_documents(
             {
                 "user_id": user_id,
-                "status": {
-                    "$in": [
-                        "queued",
-                        "quality_check",
-                        "cropping",
-                        "ocr_processing",
-                        "extracting",
-                    ]
-                },
+                "status": {"$in": list(IN_FLIGHT_STATUSES)},
             }
         ),
         pending_jobs_cursor.to_list(length=100),

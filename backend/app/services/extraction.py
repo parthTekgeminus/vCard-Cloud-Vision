@@ -16,7 +16,7 @@ import re
 import threading
 import unicodedata
 from difflib import SequenceMatcher
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from openai import OpenAI
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -75,14 +75,24 @@ Capture all non-standard printed metadata into extra_fields using clean snake_ca
 - 'tax_id': tax identification numbers (e.g. GSTIN, VAT, NTN, TRN, PAN).
 - 'registration_number': company registration number, CIN, Trade License No, CR Number.
 - 'certifications': ISO standards, quality ratings (e.g. 'ISO 9001:2015 Certified').
-- 'social_media': LinkedIn, Twitter/X, Instagram, Facebook, WhatsApp, Telegram, YouTube, GitHub handles or links.
+- 'social_media': LinkedIn, Twitter/X, Instagram, Facebook, Telegram, YouTube, GitHub handles or links (do NOT repeat URLs already listed in 'websites' or phone numbers already parsed in KNOWN_PARSED_VALUES).
 - 'working_hours': business operating hours or days (e.g. 'Mon - Sat: 9:00 AM - 6:00 PM').
-- 'payment_info': UPI ID, Bank account details, or payment notes.
-- 'alternate_contact': toll-free numbers, helpline numbers, or secondary phone lines.
+- 'payment_info': UPI ID, Bank account details, or payment notes (keep distinct payment handles like UPI IDs; do NOT copy bare phone numbers).
+- 'alternate_contact': ONLY toll-free/helpline labels or secondary text NOT already listed in KNOWN_PARSED_VALUES['phones'].
 - 'branch_locations': secondary offices or other branch cities listed.
+
+NO DUPLICATION ACROSS FIELDS (CRITICAL)
+1. Never repeat any phone number, email address, or website URL present in KNOWN_PARSED_VALUES (or in 'emails' / 'websites') inside 'extra_fields' (e.g. do NOT duplicate phones into 'whatsapp', 'phone', 'mobile', 'alternate_contact', or emails into 'email', 'contact').
+2. Never put email addresses or phone numbers into person.display_name, organization.name, organization.department, or organization.job_title.
+3. Keep 'addresses' strictly to physical street/building/city/state/postal/country lines — omit standalone Phone/Mobile/Email lines from addresses.
 
 CONFIDENCE VALUES
 Use 0.95 (exact printed match), 0.85 (clear context), 0.70 (minor normalization), 0.50 (low contrast OCR), 0.00 (absent).
+
+SELF-AUDIT WARNINGS (ZERO EXTRA LATENCY JUDGE)
+Populate "warnings" ONLY when there is a real semantic ambiguity or OCR anomaly that a human should double-check (leave "warnings": [] when everything looks clean):
+- Example codes: "POSSIBLE_FIELD_SWAP" (e.g., person vs company), "OCR_UNCLEAR" (blurred/broken characters), "MISCLASSIFIED_DEGREE" (degree inside job_title instead of extra_fields.qualifications), "SUSPECT_FORMAT".
+- Allowed suggested_action values: "swap_person_company", "move_to_extra", "replace_value", or null. Only supply "suggested_value" if directly grounded in OCR_TEXT.
 
 Return exactly one valid JSON object in this format:
 {
@@ -113,7 +123,8 @@ Return exactly one valid JSON object in this format:
   "websites": [],
   "extra_fields": {
     "field_name": {"value": "string", "confidence": 0.0}
-  }
+  },
+  "warnings": []
 }
 
 Return JSON only. Do not include markdown code blocks or explanations."""
@@ -121,6 +132,16 @@ Return JSON only. Do not include markdown code blocks or explanations."""
 
 class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class _JudgeWarningPayload(_StrictModel):
+    field: str
+    code: str = "SEMANTIC_WARNING"
+    message: str
+    suggested_action: Optional[Literal["swap_person_company", "move_to_extra", "replace_value"]] = None
+    target_field: Optional[str] = None
+    suggested_value: Optional[str] = None
+    label: Optional[str] = None
 
 
 class _PersonPayload(_StrictModel):
@@ -159,6 +180,7 @@ class _ExtractionPayload(_StrictModel):
     emails: list[str] = Field(default_factory=list)
     websites: list[str] = Field(default_factory=list)
     extra_fields: dict[str, _ExtraValuePayload] = Field(default_factory=dict)
+    warnings: list[_JudgeWarningPayload] = Field(default_factory=list)
 
 
 _openai_client = None
@@ -201,7 +223,7 @@ def _json_for_prompt(value: Any) -> str:
 def _build_user_prompt(ocr_text: str, resolved: dict, region_hints: dict) -> str:
     return f"""Extract structured business-card information from the OCR evidence below.
 
-KNOWN_PARSED_VALUES:
+KNOWN_PARSED_VALUES (already captured — do NOT duplicate these phones, emails, or websites inside extra_fields, addresses, person, or organization):
 {_json_for_prompt(resolved)}
 
 OCR_TEXT:
@@ -311,10 +333,18 @@ def _safe_str(value: Any) -> Optional[str]:
     return result or None
 
 
+def _is_word_char(ch: str) -> bool:
+    if ch in ("\u200c", "\u200d"):
+        return True
+    return unicodedata.category(ch)[0] in ("L", "M", "N")
+
+
 def _normalize_for_evidence(value: str) -> str:
     text = unicodedata.normalize("NFC", value or "").casefold()
-    text = re.sub(r"[\W_]+", " ", text, flags=re.UNICODE)
-    return " ".join(text.split())
+    # Keep Unicode Letters (L), Combining Marks (M: matras, nukta, halant, diacritics),
+    # Numbers (N), and joiners intact so non-Latin words are not split at matras.
+    cleaned = "".join(ch if _is_word_char(ch) else " " for ch in text)
+    return " ".join(cleaned.split())
 
 
 def _fuzzy_match_score(value: str, evidence: str) -> float:
@@ -442,6 +472,31 @@ def validate_against_ocr(parsed: dict, ocr_text: str, region_hints: Optional[dic
 
     _disambiguate_person_and_org(result, evidence)
 
+    # Validate & ground piggybacked LLM judge warnings
+    valid_warnings = []
+    for item in (result.get("warnings") or [])[:5]:
+        field_name = _safe_str(item.get("field"))
+        message = _safe_str(item.get("message"))
+        if not field_name or not message:
+            continue
+        suggested_val = item.get("suggested_value")
+        if suggested_val:
+            suggested_val = _ground_scalar(suggested_val, evidence, threshold=0.50)
+            if suggested_val is None and item.get("suggested_action") == "replace_value":
+                item["suggested_action"] = None
+        valid_warnings.append(
+            {
+                "field": field_name,
+                "code": _safe_str(item.get("code")) or "SEMANTIC_WARNING",
+                "message": message,
+                "suggested_action": item.get("suggested_action"),
+                "target_field": _safe_str(item.get("target_field")),
+                "suggested_value": suggested_val,
+                "label": _safe_str(item.get("label")),
+            }
+        )
+    result["warnings"] = valid_warnings
+
     return result
 
 
@@ -487,8 +542,11 @@ _JOB_PREFIXES = re.compile(
 def _is_company_name(name: Optional[str]) -> bool:
     if not name:
         return False
-    normalized = unicodedata.normalize("NFC", name).lower()
-    tokens = set(re.findall(r"[\w']+", normalized, flags=re.UNICODE))
+    normalized = unicodedata.normalize("NFC", name).casefold()
+    word_text = "".join(
+        ch if (_is_word_char(ch) or ch == "'") else " " for ch in normalized
+    )
+    tokens = set(word_text.split())
     if bool(tokens & COMPANY_INDICATOR_WORDS):
         return True
     for word in COMPANY_INDICATOR_WORDS:
@@ -497,7 +555,7 @@ def _is_company_name(name: Optional[str]) -> bool:
                 if re.search(rf"\b{re.escape(word)}\b", normalized):
                     return True
             else:
-                if unicodedata.normalize("NFC", word) in normalized:
+                if unicodedata.normalize("NFC", word).casefold() in normalized:
                     return True
     return False
 
@@ -576,6 +634,7 @@ def parse_extraction_json(parsed: Optional[dict]) -> dict:
             "websites": [],
             "emails": [],
             "extra_fields": {},
+            "warnings": [],
         }
 
     data = _ExtractionPayload.model_validate(parsed).model_dump()
@@ -657,6 +716,7 @@ def parse_extraction_json(parsed: Optional[dict]) -> dict:
         "websites": llm_websites,
         "emails": llm_emails,
         "extra_fields": extras,
+        "warnings": list(data.get("warnings") or []),
     }
 
 

@@ -37,6 +37,17 @@ async def delete_job(user_id: str, job_id: str) -> None:
     await db.card_jobs.delete_one({"_id": job_id, "user_id": user_id})
 
 
+async def set_inngest_event_id(user_id: str, job_id: str, event_id: str) -> None:
+    """Attach the accepted Inngest event ID without altering current processing status."""
+    if not event_id:
+        return
+    db = _get_db()
+    await db.card_jobs.update_one(
+        {"_id": job_id, "user_id": user_id},
+        {"$set": {"inngest_event_id": event_id}},
+    )
+
+
 async def update_job_status(user_id: str, job_id: str, new_status: str, additional_data: dict = None) -> None:
     db = _get_db()
     now = datetime.now(timezone.utc).isoformat()

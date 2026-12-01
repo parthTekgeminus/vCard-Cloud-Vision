@@ -61,7 +61,7 @@ export default defineConfig({
     })
   ],
   server: {
-    https: true,
+    https: false,
     proxy: {
       "/api": "http://localhost:8000"
     }

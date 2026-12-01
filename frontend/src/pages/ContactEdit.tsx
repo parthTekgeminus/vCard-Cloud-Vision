@@ -1,22 +1,22 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { getContact, updateContact, deleteContact } from "../api";
-import type { Contact, ConfidenceLevel, ExtraField } from "../types";
-import { validateCompanyName, validatePhoneNumber, validateEmail, validateWebsite } from "../utils/validators";
+import type { Contact, ConfidenceLevel, Warning } from "../types";
 import { detectSocialPlatform } from "../utils/social";
-
-/** Deduplicates phone numbers by normalized sequence or national 10-digit number. */
-function deduplicatePhones<T extends { raw: string; normalized?: string | null }>(phones: T[]): T[] {
-  const seen = new Set<string>();
-  return (phones || []).filter((p) => {
-    const digits = p.raw ? p.raw.replace(/\D/g, "") : "";
-    const key = p.normalized || (digits.length >= 10 ? digits.slice(-10) : digits || p.raw?.trim());
-    if (!key) return true;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
+import {
+  deduplicatePhones,
+  deduplicateEmails,
+  deduplicateWebsites,
+  sanitizeContactFields,
+} from "../utils/contactCleanup";
+import {
+  judgeContactFields,
+  mergeFieldWarnings,
+  groupWarningsByField,
+  applyWarningSuggestion,
+  validateContactFields,
+} from "../utils/fieldJudge";
+import FieldFeedback, { getFieldBorderStyle } from "../components/FieldFeedback";
 
 /** Human-readable labels for extra field keys. */
 const EXTRA_FIELD_LABELS: Record<string, string> = {
@@ -75,6 +75,7 @@ export default function ContactEdit() {
   const [newFieldKey, setNewFieldKey] = useState("");
   const [newFieldValue, setNewFieldValue] = useState("");
   const [showAddField, setShowAddField] = useState(false);
+  const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     const editMode = searchParams.get("mode") === "edit";
@@ -82,6 +83,7 @@ export default function ContactEdit() {
     if (!editMode && originalContact) {
       setContact(JSON.parse(JSON.stringify(originalContact)));
       setError(null);
+      setDismissedWarnings(new Set());
     }
   }, [searchParams]);
 
@@ -89,11 +91,10 @@ export default function ContactEdit() {
     if (!contactId) return;
     getContact(contactId)
       .then((c) => {
-        const prepared: Contact = {
+        const prepared: Contact = sanitizeContactFields({
           ...c,
-          phones: deduplicatePhones(c.phones || []),
           extra_fields: c.extra_fields || {},
-        };
+        });
         setContact(prepared);
         setOriginalContact(JSON.parse(JSON.stringify(prepared)));
       })
@@ -121,6 +122,20 @@ export default function ContactEdit() {
     );
   }
 
+  function dismissWarning(w: Warning) {
+    setDismissedWarnings((prev) => {
+      const next = new Set(prev);
+      next.add(`${w.field}::${w.code}`);
+      return next;
+    });
+  }
+
+  function handleApplySuggestion(w: Warning) {
+    setContact((c) => (c ? applyWarningSuggestion(c, w) : c));
+    setSaved(false);
+    if (error) setError(null);
+  }
+
   function update<K extends keyof Contact>(key: K, value: Contact[K]) {
     setContact((c) => (c ? { ...c, [key]: value } : c));
     setSaved(false);
@@ -138,6 +153,7 @@ export default function ContactEdit() {
       return { ...c, extra_fields: updated };
     });
     setSaved(false);
+    if (error) setError(null);
   }
 
   function removeExtraField(fieldKey: string) {
@@ -162,29 +178,19 @@ export default function ContactEdit() {
   async function onSave() {
     if (!contactId || !contact) return;
 
-    // Validate Company, Phone, Email, and Website fields
-    const compErr = validateCompanyName(contact.organization?.name);
-    const phErrors = (contact.phones || []).map((p) => validatePhoneNumber(p.raw));
-    const emErrors = (contact.emails || []).map((e) => validateEmail(e.value));
-    const webErrors = (contact.websites || []).map((w) => validateWebsite(w.raw));
-
-    if (
-      compErr ||
-      phErrors.some((err) => err !== null) ||
-      emErrors.some((err) => err !== null) ||
-      webErrors.some((err) => err !== null)
-    ) {
-      setError("Please fix the validation errors before saving.");
+    // Validate all contact fields (including Indic/Unicode, duplicates, and dynamic metadata)
+    const { hasErrors } = validateContactFields(contact);
+    if (hasErrors) {
+      setError("Please fix the validation and duplicate errors before saving.");
       return;
     }
 
     setSaving(true);
     setError(null);
     try {
-      const dedupedPhones = deduplicatePhones(contact.phones || []);
-      const cleanedPhones = dedupedPhones.filter((p) => p && p.raw && p.raw.trim());
-      const cleanedEmails = (contact.emails || []).filter((e) => e && e.value && e.value.trim());
-      const cleanedWebsites = (contact.websites || []).filter((w) => w && w.raw && w.raw.trim());
+      const cleanedPhones = deduplicatePhones(contact.phones || []);
+      const cleanedEmails = deduplicateEmails(contact.emails || []);
+      const cleanedWebsites = deduplicateWebsites(contact.websites || []);
 
       await updateContact(contactId, {
         person: contact.person,
@@ -219,6 +225,7 @@ export default function ContactEdit() {
       setContact(JSON.parse(JSON.stringify(originalContact)));
     }
     setError(null);
+    setDismissedWarnings(new Set());
     setIsEditing(false);
     setSearchParams({});
   }
@@ -236,6 +243,10 @@ export default function ContactEdit() {
   const extraFieldKeys = Object.keys(contact.extra_fields || {});
   const hasExtraFields = extraFieldKeys.length > 0;
   const hasCardImage = Boolean(contact.source?.front_image_url || contact.source?.back_image_url);
+  const { errorsByField } = validateContactFields(contact);
+  const warningsByField = groupWarningsByField(
+    mergeFieldWarnings([], judgeContactFields(contact), dismissedWarnings)
+  );
 
   const name = contact.person?.display_name || "Unknown Contact";
   const company = contact.organization?.name || "";
@@ -655,9 +666,20 @@ export default function ContactEdit() {
           </span>
           <input
             value={contact.person?.display_name ?? ""}
-            onChange={(e) =>
-              update("person", { ...contact.person, display_name: e.target.value, source: "user" })
-            }
+            onChange={(e) => {
+              update("person", { ...contact.person, display_name: e.target.value, source: "user" });
+              if (error) setError(null);
+            }}
+            style={getFieldBorderStyle(
+              errorsByField["person.display_name"],
+              warningsByField["person.display_name"]
+            )}
+          />
+          <FieldFeedback
+            error={errorsByField["person.display_name"]}
+            warnings={warningsByField["person.display_name"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
           />
         </label>
 
@@ -667,9 +689,20 @@ export default function ContactEdit() {
           </span>
           <input
             value={contact.organization?.job_title ?? ""}
-            onChange={(e) =>
-              update("organization", { ...contact.organization, job_title: e.target.value, source: "user" })
-            }
+            onChange={(e) => {
+              update("organization", { ...contact.organization, job_title: e.target.value, source: "user" });
+              if (error) setError(null);
+            }}
+            style={getFieldBorderStyle(
+              errorsByField["organization.job_title"],
+              warningsByField["organization.job_title"]
+            )}
+          />
+          <FieldFeedback
+            error={errorsByField["organization.job_title"]}
+            warnings={warningsByField["organization.job_title"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
           />
         </label>
 
@@ -684,26 +717,37 @@ export default function ContactEdit() {
               if (error) setError(null);
             }}
             placeholder="e.g. Acme Corporation"
-            style={
-              validateCompanyName(contact.organization?.name)
-                ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" }
-                : undefined
-            }
+            style={getFieldBorderStyle(
+              errorsByField["organization.name"],
+              warningsByField["organization.name"]
+            )}
           />
-          {validateCompanyName(contact.organization?.name) && (
-            <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-              <i className="fa-solid fa-circle-exclamation" /> {validateCompanyName(contact.organization?.name)}
-            </span>
-          )}
+          <FieldFeedback
+            error={errorsByField["organization.name"]}
+            warnings={warningsByField["organization.name"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
+          />
         </label>
 
         <label>
           <span className="field-label">Department</span>
           <input
             value={contact.organization?.department ?? ""}
-            onChange={(e) =>
-              update("organization", { ...contact.organization, department: e.target.value, source: "user" })
-            }
+            onChange={(e) => {
+              update("organization", { ...contact.organization, department: e.target.value, source: "user" });
+              if (error) setError(null);
+            }}
+            style={getFieldBorderStyle(
+              errorsByField["organization.department"],
+              warningsByField["organization.department"]
+            )}
+          />
+          <FieldFeedback
+            error={errorsByField["organization.department"]}
+            warnings={warningsByField["organization.department"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
           />
         </label>
       </section>
@@ -712,25 +756,28 @@ export default function ContactEdit() {
         title="Phone numbers"
         items={contact.phones || []}
         render={(item, i) => {
-          const pError = validatePhoneNumber(item.raw);
+          const fieldKey = `phones[${i}]`;
+          const pError = errorsByField[fieldKey];
+          const pWarnings = warningsByField[fieldKey];
           return (
             <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
               <input
                 value={item.raw}
                 onChange={(e) => {
                   const next = [...contact.phones];
-                  next[i] = { ...item, raw: e.target.value, source: "user" };
+                  next[i] = { ...item, raw: e.target.value, normalized: null, source: "user" };
                   update("phones", next);
                   if (error) setError(null);
                 }}
                 placeholder="e.g. +1 555 123 4567"
-                style={pError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+                style={getFieldBorderStyle(pError, pWarnings)}
               />
-              {pError && (
-                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-                  <i className="fa-solid fa-circle-exclamation" /> {pError}
-                </span>
-              )}
+              <FieldFeedback
+                error={pError}
+                warnings={pWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
             </div>
           );
         }}
@@ -748,7 +795,9 @@ export default function ContactEdit() {
         title="Emails"
         items={contact.emails || []}
         render={(item, i) => {
-          const eError = validateEmail(item.value);
+          const fieldKey = `emails[${i}]`;
+          const eError = errorsByField[fieldKey];
+          const eWarnings = warningsByField[fieldKey];
           return (
             <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
               <input
@@ -760,13 +809,14 @@ export default function ContactEdit() {
                   if (error) setError(null);
                 }}
                 placeholder="e.g. alex@company.com"
-                style={eError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+                style={getFieldBorderStyle(eError, eWarnings)}
               />
-              {eError && (
-                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-                  <i className="fa-solid fa-circle-exclamation" /> {eError}
-                </span>
-              )}
+              <FieldFeedback
+                error={eError}
+                warnings={eWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
             </div>
           );
         }}
@@ -784,7 +834,9 @@ export default function ContactEdit() {
         title="Websites"
         items={contact.websites || []}
         render={(item, i) => {
-          const wError = validateWebsite(item.raw);
+          const fieldKey = `websites[${i}]`;
+          const wError = errorsByField[fieldKey];
+          const wWarnings = warningsByField[fieldKey];
           const platform = detectSocialPlatform(item.raw);
           return (
             <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
@@ -802,13 +854,14 @@ export default function ContactEdit() {
                   if (error) setError(null);
                 }}
                 placeholder="e.g. https://company.com or social link"
-                style={wError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+                style={getFieldBorderStyle(wError, wWarnings)}
               />
-              {wError && (
-                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-                  <i className="fa-solid fa-circle-exclamation" /> {wError}
-                </span>
-              )}
+              <FieldFeedback
+                error={wError}
+                warnings={wWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
             </div>
           );
         }}
@@ -825,16 +878,31 @@ export default function ContactEdit() {
       <RepeatedList
         title="Addresses"
         items={contact.addresses || []}
-        render={(item, i) => (
-          <textarea
-            value={item.display_lines?.join("\n") || ""}
-            onChange={(e) => {
-              const next = [...contact.addresses];
-              next[i] = { ...item, display_lines: e.target.value.split("\n"), source: "user" };
-              update("addresses", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const fieldKey = `addresses[${i}]`;
+          const aError = errorsByField[fieldKey];
+          const aWarnings = warningsByField[fieldKey];
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              <textarea
+                value={item.display_lines?.join("\n") || ""}
+                onChange={(e) => {
+                  const next = [...contact.addresses];
+                  next[i] = { ...item, display_lines: e.target.value.split("\n"), source: "user" };
+                  update("addresses", next);
+                  if (error) setError(null);
+                }}
+                style={{ width: "100%", ...getFieldBorderStyle(aError, aWarnings) }}
+              />
+              <FieldFeedback
+                error={aError}
+                warnings={aWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
+            </div>
+          );
+        }}
         level={(item) => item.level || "high"}
         onRemove={(i) => update("addresses", contact.addresses.filter((_, idx) => idx !== i))}
         onAdd={() =>
@@ -916,11 +984,16 @@ export default function ContactEdit() {
           extraFieldKeys.map((key) => {
             const field = contact.extra_fields?.[key];
             if (!field) return null;
+            const fieldKey = `extra_fields.${key}`;
+            const efError = errorsByField[fieldKey];
+            const efWarnings = warningsByField[fieldKey];
             const platform = detectSocialPlatform(field.value);
             return (
-              <div key={key} className="repeated-row">
-                <ConfidenceDot level={field.level || "high"} />
-                <div style={{ flex: 1 }}>
+              <div key={key} className="repeated-row" style={{ alignItems: "flex-start" }}>
+                <div style={{ paddingTop: "10px" }}>
+                  <ConfidenceDot level={field.level || "high"} />
+                </div>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                   <div style={{
                     fontSize: "0.72rem",
                     fontWeight: 700,
@@ -955,12 +1028,20 @@ export default function ContactEdit() {
                   <input
                     value={field.value ?? ""}
                     onChange={(e) => updateExtraField(key, e.target.value)}
+                    style={getFieldBorderStyle(efError, efWarnings)}
+                  />
+                  <FieldFeedback
+                    error={efError}
+                    warnings={efWarnings}
+                    onApplySuggestion={handleApplySuggestion}
+                    onDismissWarning={dismissWarning}
                   />
                 </div>
                 <button
                   className="btn-icon"
                   onClick={() => removeExtraField(key)}
                   aria-label={`Remove ${humanizeKey(key)}`}
+                  style={{ marginTop: "6px" }}
                 >
                   <i className="fa-solid fa-xmark" />
                 </button>
