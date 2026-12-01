@@ -9,7 +9,22 @@ import unicodedata
 from typing import List
 import phonenumbers
 
-from app.schemas.contact import Email, Phone, Website, confidence_level
+from app.schemas.contact import (
+    Email,
+    Phone,
+    Website,
+    _clean_email_str,
+    _is_duplicate_phone,
+    _record_phone,
+    canonical_website_key,
+    confidence_level,
+)
+from app.services.contact_dedup import normalize_unicode_digits
+
+_URL_MASK_RE = re.compile(
+    r"(?:https?://|www\.|wa\.me/|t\.me/)[^\s,;]+",
+    re.IGNORECASE,
+)
 
 # Matches standard emails as well as OCR-spaced patterns (e.g. "john @ company.com")
 EMAIL_RE = re.compile(
@@ -51,6 +66,7 @@ def extract_emails(text: str) -> List[Email]:
         # Normalize any OCR-inserted spaces or [at] / (at)
         cleaned = re.sub(r"\s*\[at\]\s*|\s*\(at\)\s*", "@", raw, flags=re.IGNORECASE)
         cleaned = re.sub(r"\s*@\s*", "@", cleaned)
+        cleaned = _clean_email_str(cleaned)
         key = cleaned.lower()
         if key in seen or "@" not in cleaned:
             continue
@@ -83,7 +99,7 @@ def extract_websites(text: str, known_emails: List[str] | None = None) -> List[W
         if "@" in raw:
             continue
 
-        # Extract clean domain name
+        # Extract clean domain name and canonical dedup key (strips http(s)://, www., trailing /)
         bare = (
             raw.lower()
             .replace("https://", "")
@@ -92,6 +108,7 @@ def extract_websites(text: str, known_emails: List[str] | None = None) -> List[W
             .strip()
         )
         bare_domain = bare.replace("www.", "")
+        canonical_key = canonical_website_key(raw)
 
         # Skip standalone email domain if it's not explicitly formatted with www or http
         if (
@@ -100,10 +117,10 @@ def extract_websites(text: str, known_emails: List[str] | None = None) -> List[W
         ):
             continue
 
-        if bare in seen or len(bare_domain) < 4 or "." not in bare_domain:
+        if not canonical_key or canonical_key in seen or len(bare_domain) < 4 or "." not in bare_domain:
             continue
 
-        seen.add(bare)
+        seen.add(canonical_key)
         normalized = raw if raw.lower().startswith("http") else f"https://{raw}"
         found.append(
             Website(
@@ -141,10 +158,17 @@ _PHONE_LABEL_RE = re.compile(
 
 
 def _try_parse_phone(
-    raw: str, default_region: str, seen: set, found: list, confidence: float = 0.97
+    raw: str,
+    default_region: str,
+    seen_e164: set,
+    seen_digits: set,
+    seen_last10: dict,
+    found: list,
+    confidence: float = 0.97,
 ) -> bool:
     """Attempt to parse a single raw phone string using libphonenumber."""
-    cleaned = re.sub(r"[()]", "", raw)
+    ascii_raw = normalize_unicode_digits(raw.strip())
+    cleaned = re.sub(r"[()]", "", ascii_raw)
     cleaned = re.sub(r"\+\s+", "+", cleaned)
     try:
         parsed = phonenumbers.parse(cleaned, default_region)
@@ -154,17 +178,19 @@ def _try_parse_phone(
             )
             clean_digits = re.sub(r"\D", "", normalized)
             last10 = clean_digits[-10:] if len(clean_digits) >= 10 else clean_digits
-            raw_digits = re.sub(r"\D", "", raw)
-            raw_last10 = raw_digits[-10:] if len(raw_digits) >= 10 else raw_digits
+            raw_digits = re.sub(r"\D", "", ascii_raw)
 
-            keys = {k for k in (normalized, clean_digits, last10, raw_digits, raw_last10) if k}
-            if any(k in seen for k in keys):
+            if _is_duplicate_phone(
+                normalized, raw_digits, last10, seen_e164, seen_digits, seen_last10
+            ):
                 return True  # Already captured without duplicating
 
-            seen.update(keys)
+            _record_phone(
+                normalized, raw_digits, last10, seen_e164, seen_digits, seen_last10
+            )
             found.append(
                 Phone(
-                    raw=raw.strip(),
+                    raw=ascii_raw,
                     normalized=normalized,
                     confidence=confidence,
                     level=confidence_level(confidence),
@@ -183,10 +209,17 @@ def extract_phones(text: str, default_region: str = "IN") -> List[Phone]:
     """
     if not text:
         return []
-    cleaned_text = _PHONE_LABEL_RE.sub(" ", text)
+    # Mask email addresses and URLs before matching phone candidates so numeric email
+    # usernames (e.g. 9820123456@gmail.com) or URL paths don't leak into phones[].
+    masked_text = EMAIL_RE.sub(" ", text)
+    masked_text = _URL_MASK_RE.sub(" ", masked_text)
+    cleaned_text = _PHONE_LABEL_RE.sub(" ", masked_text)
     cleaned_text = _fix_ocr_digits(cleaned_text)
 
-    found, seen = [], set()
+    found: List[Phone] = []
+    seen_e164: set[str] = set()
+    seen_digits: set[str] = set()
+    seen_last10: dict = {}
     regions_to_try = [default_region, "US", "GB", "AE", "SA", "CN", "SG", "DE", "FR"]
 
     for m in PHONE_CANDIDATE_RE.finditer(cleaned_text):
@@ -194,13 +227,15 @@ def extract_phones(text: str, default_region: str = "IN") -> List[Phone]:
         raw = re.sub(r"^#", "+", raw)
         raw = re.sub(r"[()]", "", raw)
         raw = re.sub(r"\+\s+", "+", raw)
-        digits = re.sub(r"\D", "", raw)
+        digits = re.sub(r"\D", "", normalize_unicode_digits(raw))
         if len(digits) < 7:
             continue
 
         parsed_ok = False
         for region in regions_to_try:
-            if _try_parse_phone(raw, region, seen, found, 0.97):
+            if _try_parse_phone(
+                raw, region, seen_e164, seen_digits, seen_last10, found, 0.97
+            ):
                 parsed_ok = True
                 break
 
@@ -208,9 +243,11 @@ def extract_phones(text: str, default_region: str = "IN") -> List[Phone]:
             sub_parts = re.split(r"[/|]+|\s{2,}", raw)
             for part in sub_parts:
                 part = part.strip()
-                if len(re.sub(r"\D", "", part)) >= 7:
+                if len(re.sub(r"\D", "", normalize_unicode_digits(part))) >= 7:
                     for region in regions_to_try:
-                        if _try_parse_phone(part, region, seen, found, 0.90):
+                        if _try_parse_phone(
+                            part, region, seen_e164, seen_digits, seen_last10, found, 0.90
+                        ):
                             break
 
     return found

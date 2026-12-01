@@ -1,14 +1,54 @@
 /**
- * Validation utilities for Contact forms (Edit Contact and Review).
- * Provides clear, contextual error messages for invalid user input.
+ * Open-source library-backed validation utilities for Contact forms (Review and Edit).
+ * Uses `validator` (MIT) and Unicode character categories instead of hardcoded ASCII regexes.
  */
+import validator from "validator";
+
+const ALLOWED_COMPANY_NAME_REGEX =
+  /^[\p{L}\p{M}\p{N}\s.,&'\-’‘–—/()+#|।॥:_\u200C\u200D]+$/u;
+
+const CONTROL_CHAR_REGEX = /[\p{Cc}\p{Cf}]/u;
+const HTML_SCRIPT_TAG_REGEX =
+  /<\s*\/?\s*(?:script|iframe|object|embed|svg|img|style|link)\b/i;
 
 /**
- * Validates a Company name:
- * - Must contain at least one alphanumeric character (letter or number).
- * - Cannot consist solely of punctuation or random special characters.
- * - Allowed characters: letters, numbers, spaces, and legitimate business punctuation: . , & - ' / ( ) + #
- * - Minimum 2 characters if provided.
+ * Validates multilingual text fields (`Name`, `Job title`, `Department`, `Addresses`, `extra_fields`)
+ * without script whitelists: rejects invisible control characters, raw HTML/script tags, and length overflows.
+ */
+export function validateSafeText(
+  value?: string | null,
+  fieldLabel = "Field",
+  { minLen = 1, maxLen = 200 }: { minLen?: number; maxLen?: number } = {}
+): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.length < minLen) {
+    return `${fieldLabel} must be at least ${minLen} characters.`;
+  }
+  if (trimmed.length > maxLen) {
+    return `${fieldLabel} cannot exceed ${maxLen} characters.`;
+  }
+  for (const ch of trimmed) {
+    if (
+      ch !== "\n" &&
+      ch !== "\t" &&
+      ch !== "\u200C" &&
+      ch !== "\u200D" &&
+      CONTROL_CHAR_REGEX.test(ch)
+    ) {
+      return `${fieldLabel} contains invalid control characters.`;
+    }
+  }
+  if (HTML_SCRIPT_TAG_REGEX.test(trimmed)) {
+    return `${fieldLabel} cannot contain HTML or script tags.`;
+  }
+  return null;
+}
+
+/**
+ * Validates a Company name across all Unicode scripts (including Indic combining marks and joiners).
  */
 export function validateCompanyName(company?: string | null): string | null {
   if (!company) return null;
@@ -21,50 +61,37 @@ export function validateCompanyName(company?: string | null): string | null {
   if (trimmed.length > 100) {
     return "Company name cannot exceed 100 characters.";
   }
-
-  // Must contain at least one letter or digit
-  const hasAlphanumeric = /[\p{L}\p{N}]/u.test(trimmed);
-  if (!hasAlphanumeric) {
+  if (!/[\p{L}\p{N}]/u.test(trimmed)) {
     return "Company name must contain at least one letter or number.";
   }
-
-  // Check for allowed characters: letters, numbers, spaces, and business punctuation (. , & - ' / ( ) + #)
-  const allowedRegex = /^[\p{L}\p{N}\s.,&'\-/()+#]+$/u;
-  if (!allowedRegex.test(trimmed)) {
+  if (!ALLOWED_COMPANY_NAME_REGEX.test(trimmed)) {
     return "Company name contains invalid special characters.";
   }
-
   return null;
 }
 
 /**
  * Validates a Phone number:
- * - Rejects pure alphabetic text.
- * - Rejects alphanumeric values (e.g. 123abc456).
- * - Restricts characters strictly to: digits 0-9, optional leading +, and formatting characters: spaces, hyphens -, parentheses ( ), dots .
- * - Requires between 7 and 15 digits (E.164 standard).
+ * - Rejects letters in any Unicode script.
+ * - Restricts formatting characters to digits 0-9, optional leading +, spaces, -, (, ), .
+ * - Requires 7 to 15 digits (E.164 bounds); regional plausibility warnings live in fieldJudge.ts.
  */
 export function validatePhoneNumber(phone?: string | null): string | null {
   if (!phone) return null;
   const trimmed = phone.trim();
   if (!trimmed) return null;
 
-  // Check for alphabetic or alphanumeric characters
-  if (/[a-zA-Z]/.test(trimmed)) {
-    const hasDigits = /\d/.test(trimmed);
-    if (hasDigits) {
-      return "Phone number cannot contain letters or alphanumeric text.";
-    }
-    return "Phone number cannot contain letters.";
+  if (/\p{L}/u.test(trimmed)) {
+    return /\d/.test(trimmed)
+      ? "Phone number cannot contain letters or alphanumeric text."
+      : "Phone number cannot contain letters.";
   }
 
-  // Allowed characters: digits, optional leading +, spaces, -, (, ), .
   const validPhoneFormat = /^\+?[0-9\s\-\(\)\.]+$/;
   if (!validPhoneFormat.test(trimmed)) {
     return "Phone number contains invalid characters. Use digits, spaces, hyphens, and optional '+'.";
   }
 
-  // Extract digits only and verify international digit count (7 to 15 digits)
   const digitsOnly = trimmed.replace(/\D/g, "");
   if (digitsOnly.length < 7) {
     return "Phone number must contain at least 7 digits.";
@@ -72,120 +99,81 @@ export function validatePhoneNumber(phone?: string | null): string | null {
   if (digitsOnly.length > 15) {
     return "Phone number cannot exceed 15 digits.";
   }
-
   return null;
 }
 
 /**
- * Validates an Email address:
- * - Rejects random text without @ symbol.
- * - Rejects email without username before @ symbol.
- * - Rejects email containing spaces anywhere.
- * - Rejects numeric-only values.
- * - Enforces valid domain with at least a 2-letter extension (e.g. .com, .in).
+ * Validates an Email address using `validator.isEmail` (MIT) with clear contextual errors.
  */
 export function validateEmail(email?: string | null): string | null {
   if (!email) return null;
-  // If user entered spaces anywhere
   if (/\s/.test(email)) {
     return "Email address cannot contain spaces.";
   }
 
-  const trimmed = email.trim();
+  const trimmed = email.trim().replace(/^mailto:/i, "").trim();
   if (!trimmed) return null;
 
   if (!trimmed.includes("@")) {
     return "Email address must include an '@' symbol.";
   }
-
-  const atCount = (trimmed.match(/@/g) || []).length;
-  if (atCount > 1) {
+  if ((trimmed.match(/@/g) || []).length > 1) {
     return "Email address cannot contain multiple '@' symbols.";
   }
 
   const [localPart, domainPart] = trimmed.split("@");
-
   if (!localPart) {
     return "Email address must include a username before '@'.";
   }
-
   if (!domainPart) {
     return "Email address must include a domain after '@'.";
   }
-
   if (!domainPart.includes(".")) {
     return "Email domain must include a valid extension (e.g. .com).";
   }
 
-  const domainSegments = domainPart.split(".");
-  const tld = domainSegments[domainSegments.length - 1];
-
-  if (!tld || tld.length < 2 || !/^[a-zA-Z]+$/.test(tld)) {
-    return "Email domain extension must be at least 2 letters (e.g. .com).";
-  }
-
-  if (domainSegments.some((seg) => !seg)) {
-    return "Email address contains invalid consecutive dots.";
-  }
-
-  // RFC 5322 standard pattern
-  const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
-  if (!emailRegex.test(trimmed)) {
+  if (!validator.isEmail(trimmed, { allow_utf8_local_part: true })) {
     return "Please enter a valid email address (e.g. name@company.com).";
   }
-
   return null;
 }
 
 /**
- * Validates a Website URL:
- * - Rejects URLs containing spaces anywhere.
- * - Requires a valid domain with at least a 2-letter TLD (e.g. example.com, https://company.org).
- * - Allows optional http:// or https:// prefix.
+ * Validates a Website URL using `validator.isURL` (MIT) and native `URL` parsing
+ * (handles paths, query params, ports, and Unicode/IDN domains).
  */
 export function validateWebsite(website?: string | null): string | null {
   if (!website) return null;
-  // If user entered spaces anywhere in the website
   if (/\s/.test(website)) {
     return "Website URL cannot contain spaces.";
   }
 
   const trimmed = website.trim();
   if (!trimmed) return null;
-
-  // Strip protocol and path/query to check domain
-  let domainWithMaybePath = trimmed;
-  if (/^https?:\/\//i.test(domainWithMaybePath)) {
-    domainWithMaybePath = domainWithMaybePath.replace(/^https?:\/\//i, "");
+  if (trimmed.includes("@")) {
+    return "Website URL cannot be an email address.";
   }
 
-  if (!domainWithMaybePath) {
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (!parsed.hostname || !parsed.hostname.includes(".")) {
+      return "Website domain must include a valid extension (e.g. .com).";
+    }
+  } catch {
     return "Please enter a valid website URL (e.g. https://company.com or company.com).";
   }
 
-  const domain = domainWithMaybePath.split("/")[0].split("?")[0].split("#")[0];
-
-  if (!domain.includes(".")) {
-    return "Website domain must include a valid extension (e.g. .com).";
-  }
-
-  const domainSegments = domain.split(".");
-  const tld = domainSegments[domainSegments.length - 1];
-
-  if (!tld || tld.length < 2 || !/^[a-zA-Z]+$/.test(tld)) {
-    return "Website domain extension must be at least 2 letters (e.g. .com).";
-  }
-
-  if (domainSegments.some((seg) => !seg)) {
-    return "Website URL contains invalid consecutive dots.";
-  }
-
-  // General URL/domain regex
-  const urlRegex = /^(https?:\/\/)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(\/.*)?$/;
-  if (!urlRegex.test(trimmed)) {
+  const ok = validator.isURL(trimmed, {
+    protocols: ["http", "https"],
+    require_protocol: false,
+    require_tld: true,
+    allow_underscores: true,
+    allow_query_components: true,
+    allow_fragments: true,
+  });
+  if (!ok) {
     return "Please enter a valid website URL (e.g. https://company.com or company.com).";
   }
-
   return null;
 }
-

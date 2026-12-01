@@ -2,22 +2,22 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { getCardJob, approveCardJob, deleteCardJob } from "../api";
-import type { DraftContact, ConfidenceLevel, ExtraField } from "../types";
-import { validateCompanyName, validatePhoneNumber, validateEmail, validateWebsite } from "../utils/validators";
+import type { DraftContact, ConfidenceLevel, Warning } from "../types";
 import { detectSocialPlatform } from "../utils/social";
-
-/** Deduplicates phone numbers by normalized sequence or national 10-digit number. */
-function deduplicatePhones<T extends { raw: string; normalized?: string | null }>(phones: T[]): T[] {
-  const seen = new Set<string>();
-  return (phones || []).filter((p) => {
-    const digits = p.raw ? p.raw.replace(/\D/g, "") : "";
-    const key = p.normalized || (digits.length >= 10 ? digits.slice(-10) : digits || p.raw?.trim());
-    if (!key) return true;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
+import {
+  deduplicatePhones,
+  deduplicateEmails,
+  deduplicateWebsites,
+  sanitizeContactFields,
+} from "../utils/contactCleanup";
+import {
+  judgeContactFields,
+  mergeFieldWarnings,
+  groupWarningsByField,
+  applyWarningSuggestion,
+  validateContactFields,
+} from "../utils/fieldJudge";
+import FieldFeedback, { getFieldBorderStyle } from "../components/FieldFeedback";
 
 /** Human-readable labels for extra field keys. */
 const EXTRA_FIELD_LABELS: Record<string, string> = {
@@ -58,21 +58,54 @@ export default function Review() {
   const [saved, setSaved] = useState(false);
   const [logoError, setLogoError] = useState(false);
   const [isRotatingLogo, setIsRotatingLogo] = useState(false);
+  const [serverWarnings, setServerWarnings] = useState<Warning[]>([]);
+  const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     if (!jobId) return;
     getCardJob(jobId).then((job) => {
+      setServerWarnings(job.warnings || []);
       const draft = job.draft_contact;
       if (draft) {
-        setContact({
-          ...draft,
-          phones: deduplicatePhones(draft.phones || []),
-        });
+        setContact(sanitizeContactFields(draft));
       }
     });
   }, [jobId]);
 
   if (!contact) return <div className="page-loading"><div className="spinner" /><p>Loading contact form…</p></div>;
+
+  function clearServerWarnings(fieldOrPrefix: string) {
+    setServerWarnings((prev) =>
+      prev.length === 0
+        ? prev
+        : prev.filter((w) =>
+            fieldOrPrefix.endsWith("[") ? !w.field.startsWith(fieldOrPrefix) : w.field !== fieldOrPrefix
+          )
+    );
+  }
+
+  function dismissWarning(w: Warning) {
+    setDismissedWarnings((prev) => {
+      const next = new Set(prev);
+      next.add(`${w.field}::${w.code}`);
+      return next;
+    });
+  }
+
+  function handleApplySuggestion(w: Warning) {
+    setContact((c) => (c ? applyWarningSuggestion(c, w) : c));
+    setServerWarnings((prev) =>
+      prev.length === 0
+        ? prev
+        : prev.filter((sw) => {
+            if (w.suggestion?.action === "swap_person_company") {
+              return sw.field !== "person.display_name" && sw.field !== "organization.name";
+            }
+            return sw.field !== w.field && sw.field !== w.suggestion?.target_field;
+          })
+    );
+    if (saveError) setSaveError(null);
+  }
 
   function update<K extends keyof DraftContact>(key: K, value: DraftContact[K]) {
     setContact((c) => (c ? { ...c, [key]: value } : c));
@@ -91,6 +124,8 @@ export default function Review() {
         },
       };
     });
+    clearServerWarnings(`extra_fields.${fieldKey}`);
+    if (saveError) setSaveError(null);
   }
 
   function removeExtraField(fieldKey: string) {
@@ -100,32 +135,28 @@ export default function Review() {
       delete updated[fieldKey];
       return { ...c, extra_fields: updated };
     });
+    clearServerWarnings(`extra_fields.${fieldKey}`);
   }
 
   async function onSave() {
     if (!jobId || !contact) return;
 
-    // Validate fields before approving
-    const compErr = validateCompanyName(contact.organization?.name);
-    const phErrors = (contact.phones || []).map((p) => validatePhoneNumber(p.raw));
-    const emErrors = (contact.emails || []).map((e) => validateEmail(e.value));
-    const webErrors = (contact.websites || []).map((w) => validateWebsite(w.raw));
-
-    if (
-      compErr ||
-      phErrors.some((err) => err !== null) ||
-      emErrors.some((err) => err !== null) ||
-      webErrors.some((err) => err !== null)
-    ) {
-      setSaveError("Please fix the validation errors before saving.");
+    // Validate all contact fields (including Indic/Unicode, duplicates, and dynamic metadata) before approving
+    const { hasErrors } = validateContactFields(contact);
+    if (hasErrors) {
+      setSaveError("Please fix the validation and duplicate errors before saving.");
       return;
     }
 
     setSaving(true);
     setSaveError(null);
     try {
-      const dedupedPhones = deduplicatePhones(contact.phones || []);
-      const payload = { ...contact, phones: dedupedPhones };
+      const payload = {
+        ...contact,
+        phones: deduplicatePhones(contact.phones || []),
+        emails: deduplicateEmails(contact.emails || []),
+        websites: deduplicateWebsites(contact.websites || []),
+      };
       const result = await approveCardJob(jobId, payload);
       if (result.status === "duplicate_warning") {
         setSaveError(`${result.message} Save again to create a new contact anyway.`);
@@ -165,6 +196,10 @@ export default function Review() {
 
   const extraFieldKeys = Object.keys(contact.extra_fields || {});
   const hasExtraFields = extraFieldKeys.length > 0;
+  const { errorsByField } = validateContactFields(contact);
+  const warningsByField = groupWarningsByField(
+    mergeFieldWarnings(serverWarnings, judgeContactFields(contact), dismissedWarnings)
+  );
 
 
 
@@ -226,9 +261,21 @@ export default function Review() {
           </span>
           <input
             value={contact.person.display_name ?? ""}
-            onChange={(e) =>
-              update("person", { ...contact.person, display_name: e.target.value, source: "user" })
-            }
+            onChange={(e) => {
+              update("person", { ...contact.person, display_name: e.target.value, source: "user" });
+              clearServerWarnings("person.display_name");
+              if (saveError) setSaveError(null);
+            }}
+            style={getFieldBorderStyle(
+              errorsByField["person.display_name"],
+              warningsByField["person.display_name"]
+            )}
+          />
+          <FieldFeedback
+            error={errorsByField["person.display_name"]}
+            warnings={warningsByField["person.display_name"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
           />
         </label>
 
@@ -238,9 +285,21 @@ export default function Review() {
           </span>
           <input
             value={contact.organization.job_title ?? ""}
-            onChange={(e) =>
-              update("organization", { ...contact.organization, job_title: e.target.value, source: "user" })
-            }
+            onChange={(e) => {
+              update("organization", { ...contact.organization, job_title: e.target.value, source: "user" });
+              clearServerWarnings("organization.job_title");
+              if (saveError) setSaveError(null);
+            }}
+            style={getFieldBorderStyle(
+              errorsByField["organization.job_title"],
+              warningsByField["organization.job_title"]
+            )}
+          />
+          <FieldFeedback
+            error={errorsByField["organization.job_title"]}
+            warnings={warningsByField["organization.job_title"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
           />
         </label>
 
@@ -252,29 +311,42 @@ export default function Review() {
             value={contact.organization.name ?? ""}
             onChange={(e) => {
               update("organization", { ...contact.organization, name: e.target.value, source: "user" });
+              clearServerWarnings("organization.name");
               if (saveError) setSaveError(null);
             }}
             placeholder="e.g. Acme Corporation"
-            style={
-              validateCompanyName(contact.organization.name)
-                ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" }
-                : undefined
-            }
+            style={getFieldBorderStyle(
+              errorsByField["organization.name"],
+              warningsByField["organization.name"]
+            )}
           />
-          {validateCompanyName(contact.organization.name) && (
-            <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-              <i className="fa-solid fa-circle-exclamation" /> {validateCompanyName(contact.organization.name)}
-            </span>
-          )}
+          <FieldFeedback
+            error={errorsByField["organization.name"]}
+            warnings={warningsByField["organization.name"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
+          />
         </label>
 
         <label>
           <span className="field-label">Department</span>
           <input
             value={contact.organization.department ?? ""}
-            onChange={(e) =>
-              update("organization", { ...contact.organization, department: e.target.value, source: "user" })
-            }
+            onChange={(e) => {
+              update("organization", { ...contact.organization, department: e.target.value, source: "user" });
+              clearServerWarnings("organization.department");
+              if (saveError) setSaveError(null);
+            }}
+            style={getFieldBorderStyle(
+              errorsByField["organization.department"],
+              warningsByField["organization.department"]
+            )}
+          />
+          <FieldFeedback
+            error={errorsByField["organization.department"]}
+            warnings={warningsByField["organization.department"]}
+            onApplySuggestion={handleApplySuggestion}
+            onDismissWarning={dismissWarning}
           />
         </label>
       </section>
@@ -283,30 +355,37 @@ export default function Review() {
         title="Phone numbers"
         items={contact.phones}
         render={(item, i) => {
-          const pError = validatePhoneNumber(item.raw);
+          const fieldKey = `phones[${i}]`;
+          const pError = errorsByField[fieldKey];
+          const pWarnings = warningsByField[fieldKey];
           return (
             <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
               <input
                 value={item.raw}
                 onChange={(e) => {
                   const next = [...contact.phones];
-                  next[i] = { ...item, raw: e.target.value, source: "user" };
+                  next[i] = { ...item, raw: e.target.value, normalized: null, source: "user" };
                   update("phones", next);
+                  clearServerWarnings(fieldKey);
                   if (saveError) setSaveError(null);
                 }}
                 placeholder="e.g. +1 555 123 4567"
-                style={pError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+                style={getFieldBorderStyle(pError, pWarnings)}
               />
-              {pError && (
-                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-                  <i className="fa-solid fa-circle-exclamation" /> {pError}
-                </span>
-              )}
+              <FieldFeedback
+                error={pError}
+                warnings={pWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
             </div>
           );
         }}
         level={(item) => item.level}
-        onRemove={(i) => update("phones", contact.phones.filter((_, idx) => idx !== i))}
+        onRemove={(i) => {
+          update("phones", contact.phones.filter((_, idx) => idx !== i));
+          clearServerWarnings("phones[");
+        }}
         onAdd={() =>
           update("phones", [
             ...contact.phones,
@@ -319,7 +398,9 @@ export default function Review() {
         title="Emails"
         items={contact.emails}
         render={(item, i) => {
-          const eError = validateEmail(item.value);
+          const fieldKey = `emails[${i}]`;
+          const eError = errorsByField[fieldKey];
+          const eWarnings = warningsByField[fieldKey];
           return (
             <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
               <input
@@ -328,21 +409,26 @@ export default function Review() {
                   const next = [...contact.emails];
                   next[i] = { ...item, value: e.target.value, source: "user" };
                   update("emails", next);
+                  clearServerWarnings(fieldKey);
                   if (saveError) setSaveError(null);
                 }}
                 placeholder="e.g. alex@company.com"
-                style={eError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+                style={getFieldBorderStyle(eError, eWarnings)}
               />
-              {eError && (
-                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-                  <i className="fa-solid fa-circle-exclamation" /> {eError}
-                </span>
-              )}
+              <FieldFeedback
+                error={eError}
+                warnings={eWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
             </div>
           );
         }}
         level={(item) => item.level}
-        onRemove={(i) => update("emails", contact.emails.filter((_, idx) => idx !== i))}
+        onRemove={(i) => {
+          update("emails", contact.emails.filter((_, idx) => idx !== i));
+          clearServerWarnings("emails[");
+        }}
         onAdd={() =>
           update("emails", [
             ...contact.emails,
@@ -355,7 +441,9 @@ export default function Review() {
         title="Websites"
         items={contact.websites}
         render={(item, i) => {
-          const wError = validateWebsite(item.raw);
+          const fieldKey = `websites[${i}]`;
+          const wError = errorsByField[fieldKey];
+          const wWarnings = warningsByField[fieldKey];
           const platform = detectSocialPlatform(item.raw);
           return (
             <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
@@ -370,21 +458,26 @@ export default function Review() {
                   const next = [...contact.websites];
                   next[i] = { ...item, raw: e.target.value, source: "user" };
                   update("websites", next);
+                  clearServerWarnings(fieldKey);
                   if (saveError) setSaveError(null);
                 }}
                 placeholder="e.g. https://company.com or social link"
-                style={wError ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" } : undefined}
+                style={getFieldBorderStyle(wError, wWarnings)}
               />
-              {wError && (
-                <span style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "4px", display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-                  <i className="fa-solid fa-circle-exclamation" /> {wError}
-                </span>
-              )}
+              <FieldFeedback
+                error={wError}
+                warnings={wWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
             </div>
           );
         }}
         level={(item) => item.level}
-        onRemove={(i) => update("websites", contact.websites.filter((_, idx) => idx !== i))}
+        onRemove={(i) => {
+          update("websites", contact.websites.filter((_, idx) => idx !== i));
+          clearServerWarnings("websites[");
+        }}
         onAdd={() =>
           update("websites", [
             ...contact.websites,
@@ -396,18 +489,37 @@ export default function Review() {
       <RepeatedList
         title="Addresses"
         items={contact.addresses}
-        render={(item, i) => (
-          <textarea
-            value={item.display_lines.join("\n")}
-            onChange={(e) => {
-              const next = [...contact.addresses];
-              next[i] = { ...item, display_lines: e.target.value.split("\n"), source: "user" };
-              update("addresses", next);
-            }}
-          />
-        )}
+        render={(item, i) => {
+          const fieldKey = `addresses[${i}]`;
+          const aError = errorsByField[fieldKey];
+          const aWarnings = warningsByField[fieldKey];
+          return (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+              <textarea
+                value={item.display_lines.join("\n")}
+                onChange={(e) => {
+                  const next = [...contact.addresses];
+                  next[i] = { ...item, display_lines: e.target.value.split("\n"), source: "user" };
+                  update("addresses", next);
+                  clearServerWarnings(fieldKey);
+                  if (saveError) setSaveError(null);
+                }}
+                style={{ width: "100%", ...getFieldBorderStyle(aError, aWarnings) }}
+              />
+              <FieldFeedback
+                error={aError}
+                warnings={aWarnings}
+                onApplySuggestion={handleApplySuggestion}
+                onDismissWarning={dismissWarning}
+              />
+            </div>
+          );
+        }}
         level={(item) => item.level}
-        onRemove={(i) => update("addresses", contact.addresses.filter((_, idx) => idx !== i))}
+        onRemove={(i) => {
+          update("addresses", contact.addresses.filter((_, idx) => idx !== i));
+          clearServerWarnings("addresses[");
+        }}
         onAdd={() =>
           update("addresses", [
             ...contact.addresses,
@@ -446,17 +558,23 @@ export default function Review() {
             {extraFieldKeys.map((key) => {
               const field = contact.extra_fields[key];
               if (!field) return null;
+              const fieldKey = `extra_fields.${key}`;
+              const efError = errorsByField[fieldKey];
+              const efWarnings = warningsByField[fieldKey];
               const platform = detectSocialPlatform(field.value);
               return (
                 <motion.div
                   key={key}
                   className="repeated-row"
+                  style={{ alignItems: "flex-start" }}
                   initial={{ opacity: 0, x: -10 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.3 }}
                 >
-                  <ConfidenceDot level={field.level} />
-                  <div style={{ flex: 1 }}>
+                  <div style={{ paddingTop: "10px" }}>
+                    <ConfidenceDot level={field.level} />
+                  </div>
+                  <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                     <div style={{
                       fontSize: "0.72rem",
                       fontWeight: 700,
@@ -503,12 +621,20 @@ export default function Review() {
                     <input
                       value={field.value}
                       onChange={(e) => updateExtraField(key, e.target.value)}
+                      style={getFieldBorderStyle(efError, efWarnings)}
+                    />
+                    <FieldFeedback
+                      error={efError}
+                      warnings={efWarnings}
+                      onApplySuggestion={handleApplySuggestion}
+                      onDismissWarning={dismissWarning}
                     />
                   </div>
                   <button
                     className="btn-icon"
                     onClick={() => removeExtraField(key)}
                     aria-label={`Remove ${humanizeKey(key)}`}
+                    style={{ marginTop: "6px" }}
                   >
                     <i className="fa-solid fa-xmark"></i>
                   </button>

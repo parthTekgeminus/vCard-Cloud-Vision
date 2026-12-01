@@ -95,10 +95,19 @@ export type JobStatus =
   | "completed"
   | "failed";
 
+export interface WarningSuggestion {
+  action: "swap_person_company" | "move_to_extra" | "replace_value" | "remove_field";
+  label: string;
+  target_field?: string | null;
+  value?: string | null;
+}
+
 export interface Warning {
   code: string;
   field: string;
   message?: string;
+  severity?: "error" | "warning";
+  suggestion?: WarningSuggestion | null;
 }
 
 export interface CardJob {

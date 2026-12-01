@@ -6,7 +6,6 @@ quality checks, bounding box grounding, and failure recovery.
 
 import asyncio
 import logging
-import re
 import inngest
 from app.inngest_client import inngest_client
 from app.core.config import settings
@@ -16,6 +15,8 @@ from app.services.quality import assess_image_quality
 from app.services.vision_ocr import extract_text_from_image
 from app.services.normalization import normalize_ocr_text
 from app.services.parsers import run_deterministic_parsers
+from app.services.contact_dedup import merge_and_deduplicate_contact_fields
+from app.services.field_judge import judge_contact_fields
 from app.services.extraction import extract_ambiguous_fields
 from app.services.validation import validate_is_card, validate_card_image, validate_card_image_async
 from app.services.logo_extractor import extract_logo_from_image, extract_logo_from_image_async
@@ -280,22 +281,8 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
     logo_url = logo_result.get("logo_url")
     logo_storage_key = logo_result.get("storage_uri")
 
-    # Merge deterministic and LLM websites/emails
-    websites = list(deterministic.get("websites", []))
-    existing_urls = {w.normalized.lower() for w in websites if getattr(w, "normalized", None)}
-    for w in llm_fields.get("websites", []):
-        w_norm = getattr(w, "normalized", getattr(w, "raw", "")).lower()
-        if w_norm and w_norm not in existing_urls:
-            websites.append(w)
-            existing_urls.add(w_norm)
-
-    emails = list(deterministic.get("emails", []))
-    existing_emails = {e.value.lower() for e in emails if getattr(e, "value", None)}
-    for e in llm_fields.get("emails", []):
-        e_val = getattr(e, "value", str(e)).lower()
-        if e_val and e_val not in existing_emails:
-            emails.append(e)
-            existing_emails.add(e_val)
+    # Merge deterministic & LLM fields and scrub cross-field duplicates
+    merged = merge_and_deduplicate_contact_fields(deterministic, llm_fields)
 
     # 8. Build Draft Contact & Update MongoDB
     front_image_url = updated_front_url or data.get("front_image_url") or source_info.get("front_image_url")
@@ -303,28 +290,14 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
     back_image_url = updated_back_url or data.get("back_image_url") or source_info.get("back_image_url")
     back_image_storage_key = updated_back_key or data.get("back_image_key") or source_info.get("back_image_storage_key")
 
-    # Deduplicate phones before building draft contact
-    raw_phones = deterministic.get("phones", [])
-    deduped_phones = []
-    seen_phone_keys = set()
-    for p in raw_phones:
-        digits = re.sub(r"\D", "", getattr(p, "raw", "") or "")
-        norm = getattr(p, "normalized", "") or ""
-        last10 = digits[-10:] if len(digits) >= 10 else digits
-        keys = {k for k in (norm, digits, last10) if k}
-        if any(k in seen_phone_keys for k in keys):
-            continue
-        seen_phone_keys.update(keys)
-        deduped_phones.append(p)
-
     draft = DraftContact(
-        person=llm_fields["person"],
-        organization=llm_fields["organization"],
-        addresses=llm_fields["addresses"],
-        phones=deduped_phones,
-        emails=emails,
-        websites=websites,
-        extra_fields=llm_fields.get("extra_fields", {}),
+        person=merged["person"],
+        organization=merged["organization"],
+        addresses=merged["addresses"],
+        phones=merged["phones"],
+        emails=merged["emails"],
+        websites=merged["websites"],
+        extra_fields=merged["extra_fields"],
         logo_url=logo_url,
         logo_storage_key=logo_storage_key,
         source=Source(
@@ -354,6 +327,8 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         },
     }
 
+    field_warnings = judge_contact_fields(draft, llm_fields.get("warnings"))
+
     await job_repo.update_job_status(
         user_id,
         job_id,
@@ -361,6 +336,7 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         {
             "draft_contact": draft.model_dump(),
             "intermediate_data": intermediate_data,
+            "warnings": [w.model_dump() for w in field_warnings],
         }
     )
 

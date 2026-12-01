@@ -258,7 +258,7 @@ export default function Dashboard() {
       )}
 
       {/* ── Sequential Batch Processing Status Banner ── */}
-      {s.queued_count && s.queued_count > 0 ? (
+      {(s.queued_count ?? 0) > 0 ? (
         <motion.section
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -651,7 +651,16 @@ export default function Dashboard() {
               const backUrl = draft?.source?.back_image_url || (job as unknown as { back_image_url?: string }).back_image_url;
               const warning = job.warnings?.[0]?.message || "Validation check failed for this image.";
               const isMultiple = job.error === "multiple_cards" || job.warnings?.[0]?.code === "MULTIPLE_CARDS_DETECTED";
-              const title = isMultiple ? "Multiple Cards in Frame" : "Scan Rejected";
+              const isQueueLost =
+                job.warnings?.[0]?.code === "QUEUE_LOST" ||
+                job.error === "stalled_in_queue" ||
+                job.error === "processing_incomplete" ||
+                Boolean(job.error && job.error.startsWith("queue_"));
+              const title = isMultiple
+                ? "Multiple Cards in Frame"
+                : isQueueLost
+                ? "Processing Interrupted"
+                : "Scan Rejected";
 
               return (
                 <div
@@ -761,13 +770,13 @@ export default function Dashboard() {
                       <span style={{
                         fontSize: "0.65rem",
                         fontWeight: 700,
-                        background: isMultiple ? "#fef3c7" : "#fee2e2",
-                        color: isMultiple ? "#92400e" : "#b91c1c",
+                        background: isMultiple || isQueueLost ? "#fef3c7" : "#fee2e2",
+                        color: isMultiple || isQueueLost ? "#92400e" : "#b91c1c",
                         padding: "2px 8px",
                         borderRadius: "9999px",
                         flexShrink: 0
                       }}>
-                        {isMultiple ? "Multiple Cards" : "Failed Scan"}
+                        {isMultiple ? "Multiple Cards" : isQueueLost ? "Queue Interrupted" : "Failed Scan"}
                       </span>
                     </div>
                     <p style={{

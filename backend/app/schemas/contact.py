@@ -8,7 +8,11 @@ from typing import List, Optional, Literal
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 import uuid
 import re
+import unicodedata
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
+from email_validator import EmailNotValidError, validate_email as _ev_validate_email
+import phonenumbers
 
 ConfidenceLevel = Literal["high", "medium", "low"]
 
@@ -127,16 +131,31 @@ class DraftContact(BaseModel):
     processing: ProcessingMeta = Field(default_factory=ProcessingMeta)
 
 
+class WarningSuggestion(BaseModel):
+    action: Literal[
+        "swap_person_company",
+        "move_to_extra",
+        "replace_value",
+        "remove_field",
+    ]
+    label: str
+    target_field: Optional[str] = None
+    value: Optional[str] = None
+
+
 class Warning(BaseModel):
     code: str
     field: str
     message: str = ""
+    severity: Literal["error", "warning"] = "warning"
+    suggestion: Optional[WarningSuggestion] = None
 
 
 class CardJob(BaseModel):
     job_id: str = Field(default_factory=lambda: f"job_{uuid.uuid4().hex}")
     status: JobStatus = "draft"
     batch_id: Optional[str] = None
+    inngest_event_id: Optional[str] = None
     history: List[dict] = Field(default_factory=list)
     draft_contact: Optional[DraftContact] = None
     intermediate_data: dict = Field(default_factory=dict)
@@ -152,11 +171,23 @@ class CardJob(BaseModel):
 # Contact Field Validation Helpers
 # ---------------------------------------------------------------------------
 
+_ALLOWED_COMPANY_PUNCTUATION = set(".,&'-’‘–—/()+#|।॥:_\u200c\u200d")
+
+
+def _is_allowed_company_char(ch: str) -> bool:
+    if ch.isspace() or ch in _ALLOWED_COMPANY_PUNCTUATION:
+        return True
+    # Allow all Unicode letters (L), combining marks (M: Indic matras, halant,
+    # nukta, anusvara, visarga, diacritics), and numbers (N).
+    return unicodedata.category(ch)[0] in ("L", "M", "N")
+
+
 def validate_company_name(name: Optional[str]) -> Optional[str]:
     """
     Validates company name:
-    - Must contain at least one letter or number.
-    - Only allows letters, numbers, spaces, and . , & - ' / ( ) + #
+    - Must contain at least one Unicode letter or number.
+    - Supports all Unicode scripts (including combining marks/matras and joiners)
+      plus standard business and Indic punctuation.
     - Length between 2 and 100 characters.
     """
     if not name:
@@ -168,21 +199,20 @@ def validate_company_name(name: Optional[str]) -> Optional[str]:
         raise ValueError("Company name must be at least 2 characters.")
     if len(trimmed) > 100:
         raise ValueError("Company name cannot exceed 100 characters.")
-    
-    if not any(c.isalnum() for c in trimmed):
+
+    if not any(unicodedata.category(c)[0] in ("L", "N") for c in trimmed):
         raise ValueError("Company name must contain at least one letter or number.")
-        
-    allowed_pattern = r"^[\w\s.,&'\-/()+#]+$"
-    if not re.match(allowed_pattern, trimmed, re.UNICODE):
+
+    if not all(_is_allowed_company_char(c) for c in trimmed):
         raise ValueError("Company name contains invalid special characters.")
-        
+
     return trimmed
 
 
 def validate_phone_number(phone_raw: Optional[str]) -> Optional[str]:
     """
     Validates phone number:
-    - Rejects letters and alphanumeric text.
+    - Rejects letters and alphanumeric text in any script.
     - Allows only digits, optional leading +, spaces, -, (, ), .
     - Requires between 7 and 15 digits.
     """
@@ -191,47 +221,71 @@ def validate_phone_number(phone_raw: Optional[str]) -> Optional[str]:
     trimmed = phone_raw.strip()
     if not trimmed:
         return None
-        
-    if re.search(r"[a-zA-Z]", trimmed):
+
+    if any(unicodedata.category(c)[0] == "L" for c in trimmed):
         has_digits = bool(re.search(r"\d", trimmed))
         if has_digits:
             raise ValueError("Phone number cannot contain letters or alphanumeric text.")
         raise ValueError("Phone number cannot contain letters.")
-        
+
     if not re.match(r"^\+?[0-9\s\-\(\)\.]+$", trimmed):
         raise ValueError("Phone number contains invalid characters. Use digits, spaces, hyphens, and optional '+'.")
-        
+
     digits_only = re.sub(r"\D", "", trimmed)
     if len(digits_only) < 7:
         raise ValueError("Phone number must contain at least 7 digits.")
     if len(digits_only) > 15:
         raise ValueError("Phone number cannot exceed 15 digits.")
-        
+
+    return trimmed
+
+
+_HTML_TAG_RE = re.compile(r"<\s*/?\s*(?:script|iframe|object|embed|svg|img|style|link)\b", re.IGNORECASE)
+
+
+def validate_safe_text(
+    value: Optional[str], field_label: str = "Field", *, min_len: int = 1, max_len: int = 200
+) -> Optional[str]:
+    """
+    Multilingual-safe validator for Name, Job Title, Department, Addresses, and Extra Fields.
+    Never uses a script whitelist; rejects invisible control characters, raw script/HTML
+    tags, and oversized payloads.
+    """
+    if not value:
+        return value
+    trimmed = value.strip()
+    if not trimmed:
+        return None
+    if len(trimmed) < min_len:
+        raise ValueError(f"{field_label} must be at least {min_len} characters.")
+    if len(trimmed) > max_len:
+        raise ValueError(f"{field_label} cannot exceed {max_len} characters.")
+    if any(ch not in ("\n", "\t", "\u200c", "\u200d") and unicodedata.category(ch)[0] == "C" for ch in trimmed):
+        raise ValueError(f"{field_label} contains invalid control characters.")
+    if _HTML_TAG_RE.search(trimmed):
+        raise ValueError(f"{field_label} cannot contain HTML or script tags.")
     return trimmed
 
 
 def validate_email_address(email_value: Optional[str]) -> Optional[str]:
     """
-    Validates email address:
-    - Rejects spaces.
-    - Requires @ symbol and username before @.
-    - Requires valid domain and at least 2-letter TLD.
-    - Rejects random text and numeric-only values.
+    Validates email address using open-source `email-validator` (RFC + UTF-8/EAI syntax)
+    with friendly error messages and zero custom email regexes.
     """
     if not email_value:
         return email_value
     if re.search(r"\s", email_value):
         raise ValueError("Email address cannot contain spaces.")
-        
-    trimmed = email_value.strip()
+
+    trimmed = _clean_email_str(email_value)
     if not trimmed:
         return None
-        
+
     if "@" not in trimmed:
         raise ValueError("Email address must include an '@' symbol.")
     if trimmed.count("@") > 1:
         raise ValueError("Email address cannot contain multiple '@' symbols.")
-        
+
     local_part, domain_part = trimmed.split("@", 1)
     if not local_part:
         raise ValueError("Email address must include a username before '@'.")
@@ -239,77 +293,259 @@ def validate_email_address(email_value: Optional[str]) -> Optional[str]:
         raise ValueError("Email address must include a domain after '@'.")
     if "." not in domain_part:
         raise ValueError("Email domain must include a valid extension (e.g. .com).")
-        
-    domain_segments = domain_part.split(".")
-    tld = domain_segments[-1]
-    if not tld or len(tld) < 2 or not tld.isalpha():
-        raise ValueError("Email domain extension must be at least 2 letters (e.g. .com).")
-    if any(not seg for seg in domain_segments):
-        raise ValueError("Email address contains invalid consecutive dots.")
-        
-    email_regex = r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$"
-    if not re.match(email_regex, trimmed):
+
+    try:
+        _ev_validate_email(
+            trimmed,
+            check_deliverability=False,
+            allow_smtputf8=True,
+        )
+        return trimmed
+    except EmailNotValidError:
         raise ValueError("Please enter a valid email address (e.g. name@company.com).")
-        
-    return trimmed
-        
+
+
 def validate_website_url(website_raw: Optional[str]) -> Optional[str]:
     """
-    Validates website URL:
-    - Rejects URLs containing spaces.
-    - Requires valid domain and at least 2-letter TLD.
-    - Allows optional http:// or https:// prefix.
+    Validates website URL using Python stdlib `urllib.parse` + `idna` encoding
+    (supports paths, query params, ports, and Unicode/IDN domains).
     """
     if not website_raw:
         return website_raw
     if re.search(r"\s", website_raw):
         raise ValueError("Website URL cannot contain spaces.")
-        
+
     trimmed = website_raw.strip()
     if not trimmed:
         return None
-        
-    domain_with_path = re.sub(r"^https?://", "", trimmed, flags=re.IGNORECASE)
-    if not domain_with_path:
+    if "@" in trimmed:
+        raise ValueError("Website URL cannot be an email address.")
+
+    candidate = (
+        trimmed
+        if trimmed.lower().startswith(("http://", "https://"))
+        else f"https://{trimmed}"
+    )
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
         raise ValueError("Please enter a valid website URL (e.g. https://company.com or company.com).")
-        
-    domain = re.split(r"[/\\?#]", domain_with_path)[0]
-    if "." not in domain:
+
+    host = (parsed.hostname or "").strip(".")
+    if not host or "." not in host:
         raise ValueError("Website domain must include a valid extension (e.g. .com).")
-        
-    domain_segments = domain.split(".")
-    tld = domain_segments[-1]
-    if not tld or len(tld) < 2 or not tld.isalpha():
-        raise ValueError("Website domain extension must be at least 2 letters (e.g. .com).")
-    if any(not seg for seg in domain_segments):
-        raise ValueError("Website URL contains invalid consecutive dots.")
-        
-    url_regex = r"^(https?://)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(/.*)?$"
-    if not re.match(url_regex, trimmed):
+
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError:
         raise ValueError("Please enter a valid website URL (e.g. https://company.com or company.com).")
-        
+
+    labels = ascii_host.split(".")
+    if any(not lbl or len(lbl) > 63 for lbl in labels):
+        raise ValueError("Website URL contains invalid domain segments.")
+    tld = labels[-1]
+    if len(tld) < 2 or not (tld.isalpha() or tld.startswith("xn--")):
+        raise ValueError("Website domain extension must be at least 2 letters (e.g. .com).")
+
     return trimmed
 
 
-def _deduplicate_phones_list(phones: Optional[List[Phone]]) -> Optional[List[Phone]]:
+def _resolve_e164(raw: str, normalized: Optional[str] = None) -> Optional[str]:
+    if normalized and normalized.startswith("+"):
+        return normalized
+    cleaned = re.sub(r"[()]", "", (raw or "").strip())
+    cleaned = re.sub(r"\+\s+", "+", cleaned)
+    if not cleaned:
+        return normalized
+    try:
+        parsed = phonenumbers.parse(cleaned, "IN")
+        if phonenumbers.is_valid_number(parsed):
+            return phonenumbers.format_number(
+                parsed, phonenumbers.PhoneNumberFormat.E164
+            )
+    except phonenumbers.NumberParseException:
+        pass
+    digits = re.sub(r"\D", "", cleaned)
+    if cleaned.startswith("+") and len(digits) >= 7:
+        return f"+{digits}"
+    return normalized
+
+
+def _is_duplicate_phone(
+    e164: Optional[str],
+    digits: str,
+    last10: str,
+    seen_e164: set[str],
+    seen_digits: set[str],
+    seen_last10: dict[str, set[Optional[str]]],
+) -> bool:
+    if e164 and e164 in seen_e164:
+        return True
+    if digits and digits in seen_digits:
+        return True
+    if last10 and last10 in seen_last10:
+        prev_e164s = seen_last10[last10]
+        # Only reject as duplicate when we don't have two provably distinct E.164 country numbers.
+        if not e164 or None in prev_e164s or e164 in prev_e164s:
+            return True
+    return False
+
+
+def _record_phone(
+    e164: Optional[str],
+    digits: str,
+    last10: str,
+    seen_e164: set[str],
+    seen_digits: set[str],
+    seen_last10: dict[str, set[Optional[str]]],
+) -> None:
+    if e164:
+        seen_e164.add(e164)
+        norm_digits = re.sub(r"\D", "", e164)
+        if norm_digits:
+            seen_digits.add(norm_digits)
+    if digits:
+        seen_digits.add(digits)
+    if last10:
+        seen_last10.setdefault(last10, set()).add(e164)
+
+
+def _deduplicate_phones_list(
+    phones: Optional[List[Phone]], *, validate: bool = True
+) -> Optional[List[Phone]]:
     if not phones:
         return phones
-    deduped = []
-    seen = set()
+    deduped: List[Phone] = []
+    seen_e164: set[str] = set()
+    seen_digits: set[str] = set()
+    seen_last10: dict[str, set[Optional[str]]] = {}
     for p in phones:
         if not p or not getattr(p, "raw", None):
             continue
-        valid_raw = validate_phone_number(p.raw)
-        p.raw = valid_raw
-        digits = re.sub(r"\D", "", valid_raw)
-        norm = getattr(p, "normalized", None) or ""
-        last10 = digits[-10:] if len(digits) >= 10 else digits
-        keys = {k for k in (norm, digits, last10, valid_raw) if k}
-        if any(k in seen for k in keys):
+        raw_val = p.raw.strip()
+        if not raw_val:
             continue
-        seen.update(keys)
+        if validate:
+            raw_val = validate_phone_number(raw_val)
+        p.raw = raw_val
+        e164 = _resolve_e164(raw_val, getattr(p, "normalized", None))
+        if e164 and not getattr(p, "normalized", None):
+            p.normalized = e164
+        digits = re.sub(r"\D", "", raw_val)
+        norm_digits = re.sub(r"\D", "", e164) if e164 else digits
+        last10 = (
+            norm_digits[-10:]
+            if len(norm_digits) >= 10
+            else (digits[-10:] if len(digits) >= 10 else digits)
+        )
+        if _is_duplicate_phone(e164, digits, last10, seen_e164, seen_digits, seen_last10):
+            continue
+        _record_phone(e164, digits, last10, seen_e164, seen_digits, seen_last10)
         deduped.append(p)
     return deduped
+
+
+def _clean_email_str(value: str) -> str:
+    return re.sub(r"^mailto:", "", value.strip(), flags=re.IGNORECASE).strip()
+
+
+def _deduplicate_emails_list(
+    emails: Optional[List[Email]], *, validate: bool = True
+) -> Optional[List[Email]]:
+    if not emails:
+        return emails
+    deduped: List[Email] = []
+    seen: set[str] = set()
+    for e in emails:
+        if not e or not getattr(e, "value", None):
+            continue
+        cleaned = _clean_email_str(e.value)
+        if not cleaned:
+            continue
+        if validate:
+            cleaned = validate_email_address(cleaned)
+        key = cleaned.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        e.value = cleaned
+        deduped.append(e)
+    return deduped
+
+
+def canonical_website_key(raw: Optional[str]) -> str:
+    if not raw:
+        return ""
+    val = raw.strip().lower()
+    val = re.sub(r"^https?://", "", val)
+    if val.startswith("www."):
+        val = val[4:]
+    return val.rstrip("/")
+
+
+def _deduplicate_websites_list(
+    websites: Optional[List[Website]], *, validate: bool = True
+) -> Optional[List[Website]]:
+    if not websites:
+        return websites
+    deduped: List[Website] = []
+    seen: set[str] = set()
+    for w in websites:
+        if not w or not getattr(w, "raw", None):
+            continue
+        raw_val = w.raw.strip()
+        if not raw_val or "@" in raw_val:
+            continue
+        if validate:
+            raw_val = validate_website_url(raw_val)
+        key = canonical_website_key(getattr(w, "normalized", None) or raw_val)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        w.raw = raw_val
+        if not getattr(w, "normalized", None):
+            w.normalized = (
+                raw_val
+                if raw_val.lower().startswith(("http://", "https://"))
+                else f"https://{raw_val}"
+            )
+        deduped.append(w)
+    return deduped
+
+
+def _validate_contact_text_fields(
+    person: Optional[Person],
+    organization: Optional[Organization],
+    addresses: Optional[List[Address]],
+    extra_fields: Optional[dict[str, ExtraField]],
+) -> None:
+    if person:
+        if person.display_name:
+            person.display_name = validate_safe_text(person.display_name, "Name", min_len=1, max_len=120)
+        if person.honorific:
+            person.honorific = validate_safe_text(person.honorific, "Honorific", min_len=1, max_len=40)
+    if organization:
+        if organization.name:
+            organization.name = validate_company_name(organization.name)
+        if organization.job_title:
+            organization.job_title = validate_safe_text(organization.job_title, "Job title", min_len=1, max_len=120)
+        if organization.department:
+            organization.department = validate_safe_text(organization.department, "Department", min_len=1, max_len=120)
+    if addresses:
+        for addr in addresses:
+            if addr and addr.display_lines:
+                cleaned_lines = []
+                for line in addr.display_lines:
+                    safe = validate_safe_text(line, "Address", min_len=1, max_len=250)
+                    if safe:
+                        cleaned_lines.append(safe)
+                addr.display_lines = cleaned_lines
+    if extra_fields:
+        for key, ef in extra_fields.items():
+            if ef and ef.value:
+                safe = validate_safe_text(ef.value, key, min_len=1, max_len=500)
+                if safe is not None:
+                    ef.value = safe
 
 
 class ApproveRequest(BaseModel):
@@ -321,28 +557,13 @@ class ApproveRequest(BaseModel):
     @field_validator("contact")
     @classmethod
     def validate_contact(cls, v: DraftContact) -> DraftContact:
-        if v.organization and v.organization.name:
-            v.organization.name = validate_company_name(v.organization.name)
+        _validate_contact_text_fields(v.person, v.organization, v.addresses, v.extra_fields)
         if v.phones:
-            v.phones = _deduplicate_phones_list(v.phones) or []
+            v.phones = _deduplicate_phones_list(v.phones, validate=True) or []
         if v.emails:
-            cleaned_emails = []
-            for e in v.emails:
-                if e and e.value:
-                    val = validate_email_address(e.value)
-                    if val:
-                        e.value = val
-                        cleaned_emails.append(e)
-            v.emails = cleaned_emails
+            v.emails = _deduplicate_emails_list(v.emails, validate=True) or []
         if v.websites:
-            cleaned_websites = []
-            for w in v.websites:
-                if w and w.raw:
-                    val = validate_website_url(w.raw)
-                    if val:
-                        w.raw = val
-                        cleaned_websites.append(w)
-            v.websites = cleaned_websites
+            v.websites = _deduplicate_websites_list(v.websites, validate=True) or []
         return v
 
 
@@ -373,7 +594,17 @@ class Contact(BaseModel):
     @field_validator("phones")
     @classmethod
     def validate_contact_phones(cls, v: List[Phone]) -> List[Phone]:
-        return _deduplicate_phones_list(v) or []
+        return _deduplicate_phones_list(v, validate=False) or []
+
+    @field_validator("emails")
+    @classmethod
+    def validate_contact_emails(cls, v: List[Email]) -> List[Email]:
+        return _deduplicate_emails_list(v, validate=False) or []
+
+    @field_validator("websites")
+    @classmethod
+    def validate_contact_websites(cls, v: List[Website]) -> List[Website]:
+        return _deduplicate_websites_list(v, validate=False) or []
 
 
 class ContactUpdate(BaseModel):
@@ -388,45 +619,44 @@ class ContactUpdate(BaseModel):
     is_starred: Optional[bool] = None
     starred_at: Optional[str] = None
 
+    @field_validator("person")
+    @classmethod
+    def validate_person_fields(cls, v: Optional[Person]) -> Optional[Person]:
+        _validate_contact_text_fields(v, None, None, None)
+        return v
+
     @field_validator("organization")
     @classmethod
     def validate_org(cls, v: Optional[Organization]) -> Optional[Organization]:
-        if v and v.name:
-            v.name = validate_company_name(v.name)
+        _validate_contact_text_fields(None, v, None, None)
+        return v
+
+    @field_validator("addresses")
+    @classmethod
+    def validate_addresses_list(cls, v: Optional[List[Address]]) -> Optional[List[Address]]:
+        _validate_contact_text_fields(None, None, v, None)
+        return v
+
+    @field_validator("extra_fields")
+    @classmethod
+    def validate_extra_fields_map(cls, v: Optional[dict[str, ExtraField]]) -> Optional[dict[str, ExtraField]]:
+        _validate_contact_text_fields(None, None, None, v)
         return v
 
     @field_validator("phones")
     @classmethod
     def validate_phones_list(cls, v: Optional[List[Phone]]) -> Optional[List[Phone]]:
-        return _deduplicate_phones_list(v)
+        return _deduplicate_phones_list(v, validate=True)
 
     @field_validator("emails")
     @classmethod
     def validate_emails_list(cls, v: Optional[List[Email]]) -> Optional[List[Email]]:
-        if v:
-            cleaned = []
-            for e in v:
-                if e and e.value:
-                    val = validate_email_address(e.value)
-                    if val:
-                        e.value = val
-                        cleaned.append(e)
-            return cleaned
-        return v
+        return _deduplicate_emails_list(v, validate=True)
 
     @field_validator("websites")
     @classmethod
     def validate_websites_list(cls, v: Optional[List[Website]]) -> Optional[List[Website]]:
-        if v:
-            cleaned = []
-            for w in v:
-                if w and w.raw:
-                    val = validate_website_url(w.raw)
-                    if val:
-                        w.raw = val
-                        cleaned.append(w)
-            return cleaned
-        return v
+        return _deduplicate_websites_list(v, validate=True)
 
 
 class DashboardStats(BaseModel):

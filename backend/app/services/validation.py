@@ -92,7 +92,7 @@ def _prepare_validation_image(image_bytes: bytes) -> tuple[Optional[PIL.Image.Im
 
 _VALIDATION_PROMPT = """You are a strict, real-time image validation engine for a Business/Visiting Card Scanner app.
 Analyze the provided image frame and determine:
-1. is_card: boolean (true ONLY if the primary subject in the photo is a legitimate physical or digital business card, visiting card, or corporate contact card. Return false if it is a random object, scenery, person, selfie, animal, food, vehicle, screenshot of non-card app, certificate, receipt, bill, invoice, blank table/desk, wall, credit card, id card/passport, book page, or general document).
+1. is_card: boolean (true ONLY if the primary subject in the photo is a legitimate physical or digital business card, visiting card, or corporate contact card in ANY language or script — including Hindi, Marathi, Gujarati, Tamil, Telugu, Kannada, Malayalam, Bengali, Punjabi, Arabic, Urdu, CJK, Cyrillic, or bilingual cards. Return false if it is a random object, scenery, person, selfie, animal, food, vehicle, screenshot of non-card app, certificate, receipt, bill, invoice, blank table/desk, wall, credit card, id card/passport, book page, or general document).
 2. card_count: integer (how many distinct business/visiting cards are visible in this single image frame? Count carefully: 0 if no cards, 1 if one card, 2 or more if multiple cards are placed together).
 3. quality_ok: boolean (true if the text and details on the card are sharp, well-lit, and legible; false if extremely blurry, pitch dark, extreme glare, or washed out).
 4. validation_status: string ('valid_single_card' | 'multiple_cards' | 'not_a_card' | 'poor_quality')
