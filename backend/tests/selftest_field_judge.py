@@ -215,6 +215,87 @@ class DynamicValidationAndJudgeTests(unittest.TestCase):
         minimal = extraction._ExtractionPayload.model_validate({})
         self.assertEqual(minimal.warnings, [])
 
+        # Exact EC2 failure shapes: warnings missing 'field', string warnings, null warnings,
+        # unknown keys, and invalid suggested_action must NEVER discard primary extraction data.
+        malformed_payloads = [
+            {
+                "person": {"display_name": "Rajesh Sharma", "confidence": 0.9},
+                "organization": {"name": "Sagar Furniture", "job_title": "Director", "confidence": 0.9},
+                "warnings": [
+                    {"code": "OCR_UNCLEAR", "message": "Blurry text", "suggested_value": None},
+                    {"code": "OCR_UNCLEAR", "message": "Missing field", "extra_key": 123},
+                ],
+            },
+            {
+                "person": {"display_name": "Rajesh Sharma", "confidence": 0.9},
+                "organization": {"name": "Sagar Furniture", "job_title": "Director", "confidence": 0.9},
+                "warnings": ["OCR_UNCLEAR"],
+            },
+            {
+                "person": {"display_name": "Rajesh Sharma", "confidence": 0.9},
+                "organization": {"name": "Sagar Furniture", "job_title": "Director", "confidence": 0.9},
+                "warnings": None,
+            },
+            {
+                "person": {"display_name": "Rajesh Sharma", "confidence": 0.9},
+                "organization": {"name": "Sagar Furniture", "job_title": "Director", "confidence": 0.9},
+                "warnings": [
+                    {
+                        "field": "person.display_name",
+                        "code": "POSSIBLE_FIELD_SWAP",
+                        "message": "Check name",
+                        "suggested_action": "unsupported_action",
+                        "extra_unknown": True,
+                    }
+                ],
+            },
+        ]
+        for mp in malformed_payloads:
+            with self.subTest(warnings=mp["warnings"]):
+                validated = extraction._ExtractionPayload.model_validate(mp).model_dump()
+                self.assertEqual(validated["person"]["display_name"], "Rajesh Sharma")
+                self.assertEqual(validated["organization"]["name"], "Sagar Furniture")
+                if isinstance(mp["warnings"], list) and len(mp["warnings"]) == 1 and isinstance(mp["warnings"][0], dict):
+                    self.assertEqual(len(validated["warnings"]), 1)
+                    self.assertIsNone(validated["warnings"][0]["suggested_action"])
+                else:
+                    self.assertEqual(validated["warnings"], [])
+
+        # Simulate end-to-end _call_llm receiving Attempt-1 EC2 response shape:
+        # must succeed on attempt 1 (only 1 Groq call, zero retries) and keep extracted fields.
+        import json
+        from types import SimpleNamespace
+
+        mock_create_calls = []
+
+        def fake_create(**kwargs):
+            mock_create_calls.append(kwargs)
+            content = json.dumps({
+                "person": {"display_name": "Rajesh Sharma", "confidence": 0.9},
+                "organization": {"name": "Sagar Furniture", "job_title": "Director", "confidence": 0.9},
+                "addresses": [],
+                "emails": [],
+                "websites": [],
+                "extra_fields": {},
+                "warnings": [
+                    {"code": "OCR_UNCLEAR", "message": "Watermark slightly unclear", "suggested_value": None}
+                ],
+            })
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+                usage=SimpleNamespace(prompt_tokens=10, completion_tokens=10, total_tokens=20),
+            )
+
+        fake_client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=fake_create))
+        )
+        with patch.object(extraction, "_client", return_value=fake_client):
+            llm_out = extraction.extract_ambiguous_fields("Rajesh Sharma\nDirector\nSagar Furniture", {})
+        self.assertEqual(len(mock_create_calls), 1)
+        self.assertEqual(llm_out["person"].display_name, "Rajesh Sharma")
+        self.assertEqual(llm_out["organization"].name, "Sagar Furniture")
+        self.assertEqual(llm_out["organization"].job_title, "Director")
+
         raw_payload = extraction._ExtractionPayload.model_validate({
             "person": {"display_name": "Sagar Furniture", "confidence": 0.9},
             "organization": {"name": "Rajesh Sharma", "confidence": 0.9},
