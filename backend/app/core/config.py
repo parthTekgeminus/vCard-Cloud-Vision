@@ -11,6 +11,15 @@ else:
     load_dotenv(override=True)
 
 
+def _parse_optional_float(raw: Optional[str]) -> Optional[float]:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned or cleaned.startswith("#"):
+        return None
+    return float(cleaned)
+
+
 class Settings(BaseModel):
     # App
     PROJECT_NAME: str = "BizScan - Visiting Card Extractor"
@@ -227,6 +236,16 @@ class Settings(BaseModel):
     COMMUNITY_BRIDGE_ISSUER: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_ISSUER") or None
     COMMUNITY_BRIDGE_AUDIENCE: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_AUDIENCE") or None
     COMMUNITY_BRIDGE_SECRET: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_SECRET") or None
+
+    # External cloud clock-skew compensation (for hosts without NTP where OS
+    # time cannot be stepped backward). Adjusts google-auth & botocore UTC
+    # signing timestamps in-process when host drift >= 60s vs HTTPS Date headers.
+    CLOUD_CLOCK_SYNC_ENABLED: bool = os.environ.get(
+        "CLOUD_CLOCK_SYNC_ENABLED", "true"
+    ).lower() in ("true", "1", "yes")
+    CLOUD_CLOCK_OFFSET_SECONDS: Optional[float] = _parse_optional_float(
+        os.environ.get("CLOUD_CLOCK_OFFSET_SECONDS")
+    )
 
 
 settings = Settings()

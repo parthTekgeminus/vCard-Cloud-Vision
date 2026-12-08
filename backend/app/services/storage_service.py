@@ -7,6 +7,7 @@ import httpx
 import boto3
 from botocore.exceptions import NoCredentialsError, ClientError
 from app.core.config import settings
+from app.services.cloud_clock import ensure_cloud_clock_synced
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ LOCAL_UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "uploads"
 
 def _get_client():
     global _s3_client
+    ensure_cloud_clock_synced()
     if _s3_client is None:
         if not settings.LOGO_BUCKET_NAME:
             return None
