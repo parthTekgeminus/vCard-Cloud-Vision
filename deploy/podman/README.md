@@ -21,8 +21,9 @@ podman pull docker.io/library/python:3.11-slim
 
 ## 2. Clone Repository & Prepare Secrets
 ```bash
-mkdir -p /opt/bizscan/{repo,secrets,certs,data/uploads}
+mkdir -p /opt/bizscan/{repo,secrets,certs,acme/.well-known/acme-challenge,data/uploads}
 chmod 700 /opt/bizscan/secrets /opt/bizscan/certs
+chmod -R 755 /opt/bizscan/acme
 
 git clone -b test https://github.com/parthTekgeminus/vCard-Cloud-Vision.git /opt/bizscan/repo
 cp /opt/bizscan/repo/deploy/podman/backend.env.example /opt/bizscan/secrets/backend.env
@@ -32,7 +33,30 @@ chmod 600 /opt/bizscan/secrets/backend.env
 chmod 600 /opt/bizscan/secrets/gcp-vision.json
 ```
 
-## 3. Generate IP-SAN TLS Certificate (Required for HTTPS & Camera Capture)
+## 3. Generate IP-SAN TLS Certificate (Required for HTTPS, Camera Capture & PWA)
+Choose **Option A (Recommended for public IPs with port 80 reachable from the internet)** for browser-trusted HTTPS and PWA installation, or **Option B** only as a temporary self-signed bootstrap.
+
+### Option A: Browser-Trusted Let's Encrypt Short-Lived IP Certificate (~6 days, auto-renews)
+Let's Encrypt supports raw public IPv4 addresses via the `shortlived` profile + HTTP-01 validation on port `80` (make sure port `80` is open inbound and `bizscan-web` mounts `/opt/bizscan/acme`):
+
+```bash
+SERVER_IP="<SERVER_IP>"
+curl -fsSL https://get.acme.sh | sh -s email=<YOUR_ADMIN_EMAIL>
+
+# After bizscan-web is running with the updated nginx.ip.conf and /opt/bizscan/acme mount:
+~/.acme.sh/acme.sh --issue --server letsencrypt \
+  -d "${SERVER_IP}" \
+  -w /opt/bizscan/acme \
+  --certificate-profile shortlived \
+  --days 3
+
+~/.acme.sh/acme.sh --install-cert -d "${SERVER_IP}" \
+  --key-file /opt/bizscan/certs/privkey.pem \
+  --fullchain-file /opt/bizscan/certs/fullchain.pem \
+  --reloadcmd "chmod 600 /opt/bizscan/certs/privkey.pem && podman exec bizscan-web nginx -s reload"
+```
+
+### Option B: Self-Signed IP-SAN Certificate (Bootstrap / Firewalled Hosts Only)
 Modern browsers reject duplicate X.509 extensions (which OpenSSL 1.1.1k on Oracle Linux 8 emits if `-addext "basicConstraints=..."` is mixed with `/etc/pki/tls/openssl.cnf` `[v3_ca]`) and cap validity under 398 days. Use a standalone config file instead (`-days 365`):
 
 ```bash
@@ -103,6 +127,7 @@ podman run -d --name bizscan-web --pod bizscan-pod \
   --memory=256m --cpus=1 \
   -v /opt/bizscan/repo/deploy/podman/nginx.ip.conf:/etc/nginx/conf.d/default.conf:ro,Z \
   -v /opt/bizscan/certs:/etc/nginx/certs:ro,Z \
+  -v /opt/bizscan/acme:/usr/share/nginx/acme:ro,Z \
   bizscan-web:latest
 ```
 
