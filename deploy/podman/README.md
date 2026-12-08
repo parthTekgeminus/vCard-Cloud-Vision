@@ -33,22 +33,42 @@ chmod 600 /opt/bizscan/secrets/gcp-vision.json
 ```
 
 ## 3. Generate IP-SAN TLS Certificate (Required for HTTPS & Camera Capture)
-Modern browsers require `subjectAltName` with `IP:...` on IP certificates (replace `<SERVER_IP>`; add extra `,IP:...` entries if accessible by multiple IPs):
+Modern browsers reject duplicate X.509 extensions (which OpenSSL 1.1.1k on Oracle Linux 8 emits if `-addext "basicConstraints=..."` is mixed with `/etc/pki/tls/openssl.cnf` `[v3_ca]`) and cap validity under 398 days. Use a standalone config file instead (`-days 365`):
 
 ```bash
 SERVER_IP="<SERVER_IP>"
-openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
+cat > /opt/bizscan/certs/openssl-ip.cnf <<EOF
+[req]
+default_bits       = 2048
+prompt             = no
+default_md         = sha256
+distinguished_name = dn
+x509_extensions    = v3_req
+
+[dn]
+CN = ${SERVER_IP}
+
+[v3_req]
+basicConstraints     = critical, CA:FALSE
+keyUsage             = critical, digitalSignature, keyEncipherment
+extendedKeyUsage     = serverAuth
+subjectKeyIdentifier = hash
+subjectAltName       = @alt_names
+
+[alt_names]
+IP.1 = ${SERVER_IP}
+IP.2 = 127.0.0.1
+EOF
+
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
   -keyout /opt/bizscan/certs/privkey.pem \
   -out /opt/bizscan/certs/fullchain.pem \
-  -subj "/CN=${SERVER_IP}" \
-  -addext "subjectAltName = IP:${SERVER_IP},IP:127.0.0.1" \
-  -addext "basicConstraints = CA:FALSE" \
-  -addext "keyUsage = digitalSignature,keyEncipherment" \
-  -addext "extendedKeyUsage = serverAuth"
+  -config /opt/bizscan/certs/openssl-ip.cnf \
+  -extensions v3_req
 chmod 600 /opt/bizscan/certs/privkey.pem
 ```
 
-> **Note on browser trust for camera scanning & PWA install:** Clicking "Proceed anyway" on a self-signed cert lets the web app load, but Chrome/Safari may block `ServiceWorker` registration (`sw.js`) or camera prompts unless the certificate (or a local root CA generated with `mkcert`) is trusted on client devices. Gallery/file photo upload continues to work even with a self-signed warning accepted.
+> **Note on browser trust for camera scanning & PWA install:** With this valid self-signed IP cert, Chrome shows `NET::ERR_CERT_AUTHORITY_INVALID` with **Advanced → Proceed to `<SERVER_IP>` (unsafe)**, allowing login and gallery/file uploads. Live `getUserMedia` camera prompts and PWA `sw.js` installation still require trusting the cert (or an internal `mkcert` root CA) on client devices.
 
 ## 4. Build Images & Start `bizscan-pod`
 ```bash

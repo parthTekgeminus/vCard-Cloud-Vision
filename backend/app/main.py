@@ -1,3 +1,4 @@
+import asyncio
 import os
 import logging
 from contextlib import asynccontextmanager
@@ -47,6 +48,9 @@ async def lifespan(app: FastAPI):
     await database.init_db()
     logger.info("Database initialized.")
     await start_usage_flusher()
+
+    from app.services.cloud_clock import ensure_cloud_clock_synced
+    await asyncio.to_thread(ensure_cloud_clock_synced, force=True)
 
     logger.info("Validating Gemini API key...")
     from app.services.logo_extractor import validate_gemini_key

@@ -5,19 +5,25 @@ from google.cloud import vision
 
 from app.core.config import settings
 from app.services.ai_usage import PROVIDER_VISION, track_ai_call
+from app.services.cloud_clock import ensure_cloud_clock_synced, get_clock_epoch
 
 logger = logging.getLogger(__name__)
 _vision_client = None
+_vision_client_epoch = -1
 _vision_client_lock = threading.Lock()
 
 
 def _get_vision_client():
     """Share the thread-safe gRPC channel across front/back and later scans."""
-    global _vision_client
-    if _vision_client is None:
+    global _vision_client, _vision_client_epoch
+    ensure_cloud_clock_synced()
+    epoch = get_clock_epoch()
+    if _vision_client is None or _vision_client_epoch != epoch:
         with _vision_client_lock:
-            if _vision_client is None:
+            epoch = get_clock_epoch()
+            if _vision_client is None or _vision_client_epoch != epoch:
                 _vision_client = vision.ImageAnnotatorClient()
+                _vision_client_epoch = epoch
     return _vision_client
 
 # Comprehensive language hints covering English, South Asian, Middle Eastern,
