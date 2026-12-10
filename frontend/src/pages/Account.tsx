@@ -110,8 +110,8 @@ export default function Account() {
           left: 0,
           right: 0,
           height: "80px",
-          background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
-          opacity: 0.18
+          background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-secondary, #a2333a))",
+          opacity: 0.14
         }} />
 
         {/* User Profile Edit Icon Button */}
@@ -129,15 +129,15 @@ export default function Account() {
             width: "84px",
             height: "84px",
             borderRadius: "50%",
-            background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
-            color: "#0f172a",
+            background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+            color: "var(--text-on-accent, #ffffff)",
             fontSize: "2rem",
             fontWeight: 800,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             marginBottom: "14px",
-            boxShadow: "0 8px 24px rgba(250, 206, 29, 0.35)",
+            boxShadow: "0 8px 24px rgba(79, 75, 196, 0.32)",
             border: "4px solid #ffffff",
             position: "relative",
             zIndex: 1,
@@ -149,20 +149,20 @@ export default function Account() {
           onMouseOver={(e) => {
             if (!isEditingName) {
               e.currentTarget.style.transform = "scale(1.05)";
-              e.currentTarget.style.boxShadow = "0 10px 28px rgba(250, 206, 29, 0.45)";
+              e.currentTarget.style.boxShadow = "0 10px 28px rgba(79, 75, 196, 0.42)";
             }
           }}
           onMouseOut={(e) => {
             if (!isEditingName) {
               e.currentTarget.style.transform = "scale(1)";
-              e.currentTarget.style.boxShadow = "0 8px 24px rgba(250, 206, 29, 0.35)";
+              e.currentTarget.style.boxShadow = "0 8px 24px rgba(79, 75, 196, 0.32)";
             }
           }}
           onFocus={(e) => {
-            e.currentTarget.style.boxShadow = "0 0 0 3px rgba(250, 206, 29, 0.5), 0 8px 24px rgba(250, 206, 29, 0.35)";
+            e.currentTarget.style.boxShadow = "0 0 0 3px rgba(79, 75, 196, 0.45), 0 8px 24px rgba(79, 75, 196, 0.32)";
           }}
           onBlur={(e) => {
-            e.currentTarget.style.boxShadow = "0 8px 24px rgba(250, 206, 29, 0.35)";
+            e.currentTarget.style.boxShadow = "0 8px 24px rgba(79, 75, 196, 0.32)";
           }}
         >
           {/* Main User Profile Icon */}
@@ -225,12 +225,12 @@ export default function Account() {
                   fontWeight: 700,
                   color: "var(--text-primary, #0f172a)",
                   background: "var(--bg-primary, #ffffff)",
-                  border: "1.5px solid var(--accent, #FACE1D)",
+                  border: "1.5px solid var(--accent, #4f4bc4)",
                   borderRadius: "12px",
                   padding: "8px 12px",
                   textAlign: "center",
                   outline: "none",
-                  boxShadow: "0 0 0 3px rgba(250, 206, 29, 0.2)"
+                  boxShadow: "0 0 0 3px rgba(79, 75, 196, 0.2)"
                 }}
               />
               <button
@@ -238,8 +238,8 @@ export default function Account() {
                 onClick={handleSaveName}
                 disabled={isUpdating}
                 style={{
-                  background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
-                  color: "#0f172a",
+                  background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                  color: "var(--text-on-accent, #ffffff)",
                   border: "none",
                   borderRadius: "12px",
                   width: "36px",
@@ -248,7 +248,7 @@ export default function Account() {
                   alignItems: "center",
                   justifyContent: "center",
                   cursor: isUpdating ? "wait" : "pointer",
-                  boxShadow: "0 2px 8px rgba(250, 206, 29, 0.35)",
+                  boxShadow: "0 2px 8px rgba(79, 75, 196, 0.35)",
                   flexShrink: 0
                 }}
                 title="Save name"

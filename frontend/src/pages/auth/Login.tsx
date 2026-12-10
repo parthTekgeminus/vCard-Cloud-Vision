@@ -252,9 +252,9 @@ export function Login() {
 
             {/* Partner Organization Logos */}
             <div className="auth-partner-logos-group">
-              <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" className="auth-partner-logo" />
-              <div className="auth-logos-divider" style={{ height: "16px" }} />
-              <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" className="auth-partner-logo" />
+              <img src={`${import.meta.env.BASE_URL}Tekgeminus Logo.svg`} alt="TEKGEMINUS" className="auth-partner-logo auth-partner-logo-tekgeminus" />
+              <div className="auth-logos-divider" style={{ height: "16px", background: "rgba(15, 23, 42, 0.14)" }} />
+              <img src={`${import.meta.env.BASE_URL}LMIA-logo.png`} alt="LMIA" className="auth-partner-logo auth-partner-logo-lmia" />
             </div>
           </div>
         </motion.div>
@@ -341,15 +341,15 @@ export function Login() {
               <div className="auth-trust-footer">
                 <div className="auth-features-row flex justify-evenly w-100">
                   <span className="auth-feature-pill">
-                    <i className="fa-solid fa-bolt" style={{ color: "#7C3AED" }} />
+                    <i className="fa-solid fa-bolt" style={{ color: "var(--accent, #4f4bc4)" }} />
                     AI Card OCR
                   </span>
                   <span className="auth-feature-pill">
-                    <i className="fa-solid fa-shield" style={{ color: "#7C3AED" }} />
+                    <i className="fa-solid fa-shield" style={{ color: "var(--accent-secondary, #a2333a)" }} />
                     Secure Auto-Sync
                   </span>
                   <span className="auth-feature-pill">
-                    <i className="fa-solid fa-address-book" style={{ color: "#7C3AED" }} />
+                    <i className="fa-solid fa-address-book" style={{ color: "var(--accent, #4f4bc4)" }} />
                     BizScan Export
                   </span>
                 </div>
@@ -473,7 +473,7 @@ export function Login() {
               <div style={{ textAlign: "center", marginBottom: "24px" }}>
                 <motion.div
                   className="auth-verify-avatar"
-                  style={{ background: "rgba(124, 58, 237, 0.1)", color: "#7c3aed" }}
+                  style={{ background: "var(--accent-surface, rgba(79, 75, 196, 0.12))", color: "var(--accent, #4f4bc4)" }}
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   transition={{ delay: 0.1, type: "spring", stiffness: 300, damping: 20 }}
@@ -577,7 +577,7 @@ export function Login() {
         }}
       >
         <span style={{ fontSize: "0.75rem", color: "#9ca3af", letterSpacing: "0.025em" }}>
-          Version: 1.0.1
+          Version: 1.0.1 · LMIA by TekGeminus
         </span>
       </footer>
     </div>

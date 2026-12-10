@@ -185,7 +185,7 @@ export default function Review() {
   if (saved) {
     return (
       <div className="saved-state">
-        <div className="saved-icon" style={{ background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed" }}>
+        <div className="saved-icon" style={{ background: "var(--accent-surface, rgba(79, 75, 196, 0.12))", color: "var(--accent, #4f4bc4)" }}>
           <i className="fa-solid fa-check"></i>
         </div>
         <h1>Contact saved!</h1>

@@ -1,7 +1,7 @@
 # BizScan
 
 > Turns a photo of a physical business card into a structured digital contact,
-> using OCR and AI extraction. Built for the JSG Biz Network community.
+> using OCR and AI extraction. An AI product for LMIA by TekGeminus.
 
 BizScan is a progressive web app. A user photographs a visiting card; the
 backend runs OCR, extracts and normalises the fields, detects and stores the
@@ -22,15 +22,8 @@ company logo, and returns a contact the user can review, correct and save.
 Sign-in is by WhatsApp one-time passcode. There is no password. Almost all of
 the app requires authentication; only the landing and sign-in pages are public.
 
-## Pages
-
-- [Home](https://bizscan.jsgbiznetwork.com/): product overview and entry point.
-- [Login](https://bizscan.jsgbiznetwork.com/login): WhatsApp OTP sign-in.
-
 ## Notes for automated readers
 
 - Contact data belongs to the individual user and is not publicly accessible.
-- The API is separate, at bizscan-api.jsgbiznetwork.com, and requires a bearer
-  token. Its schema is deliberately not published.
-- bizscan-test.jsgbiznetwork.com is a staging environment. It is not for public
-  use and is excluded from indexing.
+- All authenticated API routes under `/api/` require a valid bearer token or
+  session cookie.

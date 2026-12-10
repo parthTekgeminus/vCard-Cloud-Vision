@@ -255,10 +255,8 @@ settings = Settings()
 # absent: an origin here is a page making requests, and nothing is served from
 # the API hosts.
 _FRONTEND_ORIGINS = (
-    "https://bizscan.jsgbiznetwork.com",
-    "https://bizscan-test.jsgbiznetwork.com",
-    "https://test.jsgbiznetwork.com",
-    "https://jsgbiznetwork.com",
+    "https://bizscan.com",
+    "https://bizscan-test.com",
 )
 
 _LOCAL_DEV_ORIGINS = (

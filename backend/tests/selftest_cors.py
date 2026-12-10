@@ -69,11 +69,9 @@ def main(environment: str):
     print(f"\n{environment}:")
 
     check("the allowed list includes the production frontend",
-          "https://bizscan.jsgbiznetwork.com" in allowed)
-    check("the allowed list includes the community test frontend",
-          "https://test.jsgbiznetwork.com" in allowed)
-    check("the allowed list includes the community production frontend",
-          "https://jsgbiznetwork.com" in allowed)
+          "https://bizscan.com" in allowed)
+    check("the allowed list includes the staging frontend",
+          "https://bizscan-test.com" in allowed)
     localhost = "http://localhost:5173"
     check("localhost follows the environment policy",
           (localhost in allowed) == (environment != "production"))
@@ -87,21 +85,17 @@ def main(environment: str):
     check("an arbitrary origin is refused",
           preflight("https://evil-example.com") is None)
     check("a lookalike suffix domain is refused",
-          preflight("https://bizscan.jsgbiznetwork.com.evil.com") is None)
+          preflight("https://bizscan.com.evil.com") is None)
     check("a lookalike prefix domain is refused",
-          preflight("https://evil-bizscan.jsgbiznetwork.com") is None)
+          preflight("https://evil-bizscan.com") is None)
     check("an unlisted LAN origin is refused",
           preflight("http://192.168.1.123:5173") is None)
     check("an opaque origin is refused",
           preflight("null") is None)
     check("the production frontend is allowed",
-          preflight("https://bizscan.jsgbiznetwork.com") == "https://bizscan.jsgbiznetwork.com")
+          preflight("https://bizscan.com") == "https://bizscan.com")
     check("the staging frontend is allowed",
-          preflight("https://bizscan-test.jsgbiznetwork.com") == "https://bizscan-test.jsgbiznetwork.com")
-    check("the community test frontend is allowed",
-          preflight("https://test.jsgbiznetwork.com") == "https://test.jsgbiznetwork.com")
-    check("the community production frontend is allowed",
-          preflight("https://jsgbiznetwork.com") == "https://jsgbiznetwork.com")
+          preflight("https://bizscan-test.com") == "https://bizscan-test.com")
 
     from app.core import config
     config.settings.CORS_ALLOWED_ORIGINS = "https://example.org, https://two.example"

@@ -123,9 +123,9 @@ export default function App() {
               BizScan
             </div>
             <div className="nav-partner-logos">
-              <img src={`${import.meta.env.BASE_URL}jsgif.png`} alt="JSGIF" className="nav-logo-image jsgif-logo" />
+              <img src={`${import.meta.env.BASE_URL}Tekgeminus Logo.svg`} alt="TEKGEMINUS" className="nav-logo-image tekgeminus-logo" />
               <div className="logo-divider"></div>
-              <img src={`${import.meta.env.BASE_URL}jsgbnf.png`} alt="JSGBNF" className="nav-logo-image jsgbnf-logo" />
+              <img src={`${import.meta.env.BASE_URL}LMIA-logo.png`} alt="LMIA" className="nav-logo-image lmia-logo" />
             </div>
           </div>
         </header>
@@ -233,14 +233,14 @@ export default function App() {
                     transition: 'all 0.2s',
                     opacity: isActionPending ? 0.7 : 1,
                   }}
-                  onMouseOver={e => { if (!isActionPending) { e.currentTarget.style.borderColor = 'var(--accent, #FACE1D)'; e.currentTarget.style.background = '#ffffff'; } }}
+                  onMouseOver={e => { if (!isActionPending) { e.currentTarget.style.borderColor = 'var(--accent, #4f4bc4)'; e.currentTarget.style.background = '#ffffff'; } }}
                   onMouseOut={e => { if (!isActionPending) { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; } }}
                 >
-                  <div style={{ width: '46px', height: '46px', borderRadius: '14px', background: 'linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)', color: '#78350f', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0, boxShadow: '0 4px 12px rgba(250, 206, 29, 0.3)' }}>
+                  <div style={{ width: '46px', height: '46px', borderRadius: '14px', background: 'linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))', color: 'var(--text-on-accent, #ffffff)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0, boxShadow: '0 4px 12px var(--accent-glow, rgba(79, 75, 196, 0.25))' }}>
                     <i className="fa-solid fa-camera"></i>
                   </div>
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary, #111827)' }}>
+                    <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary, #0f172a)' }}>
                       Camera
                     </div>
                   </div>
@@ -265,10 +265,10 @@ export default function App() {
                     transition: 'all 0.2s',
                     opacity: isActionPending ? 0.7 : 1,
                   }}
-                  onMouseOver={e => { if (!isActionPending) { e.currentTarget.style.borderColor = 'var(--accent-secondary, #7c3aed)'; e.currentTarget.style.background = '#ffffff'; } }}
+                  onMouseOver={e => { if (!isActionPending) { e.currentTarget.style.borderColor = 'var(--accent-secondary, #a2333a)'; e.currentTarget.style.background = '#ffffff'; } }}
                   onMouseOut={e => { if (!isActionPending) { e.currentTarget.style.borderColor = 'var(--border-color, #e2e8f0)'; e.currentTarget.style.background = 'var(--bg-secondary, #f8fafc)'; } }}
                 >
-                  <div style={{ width: '46px', height: '46px', borderRadius: '14px', background: 'rgba(124, 58, 237, 0.12)', color: '#7c3aed', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0 }}>
+                  <div style={{ width: '46px', height: '46px', borderRadius: '14px', background: 'var(--accent-secondary-glow, rgba(162, 51, 58, 0.14))', color: 'var(--accent-secondary, #a2333a)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0 }}>
                     <i className="fa-solid fa-images"></i>
                   </div>
                   <div style={{ flex: 1 }}>

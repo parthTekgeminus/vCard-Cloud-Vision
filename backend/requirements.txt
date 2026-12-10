@@ -1,10 +1,14 @@
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
 python-multipart==0.0.9
-pydantic==2.9.2
-opencv-python-headless==4.10.0.84
-numpy==1.26.4
-Pillow==10.4.0
+pydantic==2.9.2; python_version < "3.13"
+pydantic>=2.12.0,<3; python_version >= "3.13"
+opencv-python-headless==4.10.0.84; python_version < "3.13"
+opencv-python-headless>=4.11.0.86,<6; python_version >= "3.13"
+numpy==1.26.4; python_version < "3.13"
+numpy>=2.3.2,<3; python_version >= "3.13"
+Pillow==10.4.0; python_version < "3.13"
+Pillow>=12.0.0,<14; python_version >= "3.13"
 phonenumbers==8.13.45
 openai==3.3.0
 python-dotenv==1.0.1

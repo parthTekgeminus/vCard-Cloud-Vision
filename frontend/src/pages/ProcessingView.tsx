@@ -196,15 +196,15 @@ export default function ProcessingView({
               width: "72px",
               height: "72px",
               borderRadius: "50%",
-              background: "linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(250, 206, 29, 0.2))",
-              border: "2px solid #FACE1D",
+              background: "linear-gradient(135deg, rgba(79, 75, 196, 0.12), rgba(162, 51, 58, 0.14))",
+              border: "2px solid var(--accent, #4f4bc4)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               fontSize: "2rem",
-              color: "#7c3aed",
+              color: "var(--accent, #4f4bc4)",
               marginBottom: "18px",
-              boxShadow: "0 8px 24px rgba(124, 58, 237, 0.15)",
+              boxShadow: "0 8px 24px rgba(79, 75, 196, 0.18)",
             }}
           >
             <i className="fa-solid fa-check" />
@@ -319,11 +319,11 @@ export default function ProcessingView({
                 alignItems: "center",
                 justifyContent: "center",
                 gap: "8px",
-                background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
-                color: "#78350f",
+                background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                color: "var(--text-on-accent, #ffffff)",
                 border: "none",
                 cursor: "pointer",
-                boxShadow: "0 4px 14px rgba(250, 206, 29, 0.35)",
+                boxShadow: "0 4px 14px rgba(79, 75, 196, 0.35)",
               }}
             >
               <i className="fa-solid fa-house" /> Go to Dashboard
@@ -531,14 +531,14 @@ function CardPreview({
           </div>
         )}
 
-        {/* Done checkmark in Purple / Yellow theme */}
+        {/* Done checkmark in LMIA Indigo / Crimson theme */}
         {isFinished && (
           <motion.div
             className="crop-frame-overlay"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.4 }}
-            style={{ background: "rgba(124, 58, 237, 0.15)" }}
+            style={{ background: "rgba(79, 75, 196, 0.14)" }}
           >
             <motion.div
               initial={{ scale: 0 }}
@@ -548,14 +548,14 @@ function CardPreview({
                 width: 56,
                 height: 56,
                 borderRadius: "50%",
-                background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
+                background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-secondary, #a2333a))",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 color: "#ffffff",
                 fontSize: "1.5rem",
-                boxShadow: "0 4px 20px rgba(124, 58, 237, 0.45)",
-                border: "2px solid #FACE1D",
+                boxShadow: "0 4px 20px rgba(79, 75, 196, 0.45)",
+                border: "2px solid #ffffff",
               }}
             >
               <i className="fa-solid fa-check" />

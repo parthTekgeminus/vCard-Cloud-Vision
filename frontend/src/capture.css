@@ -12,7 +12,7 @@
   flex-direction: column;
   background: #0a0a0a;
   overflow: hidden;
-  font-family: 'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans, 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -65,8 +65,8 @@
 }
 
 .camscanner-status-pill.ready-0 {
-  background: rgba(250, 206, 29, 0.15);
-  color: #FACE1D;
+  background: rgba(79, 75, 196, 0.25);
+  color: var(--accent-bright, #818cf8);
 }
 
 .camscanner-status-pill.ready-1 {
@@ -142,11 +142,11 @@
   border-radius: 18px;
   background: conic-gradient(
     from 0deg,
-    rgba(250, 206, 29, 0.5),
-    rgba(124, 58, 237, 0.35),
-    rgba(250, 206, 29, 0.5),
-    rgba(124, 58, 237, 0.35),
-    rgba(250, 206, 29, 0.5)
+    rgba(129, 140, 248, 0.6),
+    rgba(162, 51, 58, 0.5),
+    rgba(129, 140, 248, 0.6),
+    rgba(162, 51, 58, 0.5),
+    rgba(129, 140, 248, 0.6)
   );
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -177,7 +177,7 @@
   position: absolute;
   width: 28px;
   height: 28px;
-  border-color: #FACE1D;
+  border-color: var(--accent-bright, #818cf8);
   border-style: solid;
 }
 
@@ -216,12 +216,12 @@
   z-index: 7;
   background: linear-gradient(90deg,
     transparent 0%,
-    rgba(250, 206, 29, 0.15) 10%,
-    #FACE1D 50%,
-    rgba(250, 206, 29, 0.15) 90%,
+    rgba(129, 140, 248, 0.22) 10%,
+    var(--accent-bright, #818cf8) 50%,
+    rgba(162, 51, 58, 0.25) 90%,
     transparent 100%
   );
-  box-shadow: 0 0 20px 4px rgba(250, 206, 29, 0.2);
+  box-shadow: 0 0 20px 4px rgba(129, 140, 248, 0.28);
   animation: laserSweep 3s ease-in-out infinite;
 }
 
@@ -366,8 +366,8 @@
   position: absolute;
   top: -5px;
   right: -5px;
-  background: #FACE1D;
-  color: #1a1a1a;
+  background: var(--accent, #4f4bc4);
+  color: var(--text-on-accent, #ffffff);
   font-size: 10px;
   font-weight: 800;
   width: 20px;
@@ -376,7 +376,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(250, 206, 29, 0.5);
+  box-shadow: 0 2px 8px rgba(79, 75, 196, 0.5);
   border: 2px solid #0a0a0a;
 }
 
@@ -427,11 +427,11 @@
   background: #e5e5e5;
 }
 
-/* After first snap the inner ring pulses gold briefly */
+/* After first snap the inner ring shifts to LMIA indigo briefly */
 .shutter-btn.has-one .shutter-btn-inner {
-  background: #FACE1D;
-  color: #78350f;
-  box-shadow: 0 0 24px rgba(250, 206, 29, 0.35);
+  background: var(--accent, #4f4bc4);
+  color: var(--text-on-accent, #ffffff);
+  box-shadow: 0 0 24px rgba(79, 75, 196, 0.45);
 }
 
 .shutter-btn.disabled {
@@ -467,11 +467,11 @@
 }
 
 .tick-submit-btn.active {
-  background: #eab308;
-  border-color: #eab308;
-  color: #ffffff;
+  background: var(--accent, #4f4bc4);
+  border-color: var(--accent-light, #6360d6);
+  color: var(--text-on-accent, #ffffff);
   cursor: pointer;
-  box-shadow: 0 6px 24px rgba(16, 185, 129, 0.45);
+  box-shadow: 0 6px 24px rgba(79, 75, 196, 0.45);
 }
 
 .tick-submit-btn.active:active {

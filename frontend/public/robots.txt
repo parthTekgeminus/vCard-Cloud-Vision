@@ -1,4 +1,4 @@
-# BizScan — https://bizscan.jsgbiznetwork.com
+# BizScan — LMIA by TekGeminus
 # Only the public entry points are crawlable. Everything below requires a
 # login and would just bounce a crawler to /login, so it is excluded.
 
@@ -15,5 +15,3 @@ Disallow: /scan
 Disallow: /settings
 Disallow: /starred
 Disallow: /assets/
-
-Sitemap: https://bizscan.jsgbiznetwork.com/sitemap.xml

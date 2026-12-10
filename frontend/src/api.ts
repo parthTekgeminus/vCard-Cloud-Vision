@@ -1,4 +1,11 @@
-import type { CardJob, DraftContact, Contact, ContactUpdate, ContactsListResponse, DashboardStats } from "./types";
+import type {
+  CardJob,
+  DraftContact,
+  Contact,
+  ContactUpdate,
+  ContactsListResponse,
+  DashboardStats,
+} from "./types";
 // Determine API URL based on environment variables or current hostname for maximum flexibility
 const RAW_API_URL = import.meta.env.VITE_API_URL;
 let API_URL = RAW_API_URL;
@@ -7,47 +14,47 @@ if (RAW_API_URL === "same-origin" || RAW_API_URL === "/") {
 } else if (!API_URL) {
   const host = window.location.hostname;
   const isIpHost = /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":");
-  if (host === 'bizscan.jsgbiznetwork.com') {
-    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
-  } else if (host === 'bizscan-test.jsgbiznetwork.com') {
-    API_URL = 'https://bizscan-test-api.jsgbiznetwork.com';
-  } else if (host === 'test.jsgbiznetwork.com') {
-    API_URL = 'https://api-test.jsgbiznetwork.com';
-  } else if (host === 'vcard.jsgbiznetwork.com') {
-    API_URL = 'https://vcard-api.jsgbiznetwork.com';
-  } else if (window.location.protocol === 'https:' && isIpHost) {
+  if (host === "bizscan.com") {
+    API_URL = "https://bizscan-api.com";
+  } else if (host === "bizscan-test.com") {
+    API_URL = "https://bizscan-test-api.com";
+  } else if (window.location.protocol === "https:" && isIpHost) {
     // Accessed over HTTPS by IP address behind a single-origin reverse proxy
-    API_URL = '';
-  } else if (host === 'localhost' || host === '127.0.0.1' || isIpHost) {
+    API_URL = "";
+  } else if (host === "localhost" || host === "127.0.0.1" || isIpHost) {
     API_URL = `http://${host}:8000`;
   } else {
-    API_URL = 'https://bizscan-api.jsgbiznetwork.com';
+    API_URL = "https://bizscan-api.com";
   }
 }
 const BASE = `${API_URL}/api/v1`;
 
 async function fetchWithAuth(url: string, options: RequestInit = {}) {
-  const token = localStorage.getItem('token');
+  const token = localStorage.getItem("token");
   const headers = new Headers(options.headers || {});
-  
+
   if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+    headers.set("Authorization", `Bearer ${token}`);
   }
-  
+
   const response = await fetch(url, {
     ...options,
     headers,
-    credentials: 'include',
+    credentials: "include",
   });
-  
+
   if (response.status === 401) {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    if (typeof window !== 'undefined' && window.location.pathname !== '/login' && window.location.pathname !== '/signup') {
-      window.location.href = '/login';
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname !== "/login" &&
+      window.location.pathname !== "/signup"
+    ) {
+      window.location.href = "/login";
     }
   }
-  
+
   return response;
 }
 
@@ -56,12 +63,13 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
 // ---------------------------------------------------------------------------
 
 function generateUUID() {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
   }
   // Fallback for non-secure contexts (e.g. testing over HTTP on local network)
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-    const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+    const r = (Math.random() * 16) | 0,
+      v = c === "x" ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
 }
@@ -74,7 +82,9 @@ export interface ValidationResult {
   message: string;
 }
 
-export async function validateCardImages(files: File[]): Promise<ValidationResult> {
+export async function validateCardImages(
+  files: File[],
+): Promise<ValidationResult> {
   const form = new FormData();
   for (const file of files) {
     form.append("files", file);
@@ -85,7 +95,9 @@ export async function validateCardImages(files: File[]): Promise<ValidationResul
       body: form,
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: "Validation check skipped" }));
+      const err = await res
+        .json()
+        .catch(() => ({ detail: "Validation check skipped" }));
       return {
         valid: true,
         status: "fallback_pass",
@@ -121,7 +133,9 @@ export async function saveCardSnapshot(file: File): Promise<void> {
   }
 }
 
-export async function createCardJob(files: File[]): Promise<{ job_id: string; status: string }> {
+export async function createCardJob(
+  files: File[],
+): Promise<{ job_id: string; status: string }> {
   const form = new FormData();
   for (const file of files) {
     form.append("files", file);
@@ -140,7 +154,7 @@ export async function createCardJob(files: File[]): Promise<{ job_id: string; st
 export async function createBatchCardJobs(
   files: File[],
   sideType: "single" | "double" = "single",
-  onProgress?: (uploadedCount: number, totalCount: number) => void
+  onProgress?: (uploadedCount: number, totalCount: number) => void,
 ): Promise<{ total_queued: number; job_ids: string[] }> {
   // Ensure chunks align with pairs when double-sided
   const CHUNK_SIZE = sideType === "double" ? 8 : 8;
@@ -154,10 +168,13 @@ export async function createBatchCardJobs(
       form.append("files", file);
     }
 
-    const res = await fetchWithAuth(`${BASE}/card-jobs/batch?side_type=${sideType}`, {
-      method: "POST",
-      body: form,
-    });
+    const res = await fetchWithAuth(
+      `${BASE}/card-jobs/batch?side_type=${sideType}`,
+      {
+        method: "POST",
+        body: form,
+      },
+    );
     if (!res.ok) {
       throw new Error(`Batch upload failed: ${res.status}`);
     }
@@ -170,13 +187,19 @@ export async function createBatchCardJobs(
   return { total_queued: allJobIds.length, job_ids: allJobIds };
 }
 
-export async function getQueueStatus(): Promise<{ queue_depth: number; currently_processing: string | null; running: boolean }> {
+export async function getQueueStatus(): Promise<{
+  queue_depth: number;
+  currently_processing: string | null;
+  running: boolean;
+}> {
   const res = await fetchWithAuth(`${BASE}/card-jobs/queue/status`);
   if (!res.ok) throw new Error(`Failed to fetch queue status: ${res.status}`);
   return res.json();
 }
 
-export async function getCardJobs(status?: string): Promise<{ jobs: CardJob[]; total: number }> {
+export async function getCardJobs(
+  status?: string,
+): Promise<{ jobs: CardJob[]; total: number }> {
   const params = new URLSearchParams();
   if (status) params.set("status", status);
   const res = await fetchWithAuth(`${BASE}/card-jobs?${params}`);
@@ -200,7 +223,7 @@ export async function deleteCardJob(jobId: string): Promise<void> {
 export async function approveCardJob(
   jobId: string,
   contact: DraftContact,
-  duplicateAction: "create_new" | "update_existing" | "cancel" = "create_new"
+  duplicateAction: "create_new" | "update_existing" | "cancel" = "create_new",
 ) {
   const res = await fetchWithAuth(`${BASE}/card-jobs/${jobId}/approve`, {
     method: "POST",
@@ -214,7 +237,7 @@ export async function approveCardJob(
 /** Polls a job until it leaves the "processing" states, using exponential backoff. */
 export async function pollJobUntilReady(
   jobId: string,
-  { initialIntervalMs = 800, maxIntervalMs = 5000, timeoutMs = 180_000 } = {}
+  { initialIntervalMs = 800, maxIntervalMs = 5000, timeoutMs = 180_000 } = {},
 ): Promise<CardJob> {
   const start = Date.now();
   let interval = initialIntervalMs;
@@ -235,7 +258,7 @@ export async function pollJobUntilReady(
 export async function pollJobWithSteps(
   jobId: string,
   onStep: (status: string) => void,
-  { initialIntervalMs = 600, maxIntervalMs = 3000, timeoutMs = 180_000 } = {}
+  { initialIntervalMs = 600, maxIntervalMs = 3000, timeoutMs = 180_000 } = {},
 ): Promise<CardJob> {
   const start = Date.now();
   let interval = initialIntervalMs;
@@ -262,7 +285,7 @@ export async function pollJobWithSteps(
 export async function getContacts(
   search?: string,
   skip = 0,
-  limit = 50
+  limit = 50,
 ): Promise<ContactsListResponse> {
   const params = new URLSearchParams();
   if (search) params.set("search", search);
@@ -276,14 +299,15 @@ export async function getContacts(
 export async function getStarredContacts(
   search?: string,
   skip = 0,
-  limit = 50
+  limit = 50,
 ): Promise<ContactsListResponse> {
   const params = new URLSearchParams();
   if (search) params.set("search", search);
   params.set("skip", String(skip));
   params.set("limit", String(limit));
   const res = await fetchWithAuth(`${BASE}/contacts/starred?${params}`);
-  if (!res.ok) throw new Error(`Failed to fetch starred contacts: ${res.status}`);
+  if (!res.ok)
+    throw new Error(`Failed to fetch starred contacts: ${res.status}`);
   return res.json();
 }
 
@@ -295,7 +319,7 @@ export async function getContact(contactId: string): Promise<Contact> {
 
 export async function updateContact(
   contactId: string,
-  updates: ContactUpdate
+  updates: ContactUpdate,
 ): Promise<Contact> {
   const res = await fetchWithAuth(`${BASE}/contacts/${contactId}`, {
     method: "PUT",
@@ -326,7 +350,10 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 // Authentication
 const AUTH_BASE = `${API_URL}/api/auth`;
 
-export async function sendOtp(phone: string, countryCode: string = "+91"): Promise<any> {
+export async function sendOtp(
+  phone: string,
+  countryCode: string = "+91",
+): Promise<any> {
   const res = await fetch(`${AUTH_BASE}/send-otp`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -340,12 +367,20 @@ export async function sendOtp(phone: string, countryCode: string = "+91"): Promi
   return res.json();
 }
 
-export async function verifyOtp(challengeId: string, otp: string, fullName?: string): Promise<any> {
+export async function verifyOtp(
+  challengeId: string,
+  otp: string,
+  fullName?: string,
+): Promise<any> {
   const res = await fetch(`${AUTH_BASE}/verify-otp`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ challenge_id: challengeId, otp, full_name: fullName }),
+    body: JSON.stringify({
+      challenge_id: challengeId,
+      otp,
+      full_name: fullName,
+    }),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
@@ -370,7 +405,9 @@ export async function getCurrentUser(token?: string): Promise<any> {
   return res.json();
 }
 
-export async function updateUserProfile(updates: { full_name?: string }): Promise<any> {
+export async function updateUserProfile(updates: {
+  full_name?: string;
+}): Promise<any> {
   const res = await fetchWithAuth(`${AUTH_BASE}/me`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -406,6 +443,3 @@ export async function deleteAccount(token?: string): Promise<void> {
     throw new Error(errorData.detail || "Failed to delete account");
   }
 }
-
-
-

@@ -192,15 +192,15 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
                   width: "84px",
                   height: "84px",
                   borderRadius: "26px",
-                  background: "linear-gradient(135deg, rgba(250, 206, 29, 0.22), rgba(245, 158, 11, 0.14))",
-                  border: "1.5px solid rgba(250, 206, 29, 0.45)",
+                  background: "linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0.1))",
+                  border: "1.5px solid rgba(245, 158, 11, 0.35)",
                   color: "#b45309",
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   fontSize: "2.4rem",
                   marginBottom: "18px",
-                  boxShadow: "0 10px 28px rgba(250, 206, 29, 0.25)"
+                  boxShadow: "0 10px 28px rgba(245, 158, 11, 0.16)"
                 }}
               >
                 <i className="fa-solid fa-star" />
@@ -220,15 +220,15 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
                   width: "88px",
                   height: "88px",
                   borderRadius: "28px",
-                  background: "linear-gradient(135deg, rgba(250, 206, 29, 0.25), rgba(245, 158, 11, 0.15))",
-                  border: "1.5px solid rgba(250, 206, 29, 0.5)",
-                  color: "#b45309",
+                  background: "linear-gradient(135deg, rgba(79, 75, 196, 0.16), rgba(162, 51, 58, 0.12))",
+                  border: "1.5px solid rgba(79, 75, 196, 0.32)",
+                  color: "var(--accent-text, #3b37a3)",
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   fontSize: "2.6rem",
                   marginBottom: "20px",
-                  boxShadow: "0 12px 30px rgba(250, 206, 29, 0.3)"
+                  boxShadow: "0 12px 30px rgba(79, 75, 196, 0.18)"
                 }}
               >
                 <i className="fa-solid fa-address-card" />
@@ -250,20 +250,20 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
                   alignItems: "center",
                   justifyContent: "center",
                   gap: "10px",
-                  background: "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)",
-                  color: "#111827",
+                  background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                  color: "var(--text-on-accent, #ffffff)",
                   border: "none",
                   cursor: "pointer",
-                  boxShadow: "0 6px 22px rgba(250, 206, 29, 0.42)",
+                  boxShadow: "0 6px 22px rgba(79, 75, 196, 0.38)",
                   transition: "transform 0.15s ease, box-shadow 0.15s ease",
                 }}
                 onMouseOver={(e) => {
                   e.currentTarget.style.transform = "translateY(-1px)";
-                  e.currentTarget.style.boxShadow = "0 8px 26px rgba(250, 206, 29, 0.55)";
+                  e.currentTarget.style.boxShadow = "0 8px 26px rgba(79, 75, 196, 0.48)";
                 }}
                 onMouseOut={(e) => {
                   e.currentTarget.style.transform = "none";
-                  e.currentTarget.style.boxShadow = "0 6px 22px rgba(250, 206, 29, 0.42)";
+                  e.currentTarget.style.boxShadow = "0 6px 22px rgba(79, 75, 196, 0.38)";
                 }}
               >
                 <i className="fa-solid fa-qrcode" style={{ fontSize: "1.1rem" }} />
@@ -323,7 +323,7 @@ export default function Contacts({ filter = 'all' }: { filter?: 'all' | 'starred
                         }}
                         aria-label="Toggle Star"
                         title={c.is_starred ? "Remove Star" : "Star Contact"}
-                        style={{ color: c.is_starred ? '#facc15' : 'var(--text-tertiary)', padding: '6px 8px' }}
+                        style={{ color: c.is_starred ? '#f59e0b' : 'var(--text-tertiary)', padding: '6px 8px' }}
                       >
                         <i className={c.is_starred ? "fa-solid fa-star" : "fa-regular fa-star"}></i>
                       </button>

@@ -1,5 +1,5 @@
 /* ================================================================
-   Processing View — White + Yellow & Purple Theme
+   Processing View — LMIA Indigo & Crimson Theme
    ================================================================ */
 
 .processing-view {
@@ -25,9 +25,9 @@
   gap: 8px;
   padding: 6px 14px;
   border-radius: 9999px;
-  background: rgba(124, 58, 237, 0.08);
-  border: 1.5px solid rgba(124, 58, 237, 0.2);
-  color: #7c3aed;
+  background: rgba(79, 75, 196, 0.08);
+  border: 1.5px solid rgba(79, 75, 196, 0.22);
+  color: var(--accent, #4f4bc4);
   font-size: 0.8rem;
   font-weight: 700;
   margin-bottom: 12px;
@@ -67,7 +67,7 @@
   overflow: hidden;
   background: #ffffff;
   border: 2px solid #f1f5f9;
-  box-shadow: 0 8px 24px -4px rgba(124, 58, 237, 0.12), 0 2px 8px rgba(0,0,0,0.04);
+  box-shadow: 0 8px 24px -4px rgba(79, 75, 196, 0.14), 0 2px 8px rgba(0,0,0,0.04);
 }
 
 .processing-card-wrapper img {
@@ -95,7 +95,7 @@
   z-index: 5;
 }
 
-/* ── Scan Line Animation (Yellow & Purple Laser) ── */
+/* ── Scan Line Animation (Indigo & Crimson Laser) ── */
 .scan-line-overlay {
   position: absolute;
   inset: 0;
@@ -112,12 +112,12 @@
   height: 3px;
   background: linear-gradient(90deg,
     transparent 0%,
-    #FACE1D 20%,
+    var(--accent, #4f4bc4) 20%,
     #ffffff 50%,
-    #7C3AED 80%,
+    var(--accent-secondary, #a2333a) 80%,
     transparent 100%
   );
-  box-shadow: 0 0 16px #FACE1D, 0 0 30px rgba(124, 58, 237, 0.6);
+  box-shadow: 0 0 16px var(--accent, #4f4bc4), 0 0 28px rgba(162, 51, 58, 0.55);
   animation: scanSweep 2s ease-in-out infinite;
 }
 
@@ -141,19 +141,19 @@
 }
 
 .crop-frame {
-  border: 2.5px solid #FACE1D;
+  border: 2.5px solid var(--accent, #4f4bc4);
   border-radius: 12px;
   box-shadow: 0 0 0 2000px rgba(15, 23, 42, 0.4);
   animation: cropPulse 1.6s ease-in-out infinite;
 }
 
 @keyframes cropPulse {
-  0%   { transform: scale(1); border-color: #FACE1D; }
-  50%  { transform: scale(0.97); border-color: #7C3AED; }
-  100% { transform: scale(1); border-color: #FACE1D; }
+  0%   { transform: scale(1); border-color: var(--accent, #4f4bc4); }
+  50%  { transform: scale(0.97); border-color: var(--accent-secondary, #a2333a); }
+  100% { transform: scale(1); border-color: var(--accent, #4f4bc4); }
 }
 
-/* ── Field Highlight Dots (Purple & Yellow) ── */
+/* ── Field Highlight Dots (Indigo & Crimson) ── */
 .field-highlights-overlay {
   position: absolute;
   inset: 0;
@@ -167,11 +167,11 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #7C3AED;
-  box-shadow: 0 0 12px #7C3AED, 0 0 20px #FACE1D;
+  background: var(--accent, #4f4bc4);
+  box-shadow: 0 0 12px var(--accent, #4f4bc4), 0 0 20px var(--accent-secondary, #a2333a);
 }
 
-/* ── Step Timeline (White, Yellow & Purple) ── */
+/* ── Step Timeline (White, Indigo & Crimson) ── */
 .processing-timeline {
   width: 100%;
   max-width: 360px;
@@ -228,18 +228,18 @@
 }
 
 .timeline-icon.active {
-  background: #FACE1D;
-  color: #1e1b4b;
-  border: 2px solid #FACE1D;
-  box-shadow: 0 0 16px rgba(250, 206, 29, 0.45);
+  background: var(--accent, #4f4bc4);
+  color: var(--text-on-accent, #ffffff);
+  border: 2px solid var(--accent, #4f4bc4);
+  box-shadow: 0 0 16px rgba(79, 75, 196, 0.4);
   animation: iconPulse 1.4s ease-in-out infinite;
 }
 
 .timeline-icon.complete {
-  background: #7C3AED;
+  background: var(--accent-secondary, #a2333a);
   color: #ffffff;
-  border: 2px solid #7C3AED;
-  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.25);
+  border: 2px solid var(--accent-secondary, #a2333a);
+  box-shadow: 0 2px 8px rgba(162, 51, 58, 0.28);
 }
 
 .timeline-icon.error {
@@ -249,9 +249,9 @@
 }
 
 @keyframes iconPulse {
-  0%   { box-shadow: 0 0 0 0 rgba(250, 206, 29, 0.5); }
-  50%  { box-shadow: 0 0 0 8px rgba(250, 206, 29, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(250, 206, 29, 0); }
+  0%   { box-shadow: 0 0 0 0 rgba(79, 75, 196, 0.48); }
+  50%  { box-shadow: 0 0 0 8px rgba(79, 75, 196, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(79, 75, 196, 0); }
 }
 
 .timeline-connector {
@@ -263,7 +263,7 @@
 }
 
 .timeline-connector.filled {
-  background: #7C3AED;
+  background: var(--accent-secondary, #a2333a);
 }
 
 .timeline-content {
@@ -283,11 +283,11 @@
 }
 
 .timeline-step-label.active {
-  color: #0f172a;
+  color: var(--accent-text, #3b37a3);
 }
 
 .timeline-step-label.complete {
-  color: #7C3AED;
+  color: var(--accent-secondary, #a2333a);
 }
 
 .timeline-step-label.error {

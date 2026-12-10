@@ -15,8 +15,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: [
         "vcard-logo.svg",
-        "jsgif.png",
-        "jsgbnf.png",
+        "Tekgeminus Logo.svg",
+        "LMIA-logo.png",
         "icons/apple-touch-icon.png",
         "icons/icon-192.png",
         "icons/icon-512.png",
@@ -26,9 +26,9 @@ export default defineConfig({
         id: "bizscan-pwa",
         name: "BizScan - Visiting Card Scanner",
         short_name: "BizScan",
-        description: "Smart visiting card scanner with AI OCR and digital contact management.",
-        theme_color: "#FACE1D",
-        background_color: "#fafafa",
+        description: "Smart visiting card scanner by LMIA (TekGeminus) with AI OCR and digital contact management.",
+        theme_color: "#4F4BC4",
+        background_color: "#f8fafc",
         display: "standalone",
         orientation: "portrait-primary",
         start_url: "/",
@@ -61,7 +61,7 @@ export default defineConfig({
     })
   ],
   server: {
-    https: false,
+    https: true,
     proxy: {
       "/api": "http://localhost:8000"
     }

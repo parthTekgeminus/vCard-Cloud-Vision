@@ -384,4 +384,4 @@ The application is deployed across high-availability cloud infrastructure:
 
 ## License
 
-Proprietary — Developed for **JSG BizNetwork / TekGeminus Solutions Pvt. Ltd.** All rights reserved.
+Proprietary — Developed for **LMIA / TekGeminus Solutions Pvt. Ltd.** All rights reserved.

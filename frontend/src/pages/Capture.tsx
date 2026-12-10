@@ -376,7 +376,7 @@ export default function Capture() {
                 border: "1px solid rgba(255, 255, 255, 0.15)",
               }}
             >
-              <i className="fa-solid fa-cloud-arrow-up" style={{ color: "#facc15" }} />
+              <i className="fa-solid fa-cloud-arrow-up" style={{ color: "var(--accent-bright, #818cf8)" }} />
               <span>Offline: Saved to device outbox. Uploads when online!</span>
             </motion.div>
           )}
@@ -394,7 +394,7 @@ export default function Capture() {
             </button>
           </div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-start", marginBottom: "20px" }}>
-            <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px", background: "rgba(124, 58, 237, 0.1)", color: "#7c3aed", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700 }}>
+            <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px", background: "var(--accent-surface, rgba(79, 75, 196, 0.12))", color: "var(--accent-text, #3b37a3)", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: 700 }}>
               <i className="fa-solid fa-circle-check" />
               {lastQueuedCard.count === 1 ? "Single-Sided Queued" : "Double-Sided Queued"}
             </div>
@@ -418,7 +418,7 @@ export default function Capture() {
             ))}
           </div>
 
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed", padding: "6px 14px", borderRadius: "20px", fontSize: "0.85rem", fontWeight: 700, marginBottom: "12px" }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", background: "var(--accent-surface, rgba(79, 75, 196, 0.12))", color: "var(--accent-text, #3b37a3)", padding: "6px 14px", borderRadius: "20px", fontSize: "0.85rem", fontWeight: 700, marginBottom: "12px" }}>
             <i className="fa-solid fa-layer-group" />
             Session: {sessionCount} {sessionCount === 1 ? "Card" : "Cards"} Queued
           </div>
@@ -496,13 +496,13 @@ export default function Capture() {
                 cursor: "pointer",
                 background:
                   sourceMode === "camera"
-                    ? "linear-gradient(135deg, var(--accent, #FACE1D), #f59e0b)"
-                    : "linear-gradient(135deg, var(--accent-secondary, #7c3aed), #6d28d9)",
-                color: sourceMode === "camera" ? "#111827" : "#ffffff",
+                    ? "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))"
+                    : "linear-gradient(135deg, var(--accent-secondary, #a2333a), var(--accent-secondary-dark, #85262c))",
+                color: "var(--text-on-accent, #ffffff)",
                 boxShadow:
                   sourceMode === "camera"
-                    ? "0 6px 20px rgba(250, 206, 29, 0.4)"
-                    : "0 6px 20px rgba(124, 58, 237, 0.35)",
+                    ? "0 6px 20px rgba(79, 75, 196, 0.38)"
+                    : "0 6px 20px rgba(162, 51, 58, 0.32)",
               }}
             >
               <i className="fa-solid fa-chart-pie" /> Done Scanning
@@ -735,7 +735,7 @@ export default function Capture() {
                 border: "1px solid rgba(255, 255, 255, 0.2)",
               }}
             >
-              <i className="fa-solid fa-cloud" style={{ color: "#facc15" }} />
+              <i className="fa-solid fa-cloud" style={{ color: "var(--accent-bright, #818cf8)" }} />
               <span>Offline: Saved to device outbox. Uploads when online!</span>
             </motion.div>
           </div>

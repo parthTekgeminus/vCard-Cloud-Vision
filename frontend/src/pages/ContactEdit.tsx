@@ -281,8 +281,8 @@ export default function ContactEdit() {
               }}
               style={{
                 borderRadius: "10px",
-                background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
-                color: "#78350f",
+                background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                color: "var(--text-on-accent, #ffffff)",
                 fontWeight: 700,
               }}
             >
@@ -349,14 +349,14 @@ export default function ContactEdit() {
                   width: "80px",
                   height: "80px",
                   borderRadius: "50%",
-                  background: "linear-gradient(135deg, #7c3aed, #4f46e5)",
+                  background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-secondary, #a2333a))",
                   color: "#ffffff",
                   fontSize: "1.75rem",
                   fontWeight: 800,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  boxShadow: "0 4px 16px rgba(124, 58, 237, 0.25)",
+                  boxShadow: "0 4px 16px rgba(79, 75, 196, 0.28)",
                 }}
               >
                 {initials}
@@ -375,7 +375,7 @@ export default function ContactEdit() {
           )}
 
           {company && (
-            <p style={{ fontSize: "0.9rem", color: "var(--accent-secondary, #7c3aed)", fontWeight: 700, margin: "0 0 6px" }}>
+            <p style={{ fontSize: "0.9rem", color: "var(--accent, #4f4bc4)", fontWeight: 700, margin: "0 0 6px" }}>
               <i className="fa-solid fa-building" style={{ marginRight: "6px", opacity: 0.8 }} />
               {company} {department ? `• ${department}` : ""}
             </p>
@@ -397,7 +397,7 @@ export default function ContactEdit() {
                       href={`tel:${p.raw}`}
                       style={{ color: "var(--text-primary, #111827)", fontWeight: 600, fontSize: "0.95rem", textDecoration: "none", display: "flex", alignItems: "center", gap: "10px" }}
                     >
-                      <i className="fa-solid fa-phone" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
+                      <i className="fa-solid fa-phone" style={{ color: "var(--accent, #4f4bc4)", fontSize: "0.9rem" }} />
                       {p.raw}
                     </a>
                   </div>
@@ -419,7 +419,7 @@ export default function ContactEdit() {
                       href={`mailto:${e.value}`}
                       style={{ color: "var(--text-primary, #111827)", fontWeight: 600, fontSize: "0.95rem", textDecoration: "none", display: "flex", alignItems: "center", gap: "10px" }}
                     >
-                      <i className="fa-solid fa-envelope" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
+                      <i className="fa-solid fa-envelope" style={{ color: "var(--accent, #4f4bc4)", fontSize: "0.9rem" }} />
                       {e.value}
                     </a>
                   </div>
@@ -452,7 +452,7 @@ export default function ContactEdit() {
                             {platform.name}
                           </span>
                         ) : (
-                          <i className="fa-solid fa-globe" style={{ color: "#7c3aed", fontSize: "0.9rem" }} />
+                          <i className="fa-solid fa-globe" style={{ color: "var(--accent, #4f4bc4)", fontSize: "0.9rem" }} />
                         )}
                         <span>{w.raw}</span>
                       </a>
@@ -500,7 +500,7 @@ export default function ContactEdit() {
                       title="Open in Google Maps"
                     >
                       <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
-                        <i className="fa-solid fa-location-dot" style={{ color: "#7c3aed", marginTop: "3px", fontSize: "0.95rem", flexShrink: 0 }} />
+                        <i className="fa-solid fa-location-dot" style={{ color: "var(--accent, #4f4bc4)", marginTop: "3px", fontSize: "0.95rem", flexShrink: 0 }} />
                         <div style={{ whiteSpace: "pre-line" }}>
                           {a.display_lines?.join("\n") || "Address details not available"}
                         </div>
@@ -517,7 +517,7 @@ export default function ContactEdit() {
           {hasExtraFields && (
             <div style={{ background: "#ffffff", borderRadius: "18px", padding: "16px 20px", border: "1px solid var(--border-color, #e5e7eb)", boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}>
               <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-tertiary, #9ca3af)", letterSpacing: "0.05em", marginBottom: "12px", display: "flex", alignItems: "center", gap: "6px" }}>
-                <i className="fa-solid fa-sparkles" style={{ color: "#7c3aed" }} /> Additional Card Details
+                <i className="fa-solid fa-sparkles" style={{ color: "var(--accent-secondary, #a2333a)" }} /> Additional Card Details
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
                 {extraFieldKeys.map((key) => {
@@ -554,7 +554,7 @@ export default function ContactEdit() {
               onClick={() => setShowCardScan(!showCardScan)}
               style={{ width: "100%", justifyContent: "center", gap: "8px", background: "#ffffff", borderRadius: "16px", padding: "12px", border: "1px solid var(--border-color, #e5e7eb)" }}
             >
-              <i className="fa-solid fa-id-card" style={{ color: "#7c3aed" }} />
+              <i className="fa-solid fa-id-card" style={{ color: "var(--accent, #4f4bc4)" }} />
               {showCardScan ? "Hide Original Card Photos" : "View Original Visiting Card Photos"}
             </button>
 

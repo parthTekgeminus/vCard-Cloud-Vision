@@ -11,16 +11,16 @@ Every card image and logo is **always written to local disk first** inside the c
 
 ### 2. AWS S3 + CDN (`backend.env`)
 Because your `backend.env` sets:
-- `LOGO_BUCKET_NAME=vcard-jsgbiznetwork-logos`
-- `LOGO_CDN_DOMAIN=logos.jsgbiznetwork.com`
+- `LOGO_BUCKET_NAME=<YOUR_S3_BUCKET>`
+- `LOGO_CDN_DOMAIN=<YOUR_CDN_DOMAIN>`
 - `AWS_REGION=ap-south-1` (with `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`)
 
 both `upload_card_image` and `upload_logo` also upload (`put_object`) to S3 under those exact same `cards/...` and `logos/...` keys:
-- **When S3 succeeds** (now that clock-skew compensation is active): MongoDB stores the CDN URL (`https://logos.jsgbiznetwork.com/cards/...` and `.../logos/...`) plus the storage key (`front_image_storage_key`, `back_image_storage_key`, `logo_storage_key`).
+- **When S3 succeeds** (now that clock-skew compensation is active): MongoDB stores the CDN URL (`https://<YOUR_CDN_DOMAIN>/cards/...` and `.../logos/...`) plus the storage key (`front_image_storage_key`, `back_image_storage_key`, `logo_storage_key`).
 - **When S3 fails or `LOGO_BUCKET_NAME` is blank:** MongoDB automatically stores the local relative URL (`/uploads/cards/...` or `/uploads/logos/...`) served directly from `/opt/bizscan/data/uploads`.
 
 ### 3. MongoDB Records
 MongoDB (`card_jobs` and contacts) stores **metadata, storage keys, and URLs** — not raw image binaries. *(Note: `delete_card_job` in [jobs.py](file:///d:/vCard-Cloud-Vision/backend/app/api/routes/jobs.py#L955-L963) only removes the MongoDB job document; files cached under `/opt/bizscan/data/uploads` stay on disk until pruned.)*
 
 > [!TIP]
-> Since your current `backend.env` points to `vcard-jsgbiznetwork-logos` / `logos.jsgbiznetwork.com`, test scans from `c2m2900` will upload into that shared S3 bucket. If you want local test scans kept **strictly on `c2m2900`** without writing to the shared S3 bucket, clear `LOGO_BUCKET_NAME=` in `backend.env` and restart `bizscan-backend` — all cards and logos will then be saved and served purely from `/opt/bizscan/data/uploads` via `/uploads/...`.
+> Since your current `backend.env` points to `<YOUR_S3_BUCKET>` / `<YOUR_CDN_DOMAIN>`, test scans from `c2m2900` will upload into that shared S3 bucket. If you want local test scans kept **strictly on `c2m2900`** without writing to the shared S3 bucket, clear `LOGO_BUCKET_NAME=` in `backend.env` and restart `bizscan-backend` — all cards and logos will then be saved and served purely from `/opt/bizscan/data/uploads` via `/uploads/...`.

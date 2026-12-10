@@ -135,7 +135,7 @@ export default function Dashboard() {
               cx="12"
               cy="12"
               r="9.5"
-              stroke="var(--accent, #FACE1D)"
+              stroke="var(--accent, #4f4bc4)"
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeDasharray="45 15"
@@ -209,8 +209,8 @@ export default function Dashboard() {
               width: "32px",
               height: "32px",
               borderRadius: "10px",
-              background: isOnline ? "rgba(250, 204, 21, 0.2)" : "rgba(239, 68, 68, 0.2)",
-              color: isOnline ? "#facc15" : "#f87171",
+              background: isOnline ? "rgba(129, 140, 248, 0.22)" : "rgba(239, 68, 68, 0.2)",
+              color: isOnline ? "var(--accent-bright, #818cf8)" : "#f87171",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -228,8 +228,8 @@ export default function Dashboard() {
               fontSize: "0.72rem",
               padding: "2px 8px",
               borderRadius: "10px",
-              background: "rgba(250, 204, 21, 0.2)",
-              color: "#facc15",
+              background: "rgba(129, 140, 248, 0.22)",
+              color: "#c7d2fe",
               fontWeight: 700,
               lineHeight: 1.4,
             }}>
@@ -278,7 +278,7 @@ export default function Dashboard() {
               width: "32px",
               height: "32px",
               borderRadius: "10px",
-              background: "rgba(250, 204, 21, 0.15)",
+              background: "rgba(129, 140, 248, 0.2)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -318,7 +318,7 @@ export default function Dashboard() {
                     cx="12"
                     cy="12"
                     r="9.5"
-                    stroke="#facc15"
+                    stroke="#818cf8"
                     strokeWidth="2.5"
                     strokeLinecap="round"
                     strokeDasharray="45 15"
@@ -337,8 +337,8 @@ export default function Dashboard() {
               fontSize: "0.72rem",
               padding: "2px 8px",
               borderRadius: "10px",
-              background: "rgba(250, 204, 21, 0.2)",
-              color: "#facc15",
+              background: "rgba(129, 140, 248, 0.22)",
+              color: "#c7d2fe",
               fontWeight: 700,
               lineHeight: 1.4,
               whiteSpace: "nowrap",
@@ -425,8 +425,8 @@ export default function Dashboard() {
                     background: "#ffffff",
                     borderRadius: "18px",
                     padding: "14px 16px",
-                    border: isReady ? "1.5px solid #f59e0b" : "1px solid var(--border-color, #e5e7eb)",
-                    boxShadow: isReady ? "0 4px 20px rgba(245, 158, 11, 0.12)" : "0 2px 8px rgba(0,0,0,0.04)",
+                    border: isReady ? "1.5px solid var(--accent, #4f4bc4)" : "1px solid var(--border-color, #e5e7eb)",
+                    boxShadow: isReady ? "0 4px 20px rgba(79, 75, 196, 0.14)" : "0 2px 8px rgba(0,0,0,0.04)",
                     display: "flex",
                     alignItems: "center",
                     gap: "14px",
@@ -524,8 +524,8 @@ export default function Dashboard() {
                         padding: "8px 14px",
                         fontSize: "0.8rem",
                         fontWeight: 700,
-                        background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
-                        color: "#78350f"
+                        background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                        color: "var(--text-on-accent, #ffffff)"
                       }}
                     >
                       Review
@@ -801,8 +801,8 @@ export default function Dashboard() {
                         padding: "6px 12px",
                         fontSize: "0.75rem",
                         fontWeight: 700,
-                        background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
-                        color: "#78350f",
+                        background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                        color: "var(--text-on-accent, #ffffff)",
                         border: "none",
                         cursor: "pointer"
                       }}
@@ -968,7 +968,7 @@ export default function Dashboard() {
                       fontSize: "0.8rem",
                       fontWeight: 700,
                       border: "none",
-                      background: previewSide === "front" ? "#7C3AED" : "#f3f4f6",
+                      background: previewSide === "front" ? "var(--accent, #4f4bc4)" : "#f3f4f6",
                       color: previewSide === "front" ? "#ffffff" : "#4b5563",
                       cursor: "pointer",
                     }}
@@ -985,7 +985,7 @@ export default function Dashboard() {
                       fontSize: "0.8rem",
                       fontWeight: 700,
                       border: "none",
-                      background: previewSide === "back" ? "#7C3AED" : "#f3f4f6",
+                      background: previewSide === "back" ? "var(--accent, #4f4bc4)" : "#f3f4f6",
                       color: previewSide === "back" ? "#ffffff" : "#4b5563",
                       cursor: "pointer",
                     }}
@@ -1070,8 +1070,8 @@ export default function Dashboard() {
                         padding: "8px 16px",
                         borderRadius: "10px",
                         border: "none",
-                        background: "linear-gradient(135deg, var(--accent, #facc15), #eab308)",
-                        color: "#78350f",
+                        background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                        color: "var(--text-on-accent, #ffffff)",
                         fontSize: "0.82rem",
                         fontWeight: 700,
                         cursor: "pointer",
@@ -1098,8 +1098,8 @@ export default function Dashboard() {
                       padding: "8px 18px",
                       borderRadius: "10px",
                       border: "none",
-                      background: "linear-gradient(135deg, #f59e0b, #d97706)",
-                      color: "#ffffff",
+                      background: "linear-gradient(135deg, var(--accent, #4f4bc4), var(--accent-dark, #3b37a3))",
+                      color: "var(--text-on-accent, #ffffff)",
                       fontSize: "0.82rem",
                       fontWeight: 700,
                       cursor: "pointer",

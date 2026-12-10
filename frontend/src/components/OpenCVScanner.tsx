@@ -50,11 +50,11 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
           className="relative w-[85%] max-w-sm aspect-[3/4] sm:aspect-[3/2] rounded-2xl z-10"
           style={{ boxShadow: '0 0 0 9999px rgba(0,0,0,0.6)' }}
         >
-          {/* Glowing Green Border */}
+          {/* Glowing LMIA Indigo Border */}
           <motion.div 
             animate={{ opacity: [0.6, 1, 0.6] }}
             transition={{ repeat: Infinity, duration: 1.5, ease: "easeInOut" }}
-            className="absolute inset-0 border-[3px] border-[#FACE1D] rounded-2xl shadow-[0_0_20px_rgba(250,206,29,0.4),inset_0_0_20px_rgba(250,206,29,0.4)] pointer-events-none"
+            className="absolute inset-0 border-[3px] border-[#818CF8] rounded-2xl shadow-[0_0_20px_rgba(129,140,248,0.45),inset_0_0_20px_rgba(129,140,248,0.35)] pointer-events-none"
           />
 
           {/* Pulsing Dots inside the frame */}
@@ -69,7 +69,7 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
                 delay: i * 0.3,
                 ease: "easeInOut"
               }}
-              className="absolute w-6 h-6 bg-[#FACE1D] rounded-full shadow-[0_0_12px_#FACE1D] border-2 border-white pointer-events-none"
+              className="absolute w-6 h-6 bg-[#818CF8] rounded-full shadow-[0_0_12px_#818CF8] border-2 border-white pointer-events-none"
               style={{ top: dot.top, left: dot.left }}
             />
           ))}
@@ -78,7 +78,7 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
           <motion.div 
              animate={{ top: ['0%', '100%', '0%'] }}
              transition={{ repeat: Infinity, duration: 3, ease: "linear" }}
-             className="absolute left-0 right-0 h-0.5 bg-[#FACE1D] shadow-[0_0_8px_#FACE1D] pointer-events-none"
+             className="absolute left-0 right-0 h-0.5 bg-[#818CF8] shadow-[0_0_8px_#818CF8] pointer-events-none"
           />
         </div>
       </div>
@@ -90,7 +90,7 @@ export default function OpenCVScanner({ imageUrl }: { imageUrl?: string }) {
         {/* Progress bar */}
         <div className="w-full max-w-xs h-1.5 bg-gray-200 rounded-full overflow-hidden">
           <motion.div 
-            className="h-full bg-[#0a192f] rounded-full"
+            className="h-full bg-[#4F4BC4] rounded-full"
             initial={{ width: 0 }}
             animate={{ width: `${progress}%` }}
             transition={{ ease: "easeOut", duration: 0.5 }}

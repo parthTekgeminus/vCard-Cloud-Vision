@@ -60,7 +60,7 @@ async def send_msg91_whatsapp_otp(mobile: str, otp: str) -> dict:
     # In production / real delivery mode: MSG91_AUTHKEY is strictly required
     auth_key = settings.MSG91_AUTHKEY
     if not auth_key:
-        logger.error("MSG91_AUTHKEY is not configured and bypass is disabled — cannot send WhatsApp OTP (JSG-204)")
+        logger.error("MSG91_AUTHKEY is not configured and bypass is disabled — cannot send WhatsApp OTP (MSG91-204)")
         return {
             "success": False,
             "error": "OTP delivery service is not configured (missing MSG91_AUTHKEY)",

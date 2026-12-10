@@ -1,5 +1,5 @@
 /* ================================================================
-   BizScan Authentication Screen Styles — White + Yellow & Purple Theme
+   BizScan Authentication Screen Styles — LMIA Indigo & Crimson Theme
    ================================================================ */
 
 .auth-page {
@@ -15,7 +15,7 @@
   position: relative;
   overflow-x: hidden;
   box-sizing: border-box;
-  font-family: var(--font-sans, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--font-sans, "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
 }
 
 /* Content Container — Top Aligned */
@@ -73,14 +73,24 @@
 .auth-partner-logos-group {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
 .auth-partner-logo {
-  height: clamp(40px, 7vw, 54px);
-  max-width: 170px;
+  height: clamp(26px, 6vw, 34px);
+  max-width: 140px;
   object-fit: contain;
   transition: transform 0.2s ease;
+}
+
+.auth-partner-logo-tekgeminus {
+  height: clamp(22px, 5vw, 28px);
+  max-width: min(132px, 34vw);
+}
+
+.auth-partner-logo-lmia {
+  height: clamp(26px, 6vw, 34px);
+  max-width: min(92px, 24vw);
 }
 
 .auth-partner-logo:hover {
@@ -113,7 +123,7 @@
   }
 }
 
-/* Form & Inputs with Yellow & Purple Theme */
+/* Form & Inputs with LMIA Indigo & Crimson Theme */
 .auth-form {
   display: flex;
   flex-direction: column;
@@ -312,7 +322,7 @@
   letter-spacing: normal;
 }
 
-/* Main CTA "Continue" Button — Preserving WhatsApp Green theme */
+/* Main CTA "Continue" Button — LMIA Indigo Theme */
 .auth-submit-btn {
   position: relative;
   width: 100%;
@@ -320,8 +330,8 @@
   margin-top: 10px;
   border-radius: 16px;
   border: none;
-  background: linear-gradient(135deg, #eab308 0%, #eab308 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--accent, #4f4bc4) 0%, var(--accent-dark, #3b37a3) 100%);
+  color: var(--text-on-accent, #ffffff);
   font-size: 1.05rem;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -330,7 +340,7 @@
   justify-content: center;
   gap: 10px;
   cursor: pointer;
-  box-shadow: 0 10px 25px -4px rgba(197, 165, 34, 0.35), 0 4px 10px -2px rgba(250, 233, 3, 0.2);
+  box-shadow: 0 10px 25px -4px rgba(79, 75, 196, 0.35), 0 4px 10px -2px rgba(79, 75, 196, 0.22);
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   overflow: hidden;
   user-select: none;
@@ -355,10 +365,9 @@
 }
 
 .auth-submit-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #eab308 0%, #eab308 100%);
+  background: linear-gradient(135deg, var(--accent-light, #6360d6) 0%, var(--accent, #4f4bc4) 100%);
   transform: translateY(-2px);
-  box-shadow: 0 10px 25px -4px rgba(197, 165, 34, 0.35), 0 4px 10px -2px rgba(250, 233, 3, 0.2);
-  filter: brightness(1.03);
+  box-shadow: 0 12px 28px -4px rgba(79, 75, 196, 0.42), 0 4px 12px -2px rgba(79, 75, 196, 0.26);
 }
 
 .auth-submit-btn:hover:not(:disabled)::after {
@@ -406,9 +415,9 @@
 
 .auth-edit-btn:hover {
   background: #ffffff;
-  color: #7c3aed;
-  border-color: #7c3aed;
-  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.15);
+  color: var(--accent, #4f4bc4);
+  border-color: var(--accent, #4f4bc4);
+  box-shadow: 0 2px 8px rgba(79, 75, 196, 0.16);
   transform: translateY(-1px);
 }
 
@@ -486,7 +495,7 @@
   100% { transform: rotate(360deg); }
 }
 
-/* Trust Features Footer — Yellow & Purple */
+/* Trust Features Footer — LMIA Indigo & Crimson */
 .auth-trust-footer {
   margin-top: 36px;
   width: 100%;
@@ -522,9 +531,9 @@
 .auth-feature-pill:hover {
   background: #ffffff;
   color: #0f172a;
-  border-color: rgba(124, 58, 237, 0.3);
+  border-color: rgba(79, 75, 196, 0.32);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.08);
+  box-shadow: 0 4px 12px rgba(79, 75, 196, 0.1);
 }
 
 .auth-security-notice {
@@ -538,6 +547,6 @@
 }
 
 .auth-security-notice i {
-  color: #7c3aed;
+  color: var(--accent, #4f4bc4);
   font-size: 0.8rem;
 }

@@ -16,7 +16,7 @@ curl -s https://ifconfig.me && echo
 ss -tlnp | grep -E ':(80|443)\b' || echo "Ports 80 and 443 are free"
 
 # Confirm image pulls succeed
-podman pull docker.io/library/python:3.11-slim
+podman pull docker.io/library/python:3.14-slim
 ```
 
 ## 2. Clone Repository & Prepare Secrets

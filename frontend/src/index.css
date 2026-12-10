@@ -1,34 +1,37 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
 @import "tailwindcss";
 @import "./capture.css";
 @import "./processing.css";
 @import "./auth.css";
 
 /* ================================================================
-   Design Tokens — JSG Yellow / Purple Theme
+   Design Tokens — LMIA by TekGeminus Theme (Indigo + Crimson)
    ================================================================ */
 :root {
   /* Backgrounds */
-  --bg: #fafafa;
-  --bg-secondary: #f3f4f6;
+  --bg: #f8fafc;
+  --bg-secondary: #f1f5f9;
   --card: #ffffff;
-  --card-hover: #fefce8;
+  --card-hover: #f4f5fe;
 
   /* Text */
-  --text-primary: #1f2937;
-  --text-secondary: #6b7280;
-  --text-tertiary: #9ca3af;
-  --text-on-accent: #1f2937;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-tertiary: #94a3b8;
+  --text-on-accent: #ffffff;
 
-  /* Accent colors — JSG Golden Yellow + Purple */
-  --accent: #FACE1D;
-  --accent-light: #fce89a;
-  --accent-dark: #c99f14;
-  --accent-glow: rgba(250, 206, 29, 0.25);
-  --accent-text: #9a7a0f;
-  --accent-secondary: #7C3AED;
-  --accent-secondary-light: #8b5cf6;
-  --accent-secondary-glow: rgba(124, 58, 237, 0.15);
+  /* Accent colors — LMIA Indigo (#4F4BC4) + Crimson (#A2333A) */
+  --accent: #4f4bc4;
+  --accent-light: #6360d6;
+  --accent-bright: #818cf8;
+  --accent-dark: #3b37a3;
+  --accent-glow: rgba(79, 75, 196, 0.25);
+  --accent-surface: rgba(79, 75, 196, 0.12);
+  --accent-text: #3b37a3;
+  --accent-secondary: #a2333a;
+  --accent-secondary-light: #b8424a;
+  --accent-secondary-dark: #85262c;
+  --accent-secondary-glow: rgba(162, 51, 58, 0.14);
 
   /* Semantic */
   --success: #10b981;
@@ -42,12 +45,12 @@
   --low: #ef4444;
 
   /* Borders & Shadows */
-  --border: rgba(0, 0, 0, 0.06);
-  --border-hover: rgba(0, 0, 0, 0.1);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-card-hover: 0 10px 25px rgba(0, 0, 0, 0.08), 0 4px 10px rgba(0, 0, 0, 0.04);
-  --shadow-fab: 0 6px 20px rgba(250, 206, 29, 0.4);
-  --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.12);
+  --border: rgba(15, 23, 42, 0.08);
+  --border-hover: rgba(15, 23, 42, 0.14);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 10px 25px rgba(79, 75, 196, 0.1), 0 4px 10px rgba(15, 23, 42, 0.04);
+  --shadow-fab: 0 6px 20px rgba(79, 75, 196, 0.38);
+  --shadow-sheet: 0 -8px 32px rgba(15, 23, 42, 0.12);
 
   /* Layout */
   --tab-bar-h: 80px;
@@ -58,7 +61,9 @@
   --radius-full: 999px;
 
   /* Typography */
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-sans);
+  accent-color: var(--accent);
   color-scheme: light;
 }
 
@@ -79,6 +84,15 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overscroll-behavior: none;
+}
+
+::selection {
+  background: var(--accent-glow);
+  color: var(--text-primary);
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
 }
 
 :focus-visible {
@@ -139,20 +153,22 @@ body {
 .top-bar-badge {
   display: flex;
   align-items: center;
-  gap: 10px;
-  background: rgba(250, 206, 29, 0.16);
+  gap: 8px;
+  background: var(--accent-surface);
   color: var(--accent-text);
-  padding: 8px 18px;
+  border: 1px solid rgba(79, 75, 196, 0.18);
+  padding: 7px 14px;
   border-radius: var(--radius-full);
-  font-size: 1.25rem;
+  font-size: clamp(1rem, 3.6vw, 1.2rem);
   font-weight: 800;
-  letter-spacing: -0.01em;
-  box-shadow: 0 1px 4px rgba(250, 206, 29, 0.2);
+  letter-spacing: -0.02em;
+  box-shadow: 0 1px 4px rgba(79, 75, 196, 0.14);
+  flex-shrink: 0;
 }
 
 .top-bar-badge i {
-  font-size: 1.35rem;
-  color: #eab308;
+  font-size: clamp(1.05rem, 3.8vw, 1.25rem);
+  color: var(--accent);
 }
 
 .top-bar-avatar {
@@ -297,7 +313,8 @@ body {
 
 .fab-button:hover {
   transform: scale(1.08);
-  box-shadow: 0 8px 28px rgba(250, 206, 29, 0.5);
+  background: var(--accent-dark);
+  box-shadow: 0 8px 28px rgba(79, 75, 196, 0.48);
 }
 
 .fab-button:active {
@@ -487,7 +504,7 @@ h3 {
   padding: 12px 40px 12px 44px;
   border-radius: var(--radius-sm);
   font-size: 0.95rem;
-  font-family: "Inter", -apple-system, system-ui, sans-serif;
+  font-family: inherit;
   font-weight: 400;
   transition: all 0.2s ease;
 }
@@ -568,7 +585,7 @@ h3 {
 .recent-card-thumb {
   width: 100%;
   aspect-ratio: 3 / 3.5;
-  background: linear-gradient(145deg, #fef9e7, #ede9fe);
+  background: linear-gradient(145deg, #eef0fd, #fdf2f3);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -711,14 +728,14 @@ h3 {
 }
 
 .btn-primary {
-  background: var(--accent);
+  background: linear-gradient(135deg, var(--accent), var(--accent-dark));
   color: var(--text-on-accent);
   font-weight: 700;
   box-shadow: 0 4px 14px var(--accent-glow);
 }
 
 .btn-primary:hover {
-  background: var(--accent-light);
+  background: linear-gradient(135deg, var(--accent-light), var(--accent));
   box-shadow: 0 6px 20px var(--accent-glow);
 }
 
@@ -736,7 +753,7 @@ h3 {
 }
 
 .btn-secondary:hover {
-  background: rgba(124, 58, 237, 0.2);
+  background: rgba(162, 51, 58, 0.22);
 }
 
 .btn-ghost {
@@ -836,7 +853,7 @@ h3 {
   padding: 12px 40px 12px 44px;
   border-radius: var(--radius-sm);
   font-size: 0.95rem;
-  font-family: "Inter", -apple-system, system-ui, sans-serif;
+  font-family: inherit;
   transition: all 0.2s ease;
 }
 
@@ -1149,7 +1166,7 @@ input, textarea {
   color: var(--text-primary);
   padding: 12px 16px;
   border-radius: var(--radius-sm);
-  font-family: "Inter", -apple-system, system-ui, sans-serif;
+  font-family: inherit;
   font-size: 0.9rem;
   transition: all 0.15s ease;
 }
@@ -1458,46 +1475,50 @@ textarea {
 
 @keyframes fabPulse {
   0%, 100% { box-shadow: var(--shadow-fab); }
-  50% { box-shadow: 0 8px 30px rgba(250, 206, 29, 0.55); }
+  50% { box-shadow: 0 8px 30px rgba(79, 75, 196, 0.52); }
 }
 
 /* Logo divider — kept for nav compatibility */
 .logo-divider {
   width: 1px;
   height: 24px;
-  background: var(--border-hover, #e5e7eb);
+  background: var(--border-hover, #cbd5e1);
 }
 
 /* ================================================================
-   Navbar Logos (BizScan, JSGIF & JSGBNF)
+   Navbar Logos (BizScan, TekGeminus & LMIA)
    ================================================================ */
 .nav-logos-container {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  gap: 12px;
+  gap: 10px;
 }
 
 .nav-partner-logos {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .nav-logo-image {
-  height: 54px;
-  width: auto;
   object-fit: contain;
   display: block;
 }
 
-.jsgif-logo {
-  height: 54px;
+.tekgeminus-logo {
+  height: clamp(20px, 4.8vw, 28px);
+  width: auto;
+  max-width: min(132px, 34vw);
 }
 
-.jsgbnf-logo {
-  height: 54px;
+.lmia-logo {
+  height: clamp(24px, 5.5vw, 34px);
+  width: auto;
+  max-width: min(92px, 24vw);
 }
 
 /* Prevent iOS zoom */
