@@ -1,4 +1,5 @@
 import asyncio
+import re
 from typing import Optional
 from app.db.database import _get_db
 from app.db.identity import CONTACT_ID, JOB_ID, from_mongo, from_mongo_many
@@ -142,14 +143,15 @@ async def find_duplicate(
 ) -> Optional[str]:
     db = _get_db()
     if emails:
-        lower_emails = [e.lower() for e in emails]
-        doc = await db.contacts.find_one(
-            {"user_id": user_id, "emails.value": {
-                "$regex": f"^({'|'.join(lower_emails)})$", "$options": "i"}},
-            {"_id": 1},
-        )
-        if doc:
-            return doc["_id"]
+        escaped_emails = [re.escape(e.strip().lower()) for e in emails if e and e.strip()]
+        if escaped_emails:
+            doc = await db.contacts.find_one(
+                {"user_id": user_id, "emails.value": {
+                    "$regex": f"^({'|'.join(escaped_emails)})$", "$options": "i"}},
+                {"_id": 1},
+            )
+            if doc:
+                return doc["_id"]
     if phones:
         doc = await db.contacts.find_one(
             {"user_id": user_id, "phones.normalized": {"$in": phones}},
@@ -195,13 +197,29 @@ async def get_dashboard_stats(user_id: str) -> dict:
         dashboard_job_projection,
     ).sort("created_at", -1).limit(100)
 
-    # Execute active pipeline count queries and pending jobs lookup concurrently
+    today_prefix = datetime.now(timezone.utc).date().isoformat()
+    recent_contacts_cursor = (
+        db.contacts.find({"user_id": user_id})
+        .sort("created_at", -1)
+        .limit(5)
+    )
+
+    # Execute active pipeline count queries and pending/recent lookups concurrently
     (
+        total_contacts,
+        total_scans,
+        scans_today,
         review_required_count,
         failed_count,
         queued_count,
         pending_jobs,
+        recent_contacts,
     ) = await asyncio.gather(
+        db.contacts.count_documents({"user_id": user_id}),
+        db.card_jobs.count_documents({"user_id": user_id}),
+        db.card_jobs.count_documents(
+            {"user_id": user_id, "created_at": {"$gte": today_prefix}}
+        ),
         db.card_jobs.count_documents(
             {"user_id": user_id, "status": "review_required"}
         ),
@@ -213,12 +231,17 @@ async def get_dashboard_stats(user_id: str) -> dict:
             }
         ),
         pending_jobs_cursor.to_list(length=100),
+        recent_contacts_cursor.to_list(length=5),
     )
 
     return {
+        "total_contacts": total_contacts,
+        "total_scans": total_scans,
+        "scans_today": scans_today,
         "review_required_count": review_required_count,
         "failed_count": failed_count,
         "queued_count": queued_count,
         "pending_count": len(pending_jobs),
         "pending_jobs": from_mongo_many(pending_jobs, JOB_ID),
+        "recent_contacts": from_mongo_many(recent_contacts, CONTACT_ID),
     }

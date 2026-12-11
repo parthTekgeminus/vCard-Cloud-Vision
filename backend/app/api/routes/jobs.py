@@ -905,6 +905,64 @@ async def get_card_job(job_id: str, current_user: dict = Depends(get_current_act
     return job
 
 
+@router.post("/{job_id}/retry")
+async def retry_card_job(
+    job_id: str,
+    current_user: dict = Depends(get_current_active_user),
+):
+    """Re-queues a failed or stalled scan job through Inngest."""
+    user_id = current_user["id"]
+    job = await job_repo.get_job(user_id, job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+
+    if job.get("status") in ("review_required", "approved", "completed"):
+        return {"job_id": job_id, "status": job["status"]}
+
+    source = (job.get("draft_contact") or {}).get("source") or {}
+    front_ref = source.get("front_image_storage_key") or source.get("front_image_url")
+    if not front_ref:
+        raise HTTPException(400, "No stored card image is available to retry.")
+
+    await job_repo.update_job_status(
+        user_id,
+        job_id,
+        "queued",
+        {"error": None, "warnings": []},
+    )
+
+    try:
+        event_ids = await inngest_client.send(
+            inngest.Event(
+                name="bizscan/card.process",
+                data={
+                    "job_id": job_id,
+                    "user_id": user_id,
+                    "front_image_key": source.get("front_image_storage_key"),
+                    "front_image_url": source.get("front_image_url"),
+                    "back_image_key": source.get("back_image_storage_key"),
+                    "back_image_url": source.get("back_image_url"),
+                },
+            )
+        )
+        if not event_ids:
+            raise RuntimeError("Inngest returned no event ID on retry")
+        await job_repo.set_inngest_event_id(user_id, job_id, event_ids[0])
+    except Exception as exc:
+        logger.error("Failed to re-emit Inngest event for job %s: %s", job_id, exc)
+        await job_repo.update_job_status(
+            user_id,
+            job_id,
+            "failed",
+            {"error": "Could not queue scan for retry."},
+        )
+        raise HTTPException(
+            503, "Could not schedule the card for retry. Please try again."
+        ) from exc
+
+    return {"job_id": job_id, "status": "queued"}
+
+
 @router.post("/{job_id}/approve")
 async def approve_job(
     job_id: str,
@@ -919,18 +977,36 @@ async def approve_job(
         raise HTTPException(
             400, f"Cannot approve job in status {job['status']}")
 
+    if approve_req.duplicate_action == "cancel":
+        return {"cancelled": True}
+
     contact_dict = approve_req.contact.model_dump()
+
+    if approve_req.duplicate_action == "check":
+        emails = [e["value"] for e in contact_dict.get("emails") or [] if e.get("value")]
+        phones = [p["normalized"] for p in contact_dict.get("phones") or [] if p.get("normalized")]
+        dup_id = await contact_repo.find_duplicate(user_id, emails, phones)
+        if dup_id:
+            dup = await contact_repo.get_contact(user_id, dup_id)
+            if dup:
+                return {"status": "duplicate", "duplicate": dup}
 
     import uuid
     import base64
+    from datetime import datetime, timezone
     from app.services.storage_service import upload_logo
 
     if approve_req.duplicate_action == "update_existing" and approve_req.existing_contact_id:
         contact_id = approve_req.existing_contact_id
+        existing = await contact_repo.get_contact(user_id, contact_id)
+        if existing and existing.get("created_at"):
+            contact_dict["created_at"] = existing["created_at"]
     else:
         contact_id = f"contact_{uuid.uuid4().hex}"
 
     contact_dict["contact_id"] = contact_id
+    if contact_dict.get("is_starred"):
+        contact_dict["starred_at"] = datetime.now(timezone.utc).isoformat()
 
     # If logo was rotated in the client, save new rotated logo image bytes
     if contact_dict.get("logo_url") and str(contact_dict["logo_url"]).startswith("data:image"):
@@ -944,12 +1020,11 @@ async def approve_job(
         except Exception as e:
             logger.warning("Failed to save rotated logo from data URL: %s", e)
 
-    # Save duplicate info if needed, but for now just save the contact
-    await contact_repo.save_contact(user_id, contact_id, contact_dict)
+    saved = await contact_repo.save_contact(user_id, contact_id, contact_dict)
 
-    await job_repo.update_job_status(user_id, job_id, "approved", {"draft_contact": contact_dict})
+    await job_repo.update_job_status(user_id, job_id, "approved", {"draft_contact": saved})
 
-    return {"msg": "Contact saved", "contact_id": contact_dict["contact_id"]}
+    return {"msg": "Contact saved", "contact_id": saved["contact_id"], "contact": saved}
 
 
 @router.delete("/{job_id}")

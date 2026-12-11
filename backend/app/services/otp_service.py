@@ -30,15 +30,18 @@ async def generate_and_send_otp(phone_no: str, country_code: str = "+91") -> dic
     and sends it to the user's phone via MSG91 WhatsApp.
     The response returns an opaque challenge_id — the plaintext OTP is never returned.
     """
-    # Clean phone number
-    clean_cc = country_code.replace("+", "").strip()
-    clean_phone = "".join(filter(str.isdigit, phone_no)).lstrip("0")
+    # Clean phone number while honoring explicit international E.164 country codes
+    raw_stripped = phone_no.strip()
+    clean_phone = "".join(filter(str.isdigit, raw_stripped)).lstrip("0")
 
-    # If phone doesn't already start with country code, prepend it
-    if not clean_phone.startswith(clean_cc):
-        full_phone = f"{clean_cc}{clean_phone}"
-    else:
+    if raw_stripped.startswith("+") and len(clean_phone) >= 7:
         full_phone = clean_phone
+    else:
+        clean_cc = country_code.replace("+", "").strip()
+        if not clean_phone.startswith(clean_cc):
+            full_phone = f"{clean_cc}{clean_phone}"
+        else:
+            full_phone = clean_phone
 
     otp = generate_numeric_otp(6)
     logger.info("🔑 Generated OTP for %s: %s", full_phone, otp)

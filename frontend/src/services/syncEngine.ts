@@ -27,15 +27,16 @@ export function notifyQueueChanged(count?: number) {
  * Returns the count of successfully synced jobs.
  */
 export async function drainOfflineQueue(
-  onProgress?: (synced: number, total: number) => void
+  onProgress?: (synced: number, total: number) => void,
+  userId?: string,
 ): Promise<SyncResult> {
   if (isSyncInProgress) {
-    const currentCount = await getOfflineQueueCount();
+    const currentCount = await getOfflineQueueCount(userId);
     return { syncedCount: 0, remainingCount: currentCount, interrupted: false };
   }
 
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    const currentCount = await getOfflineQueueCount();
+    const currentCount = await getOfflineQueueCount(userId);
     return { syncedCount: 0, remainingCount: currentCount, interrupted: true };
   }
 
@@ -44,7 +45,7 @@ export async function drainOfflineQueue(
   let interrupted = false;
 
   try {
-    const queue = await getOfflineQueue();
+    const queue = await getOfflineQueue(userId);
     const total = queue.length;
 
     if (total === 0) {
@@ -107,8 +108,11 @@ export async function drainOfflineQueue(
       }
     }
 
-    const remainingCount = await getOfflineQueueCount();
+    const remainingCount = await getOfflineQueueCount(userId);
     notifyQueueChanged(remainingCount);
+    if (syncedCount > 0 && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("bizscan:synced", { detail: { syncedCount } }));
+    }
 
     return { syncedCount, remainingCount, interrupted };
   } finally {

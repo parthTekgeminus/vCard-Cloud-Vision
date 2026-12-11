@@ -1,15 +1,19 @@
 import type { CSSProperties } from "react";
-import type { Warning } from "../types";
+import { AlertCircle, Sparkles, X } from "lucide-react";
+import type { Warning } from "@/types";
 
 export function getFieldBorderStyle(
   error?: string | null,
-  warnings?: Warning[]
-): CSSProperties | undefined {
+  warnings?: Warning[],
+): Pick<CSSProperties, "borderColor" | "boxShadow"> | undefined {
   if (error) {
-    return { borderColor: "#ef4444", boxShadow: "0 0 0 1px #ef4444" };
+    return { borderColor: "var(--destructive)", boxShadow: "0 0 0 1px var(--destructive)" };
   }
   if (warnings && warnings.length > 0) {
-    return { borderColor: "#f59e0b", boxShadow: "0 0 0 1px rgba(245, 158, 11, 0.35)" };
+    return {
+      borderColor: "var(--warning)",
+      boxShadow: "0 0 0 1px color-mix(in oklab, var(--warning) 40%, transparent)",
+    };
   }
   return undefined;
 }
@@ -30,19 +34,21 @@ export default function FieldFeedback({
   if (!error && warnings.length === 0) return null;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "4px", marginTop: "4px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "6px" }}>
       {error && (
         <span
+          role="alert"
           style={{
-            color: "#ef4444",
-            fontSize: "0.8rem",
+            color: "var(--destructive)",
+            fontSize: "12px",
             display: "flex",
             alignItems: "center",
-            gap: "5px",
+            gap: "6px",
             fontWeight: 600,
           }}
         >
-          <i className="fa-solid fa-circle-exclamation" /> {error}
+          <AlertCircle size={14} />
+          <span>{error}</span>
         </span>
       )}
 
@@ -55,17 +61,17 @@ export default function FieldFeedback({
             justifyContent: "space-between",
             gap: "8px",
             flexWrap: "wrap",
-            background: "#fffbeb",
-            border: "1px solid #fde68a",
+            background: "color-mix(in oklab, var(--warning) 10%, var(--card))",
+            border: "1px solid color-mix(in oklab, var(--warning) 35%, var(--border))",
             borderRadius: "8px",
-            padding: "5px 9px",
-            fontSize: "0.76rem",
-            color: "#92400e",
+            padding: "7px 10px",
+            fontSize: "12px",
+            color: "var(--foreground)",
             fontWeight: 500,
           }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: 1, minWidth: "160px" }}>
-            <i className="fa-solid fa-wand-magic-sparkles" style={{ color: "#d97706", fontSize: "0.72rem" }} />
+            <Sparkles size={14} style={{ color: "var(--warning)" }} />
             <span>{w.message}</span>
           </span>
 
@@ -75,14 +81,13 @@ export default function FieldFeedback({
                 type="button"
                 onClick={() => onApplySuggestion(w)}
                 style={{
-                  background: "#fef3c7",
-                  border: "1px solid #f59e0b",
-                  color: "#78350f",
+                  background: "var(--card)",
+                  border: "1px solid var(--warning)",
+                  color: "var(--warning)",
                   borderRadius: "6px",
-                  padding: "2px 8px",
-                  fontSize: "0.72rem",
+                  padding: "3px 9px",
+                  fontSize: "12px",
                   fontWeight: 700,
-                  cursor: "pointer",
                 }}
               >
                 {w.suggestion.label}
@@ -96,13 +101,13 @@ export default function FieldFeedback({
                 style={{
                   background: "none",
                   border: "none",
-                  color: "#b45309",
-                  cursor: "pointer",
+                  color: "var(--muted-foreground)",
                   padding: "2px 4px",
-                  fontSize: "0.72rem",
+                  display: "inline-flex",
+                  alignItems: "center",
                 }}
               >
-                <i className="fa-solid fa-xmark" />
+                <X size={13} />
               </button>
             )}
           </div>

@@ -5,6 +5,7 @@
 
 export interface OfflineQueuedJob {
   id: string;
+  userId?: string;
   timestamp: number;
   frontBlob: Blob;
   backBlob: Blob | null;
@@ -56,13 +57,15 @@ export async function enqueueOfflineJob(
   frontBlob: Blob,
   backBlob: Blob | null = null,
   frontFileName: string = "card_front.jpg",
-  backFileName?: string | null
+  backFileName?: string | null,
+  userId?: string,
 ): Promise<string> {
   const db = await openDB();
   const id = generateUUID();
 
   const item: OfflineQueuedJob = {
     id,
+    ...(userId ? { userId } : {}),
     timestamp: Date.now(),
     frontBlob,
     backBlob,
@@ -86,7 +89,7 @@ export async function enqueueOfflineJob(
 /**
  * Returns all queued jobs waiting to be uploaded, sorted by timestamp ascending (FIFO).
  */
-export async function getOfflineQueue(): Promise<OfflineQueuedJob[]> {
+export async function getOfflineQueue(userId?: string): Promise<OfflineQueuedJob[]> {
   const db = await openDB();
 
   return new Promise((resolve, reject) => {
@@ -95,8 +98,11 @@ export async function getOfflineQueue(): Promise<OfflineQueuedJob[]> {
     const req = store.getAll();
 
     req.onsuccess = () => {
-      const items: OfflineQueuedJob[] = (req.result || []).sort((a, b) => a.timestamp - b.timestamp);
-      resolve(items);
+      const all: OfflineQueuedJob[] = req.result || [];
+      const scoped = userId
+        ? all.filter((item) => !item.userId || item.userId === userId)
+        : all;
+      resolve(scoped.sort((a, b) => a.timestamp - b.timestamp));
     };
     req.onerror = () => reject(req.error || new Error("Failed to read offline queue"));
     tx.oncomplete = () => db.close();
@@ -106,18 +112,10 @@ export async function getOfflineQueue(): Promise<OfflineQueuedJob[]> {
 /**
  * Returns the count of jobs currently queued offline.
  */
-export async function getOfflineQueueCount(): Promise<number> {
+export async function getOfflineQueueCount(userId?: string): Promise<number> {
   try {
-    const db = await openDB();
-    return new Promise((resolve) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.count();
-
-      req.onsuccess = () => resolve(req.result || 0);
-      req.onerror = () => resolve(0);
-      tx.oncomplete = () => db.close();
-    });
+    const items = await getOfflineQueue(userId);
+    return items.length;
   } catch {
     return 0;
   }

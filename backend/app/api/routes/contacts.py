@@ -1,5 +1,7 @@
+import uuid
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Depends, Query
-from app.schemas.contact import ContactUpdate
+from app.schemas.contact import ContactCreate, ContactUpdate
 from app.repositories import contact_repo
 from app.api.dependencies import get_current_active_user
 
@@ -47,6 +49,35 @@ async def list_contacts(
         "skip": skip,
         "limit": limit
     }
+
+
+@router.post("")
+async def create_contact(
+    body: ContactCreate,
+    current_user: dict = Depends(get_current_active_user),
+):
+    """Creates a new contact manually without requiring a scan job."""
+    user_id = current_user["id"]
+    c = body.contact
+    has_identity = any([
+        c.person.display_name,
+        c.organization.name,
+        c.phones,
+        c.emails,
+        c.websites,
+    ])
+    if not has_identity:
+        raise HTTPException(
+            422,
+            "Provide at least a name, company, phone number, email address, or website.",
+        )
+
+    contact_id = f"contact_{uuid.uuid4().hex}"
+    contact_dict = c.model_dump()
+    if contact_dict.get("is_starred"):
+        contact_dict["starred_at"] = datetime.now(timezone.utc).isoformat()
+    saved = await contact_repo.save_contact(user_id, contact_id, contact_dict)
+    return saved
 
 
 @router.get("/{contact_id}")

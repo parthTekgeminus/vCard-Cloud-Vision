@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { getOfflineQueueCount } from "../services/offlineQueue";
-import { drainOfflineQueue, notifyQueueChanged } from "../services/syncEngine";
+import { getOfflineQueueCount } from "@/services/offlineQueue";
+import { drainOfflineQueue } from "@/services/syncEngine";
+import { useAuth } from "@/context/AuthContext";
 
 export interface OfflineSyncState {
   isOnline: boolean;
@@ -10,48 +11,49 @@ export interface OfflineSyncState {
 }
 
 export function useOfflineSync(): OfflineSyncState {
-  const [isOnline, setIsOnline] = useState<boolean>(() => {
-    return typeof navigator !== "undefined" ? navigator.onLine : true;
-  });
+  const { user } = useAuth();
+  const userId = user?.id;
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
   const [offlineCount, setOfflineCount] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const syncingRef = useRef(false);
 
   const refreshCount = useCallback(async () => {
     try {
-      const count = await getOfflineQueueCount();
+      const count = await getOfflineQueueCount(userId);
       setOfflineCount(count);
       return count;
     } catch {
       return 0;
     }
-  }, []);
+  }, [userId]);
 
   const syncNow = useCallback(async () => {
-    if (syncingRef.current || !navigator.onLine) return;
+    if (!userId || syncingRef.current || !navigator.onLine) return;
     syncingRef.current = true;
     setIsSyncing(true);
 
     try {
-      await drainOfflineQueue();
+      await drainOfflineQueue(undefined, userId);
     } finally {
       await refreshCount();
       syncingRef.current = false;
       setIsSyncing(false);
     }
-  }, [refreshCount]);
+  }, [refreshCount, userId]);
 
   useEffect(() => {
-    // Initial load of queue count
     refreshCount().then((count) => {
-      if (count > 0 && navigator.onLine) {
-        syncNow();
+      if (count > 0 && navigator.onLine && userId) {
+        void syncNow();
       }
     });
 
     const handleOnline = () => {
       setIsOnline(true);
-      syncNow();
+      void syncNow();
     };
 
     const handleOffline = () => {
@@ -63,19 +65,25 @@ export function useOfflineSync(): OfflineSyncState {
       if (typeof customEvent.detail?.count === "number") {
         setOfflineCount(customEvent.detail.count);
       } else {
-        refreshCount();
+        void refreshCount();
       }
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         refreshCount().then((count) => {
-          if (count > 0 && navigator.onLine) {
-            syncNow();
+          if (count > 0 && navigator.onLine && userId) {
+            void syncNow();
           }
         });
       }
     };
+
+    const interval = setInterval(() => {
+      if (navigator.onLine && userId) {
+        void syncNow();
+      }
+    }, 30000);
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
@@ -83,12 +91,13 @@ export function useOfflineSync(): OfflineSyncState {
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
+      clearInterval(interval);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("offline-queue-changed", handleQueueChanged);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [refreshCount, syncNow]);
+  }, [refreshCount, syncNow, userId]);
 
   return {
     isOnline,

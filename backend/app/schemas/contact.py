@@ -548,23 +548,38 @@ def _validate_contact_text_fields(
                     ef.value = safe
 
 
+def validate_draft_contact_fields(v: DraftContact) -> DraftContact:
+    """Validate and deduplicate all fields of a DraftContact."""
+    _validate_contact_text_fields(v.person, v.organization, v.addresses, v.extra_fields)
+    if v.phones:
+        v.phones = _deduplicate_phones_list(v.phones, validate=True) or []
+    if v.emails:
+        v.emails = _deduplicate_emails_list(v.emails, validate=True) or []
+    if v.websites:
+        v.websites = _deduplicate_websites_list(v.websites, validate=True) or []
+    return v
+
+
 class ApproveRequest(BaseModel):
     contact: DraftContact
-    duplicate_action: Literal["create_new",
+    duplicate_action: Literal["check", "create_new",
                               "update_existing", "cancel"] = "create_new"
     existing_contact_id: Optional[str] = None
 
     @field_validator("contact")
     @classmethod
     def validate_contact(cls, v: DraftContact) -> DraftContact:
-        _validate_contact_text_fields(v.person, v.organization, v.addresses, v.extra_fields)
-        if v.phones:
-            v.phones = _deduplicate_phones_list(v.phones, validate=True) or []
-        if v.emails:
-            v.emails = _deduplicate_emails_list(v.emails, validate=True) or []
-        if v.websites:
-            v.websites = _deduplicate_websites_list(v.websites, validate=True) or []
-        return v
+        return validate_draft_contact_fields(v)
+
+
+class ContactCreate(BaseModel):
+    """Payload for manually creating a contact without a scan job."""
+    contact: DraftContact
+
+    @field_validator("contact")
+    @classmethod
+    def validate_contact(cls, v: DraftContact) -> DraftContact:
+        return validate_draft_contact_fields(v)
 
 
 # ---------------------------------------------------------------------------
@@ -660,8 +675,12 @@ class ContactUpdate(BaseModel):
 
 
 class DashboardStats(BaseModel):
+    total_contacts: int = 0
+    total_scans: int = 0
+    scans_today: int = 0
     review_required_count: int = 0
     failed_count: int = 0
     queued_count: int = 0
     pending_count: int = 0
     pending_jobs: List[dict] = Field(default_factory=list)
+    recent_contacts: List[dict] = Field(default_factory=list)

@@ -147,7 +147,23 @@ export async function createCardJob(
     headers: { "Idempotency-Key": idempotencyKey },
     body: form,
   });
-  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Upload failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function retryCardJob(
+  jobId: string,
+): Promise<{ job_id: string; status: string }> {
+  const res = await fetchWithAuth(`${BASE}/card-jobs/${jobId}/retry`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Retry failed: ${res.status}`);
+  }
   return res.json();
 }
 
@@ -223,14 +239,22 @@ export async function deleteCardJob(jobId: string): Promise<void> {
 export async function approveCardJob(
   jobId: string,
   contact: DraftContact,
-  duplicateAction: "create_new" | "update_existing" | "cancel" = "create_new",
+  duplicateAction: "check" | "create_new" | "update_existing" | "cancel" = "check",
+  existingContactId?: string,
 ) {
   const res = await fetchWithAuth(`${BASE}/card-jobs/${jobId}/approve`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contact, duplicate_action: duplicateAction }),
+    body: JSON.stringify({
+      contact,
+      duplicate_action: duplicateAction,
+      ...(existingContactId ? { existing_contact_id: existingContactId } : {}),
+    }),
   });
-  if (!res.ok) throw new Error(`Approve failed: ${res.status}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Approve failed: ${res.status}`);
+  }
   return res.json();
 }
 
@@ -317,6 +341,19 @@ export async function getContact(contactId: string): Promise<Contact> {
   return res.json();
 }
 
+export async function createContact(contact: DraftContact): Promise<Contact> {
+  const res = await fetchWithAuth(`${BASE}/contacts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contact }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Failed to create contact: ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function updateContact(
   contactId: string,
   updates: ContactUpdate,
@@ -326,7 +363,10 @@ export async function updateContact(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(updates),
   });
-  if (!res.ok) throw new Error(`Update failed: ${res.status}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Update failed: ${res.status}`);
+  }
   return res.json();
 }
 
