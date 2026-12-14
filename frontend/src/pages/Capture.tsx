@@ -4,15 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Camera, Upload, X, ScanLine, RotateCw, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  createCardJob,
-  pollJobWithSteps,
-  saveCardSnapshot,
-} from "@/api";
+import { createCardJob, pollJobWithSteps } from "@/api";
 import { useAuth } from "@/context/AuthContext";
 import { enqueueOfflineJob } from "@/services/offlineQueue";
 import { notifyQueueChanged } from "@/services/syncEngine";
-import { playShutterSound, preloadShutterSound } from "@/utils/audio";
+import { preloadShutterSound } from "@/utils/audio";
+import CameraCapture from "@/components/CameraCapture";
 
 const STAGE_LABELS: Record<string, string> = {
   queued: "Queued for scanning…",
@@ -34,6 +31,78 @@ async function verifyImageResolution(file: Blob): Promise<void> {
   }
 }
 
+function hasTransparency(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+): boolean {
+  try {
+    const { data } = ctx.getImageData(0, 0, width, height);
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 255) return true;
+    }
+  } catch {
+    /* ignore canvas readback errors */
+  }
+  return false;
+}
+
+function canvasToReadableJpeg(
+  canvas: HTMLCanvasElement,
+  sourceType: string,
+  quality: number,
+): Promise<Blob | null> {
+  if (sourceType !== "image/jpeg") {
+    const ctx = canvas.getContext("2d");
+    if (ctx && hasTransparency(ctx, canvas.width, canvas.height)) {
+      ctx.save();
+      ctx.resetTransform();
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+  }
+  return new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", quality),
+  );
+}
+
+async function downscale(
+  file: File,
+  maxSide = 2000,
+  quality = 0.88,
+): Promise<File> {
+  try {
+    const bitmap = await createImageBitmap(file, {
+      imageOrientation: "from-image",
+    });
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size < 1.5 * 1024 * 1024) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await canvasToReadableJpeg(canvas, file.type, quality);
+    return blob
+      ? new File([blob], file.name.replace(/\.\w+$/, ".jpg"), {
+          type: "image/jpeg",
+        })
+      : file;
+  } catch {
+    return file; // e.g. unsupported format: let the server decide
+  }
+}
+
 export default function Capture() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -41,7 +110,11 @@ export default function Capture() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  const state = (location.state as { mode?: "upload" | "camera"; uploadedFiles?: File[] } | null) || null;
+  const state =
+    (location.state as {
+      mode?: "upload" | "camera";
+      uploadedFiles?: File[];
+    } | null) || null;
   const queryMode = searchParams.get("mode");
   const initialMode =
     queryMode === "camera" || state?.mode === "camera" ? "camera" : "upload";
@@ -53,8 +126,6 @@ export default function Capture() {
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
 
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const nativeCameraRef = useRef<HTMLInputElement>(null);
   const initialFilesHandled = useRef(false);
@@ -78,55 +149,13 @@ export default function Capture() {
   }, [files]);
 
   useEffect(() => {
-    if (!camera) return;
-    let active = true;
-
-    const openCamera = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setError("Camera access is unavailable. Choose a photo or use your device camera.");
-        setCamera(false);
-        return;
-      }
-      try {
-        let s: MediaStream;
-        try {
-          s = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-            audio: false,
-          });
-        } catch {
-          s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        }
-        if (!active) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = s;
-        if (videoRef.current) {
-          videoRef.current.srcObject = s;
-        }
-      } catch {
-        if (active) {
-          setError("Camera access is unavailable. Choose a photo or use your device camera.");
-          setCamera(false);
-        }
-      }
-    };
-
-    void openCamera();
-
-    return () => {
-      active = false;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    };
-  }, [camera]);
-
-  function fireSnapshot(file: File) {
-    if (typeof navigator !== "undefined" && navigator.onLine) {
-      void saveCardSnapshot(file);
+    if (
+      (queryMode === "camera" || state?.mode === "camera") &&
+      files.length < 2
+    ) {
+      setCamera(true);
     }
-  }
+  }, [location.key]);
 
   function choose(list: FileList | null) {
     if (!list) return;
@@ -135,37 +164,13 @@ export default function Capture() {
       setError("Select at most two images for a single card.");
       return;
     }
-    if (selected.some((f) => f.size > 10 * 1024 * 1024)) {
-      setError("Use images smaller than 10 MB.");
+    if (selected.some((f) => f.size > 25 * 1024 * 1024)) {
+      setError("Use images smaller than 25 MB.");
       return;
     }
-    selected.forEach((file) => fireSnapshot(file));
     setFiles((prev) => [...prev, ...selected]);
     setError("");
     setCamera(false);
-  }
-
-  function shutter() {
-    playShutterSound();
-    const v = videoRef.current;
-    if (!v?.videoWidth) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = v.videoWidth;
-    canvas.height = v.videoHeight;
-    canvas.getContext("2d")?.drawImage(v, 0, 0);
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) return;
-        const file = new File([blob], `card_side_${files.length + 1}.jpg`, {
-          type: "image/jpeg",
-        });
-        fireSnapshot(file);
-        setFiles((prev) => [...prev, file]);
-        setCamera(false);
-      },
-      "image/jpeg",
-      0.95,
-    );
   }
 
   async function rotate(index: number) {
@@ -185,17 +190,16 @@ export default function Capture() {
     ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
     bitmap.close();
 
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) return;
-        setFiles((prev) =>
-          prev.map((item, j) =>
-            j === index ? new File([blob], item.name, { type: "image/jpeg" }) : item,
-          ),
-        );
-      },
-      "image/jpeg",
-      0.95,
+    const blob = await canvasToReadableJpeg(canvas, f.type, 0.95);
+    if (!blob) return;
+    setFiles((prev) =>
+      prev.map((item, j) =>
+        j === index
+          ? new File([blob], item.name.replace(/\.\w+$/, ".jpg"), {
+              type: "image/jpeg",
+            })
+          : item,
+      ),
     );
   }
 
@@ -205,20 +209,23 @@ export default function Capture() {
     setError("");
 
     try {
-      for (const file of files) {
-        await verifyImageResolution(file);
+      const prepared = await Promise.all(files.map((f) => downscale(f)));
+      if (prepared.some((f) => f.size > 10 * 1024 * 1024)) {
+        throw new Error("Use images smaller than 10MB.");
       }
-
+      for (const file of prepared) await verifyImageResolution(file);
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         await enqueueOfflineJob(
-          files[0],
-          files[1] || null,
-          files[0].name,
-          files[1]?.name,
+          prepared[0],
+          prepared[1] || null,
+          prepared[0].name,
+          prepared[1]?.name,
           user?.id,
         );
         notifyQueueChanged();
-        toast.success("Scan saved on this device. It will sync when you’re online.");
+        toast.success(
+          "Scan saved on this device. It will sync when you’re online.",
+        );
         navigate("/");
         return;
       }
@@ -226,19 +233,21 @@ export default function Capture() {
       setStage("Saving card images…");
       let job: { job_id: string; status: string };
       try {
-        job = await createCardJob(files);
+        job = await createCardJob(prepared);
       } catch (uploadErr) {
         // Only fall back to offline outbox if network connectivity dropped mid-upload
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           await enqueueOfflineJob(
-            files[0],
-            files[1] || null,
-            files[0].name,
-            files[1]?.name,
+            prepared[0],
+            prepared[1] || null,
+            prepared[0].name,
+            prepared[1]?.name,
             user?.id,
           );
           notifyQueueChanged();
-          toast.success("Connection lost — saved scan on this device for later sync.");
+          toast.success(
+            "Connection lost — saved scan on this device for later sync.",
+          );
           navigate("/");
           return;
         }
@@ -248,15 +257,21 @@ export default function Capture() {
       setStage("Reading and extracting card details…");
       try {
         const result = await pollJobWithSteps(job.job_id, (status) => {
-          setStage(STAGE_LABELS[status] || "Reading and extracting card details…");
+          setStage(
+            STAGE_LABELS[status] || "Reading and extracting card details…",
+          );
         });
         if (result.status === "failed") {
           toast.error(
-            result.warnings?.[0]?.message || result.error || "Scan needs attention",
+            result.warnings?.[0]?.message ||
+              result.error ||
+              "Scan needs attention",
           );
         }
       } catch (pollErr) {
-        toast.error(pollErr instanceof Error ? pollErr.message : "Scan needs attention");
+        toast.error(
+          pollErr instanceof Error ? pollErr.message : "Scan needs attention",
+        );
       }
 
       queryClient.invalidateQueries();
@@ -286,7 +301,9 @@ export default function Capture() {
         </div>
       </div>
 
-      <p className="muted">{files.length ? "Front & back" : "Single-sided or double-sided"}</p>
+      <p className="muted">
+        {files.length ? "Front & back" : "Single-sided or double-sided"}
+      </p>
 
       <input
         className="file-input"
@@ -311,20 +328,26 @@ export default function Capture() {
         }}
       />
 
-      {camera ? (
-        <div className="capture-zone">
-          <video ref={videoRef} autoPlay playsInline muted />
-          <div className="capture-actions">
-            <Button type="button" onClick={shutter} disabled={files.length >= 2}>
-              <Camera />
-              Capture Photo
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setCamera(false)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : files.length === 0 ? (
+      {camera && (
+        <CameraCapture
+          side={files.length === 0 ? "front" : "back"}
+          onCapture={(file) => {
+            setFiles((prev) => [...prev, file]);
+            setError("");
+            setCamera(false);
+          }}
+          onGallery={() => {
+            setCamera(false);
+            inputRef.current?.click();
+          }}
+          onClose={() => setCamera(false)}
+          onError={(msg) => {
+            setError(msg);
+            setCamera(false);
+          }}
+        />
+      )}
+      {files.length === 0 ? (
         <div className="capture-zone">
           <ScanLine />
           <h2>Add a business card</h2>
@@ -333,7 +356,11 @@ export default function Capture() {
               <Camera />
               Camera
             </Button>
-            <Button type="button" variant="outline" onClick={() => inputRef.current?.click()}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => inputRef.current?.click()}
+            >
               <Upload />
               Upload Photos
             </Button>
@@ -352,13 +379,18 @@ export default function Capture() {
           <div className="photo-grid">
             {urls.map((url, i) => (
               <div className="photo" key={url}>
-                <img src={url} alt={i === 0 ? "Front image preview" : "Back image preview"} />
+                <img
+                  src={url}
+                  alt={i === 0 ? "Front image preview" : "Back image preview"}
+                />
                 <Button
                   type="button"
                   size="icon"
                   variant="outline"
                   aria-label="Remove image"
-                  onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+                  onClick={() =>
+                    setFiles((prev) => prev.filter((_, j) => j !== i))
+                  }
                 >
                   <X />
                 </Button>
@@ -382,11 +414,19 @@ export default function Capture() {
           <div className="capture-actions">
             {files.length < 2 && (
               <>
-                <Button type="button" variant="outline" onClick={() => setCamera(true)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setCamera(true)}
+                >
                   <Camera />
                   Capture Back
                 </Button>
-                <Button type="button" variant="outline" onClick={() => inputRef.current?.click()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => inputRef.current?.click()}
+                >
                   <Upload />
                   Add Back
                 </Button>

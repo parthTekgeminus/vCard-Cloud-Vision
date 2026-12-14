@@ -4,7 +4,8 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 # Automatically load environment variables from backend/.env with override=True
-_env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+_env_path = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", ".env"))
 if os.path.exists(_env_path):
     load_dotenv(_env_path, override=True)
 else:
@@ -27,7 +28,8 @@ class Settings(BaseModel):
     # Which deployment this process is. Drives the AI credential set that gets
     # picked below and is stamped onto every ai_usage record, so usage from
     # staging never gets read as production spend.
-    ENVIRONMENT: str = os.environ.get("ENVIRONMENT", "development").strip().lower()
+    ENVIRONMENT: str = os.environ.get(
+        "ENVIRONMENT", "development").strip().lower()
 
     # MongoDB
     MONGODB_URI: str = os.environ.get(
@@ -44,7 +46,8 @@ class Settings(BaseModel):
     # start. A mis-set MONGODB_URI is otherwise silent: staging happily writes
     # real customer records and nothing in the logs says so.
     # Unset is a deliberate no-op for local dev; set it in every DEPLOYED env.
-    EXPECTED_DB_NAME: Optional[str] = os.environ.get("EXPECTED_DB_NAME") or None
+    EXPECTED_DB_NAME: Optional[str] = os.environ.get(
+        "EXPECTED_DB_NAME") or None
     EXPECTED_DELETED_DB_NAME: Optional[str] = os.environ.get(
         "EXPECTED_DELETED_DB_NAME") or None
     # Guards the *cluster* as well as the database name. During the move off the
@@ -52,7 +55,8 @@ class Settings(BaseModel):
     # name, so a stale .env would connect cleanly and write to the abandoned
     # copy with nothing in the logs to say so. Substring match on the host
     # portion of the URI, e.g. "bizscan.xxxxx.mongodb.net".
-    EXPECTED_DB_HOST: Optional[str] = os.environ.get("EXPECTED_DB_HOST") or None
+    EXPECTED_DB_HOST: Optional[str] = os.environ.get(
+        "EXPECTED_DB_HOST") or None
 
     ENVIRONMENT: str = os.environ.get("ENVIRONMENT", "development")
 
@@ -66,7 +70,8 @@ class Settings(BaseModel):
     SECRET_KEY: str = os.environ.get(
         "SECRET_KEY", "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7")
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 365  # 365 days (1 year persistent session)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * \
+        365  # 365 days (1 year persistent session)
 
     # MSG91 WhatsApp OTP Configuration
     MSG91_AUTHKEY: Optional[str] = None
@@ -78,12 +83,14 @@ class Settings(BaseModel):
     SKIP_WHATSAPP_OTP: bool = False
 
     def __init__(self, **values):
-        env = values.get("ENVIRONMENT", os.environ.get("ENVIRONMENT", "development")).lower()
+        env = values.get("ENVIRONMENT", os.environ.get(
+            "ENVIRONMENT", "development")).lower()
         is_prod = (env == "production")
 
         raw_dev_bypass = values.get(
             "DEV_AUTH_BYPASS",
-            os.environ.get("DEV_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false"))
+            os.environ.get("DEV_AUTH_BYPASS", os.environ.get(
+                "TEST_AUTH_BYPASS", "false"))
         )
         dev_bypass = (
             raw_dev_bypass.lower() in ("true", "1", "yes")
@@ -91,14 +98,16 @@ class Settings(BaseModel):
             else bool(raw_dev_bypass)
         )
 
-        raw_test_bypass = values.get("TEST_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false"))
+        raw_test_bypass = values.get(
+            "TEST_AUTH_BYPASS", os.environ.get("TEST_AUTH_BYPASS", "false"))
         test_bypass = (
             raw_test_bypass.lower() in ("true", "1", "yes") or dev_bypass
             if isinstance(raw_test_bypass, str)
             else bool(raw_test_bypass)
         )
 
-        raw_skip_otp = values.get("SKIP_WHATSAPP_OTP", os.environ.get("SKIP_WHATSAPP_OTP", "false"))
+        raw_skip_otp = values.get(
+            "SKIP_WHATSAPP_OTP", os.environ.get("SKIP_WHATSAPP_OTP", "false"))
         skip_otp = (
             raw_skip_otp.lower() in ("true", "1", "yes")
             if isinstance(raw_skip_otp, str)
@@ -133,6 +142,10 @@ class Settings(BaseModel):
             "MAX_OCR_CHARS": int(values.get("MAX_OCR_CHARS", os.environ.get("MAX_OCR_CHARS", "12000"))),
             "GEMINI_API_KEY": values.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY")),
             "GEMINI_LOGO_MODEL": values.get("GEMINI_LOGO_MODEL", os.environ.get("GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")),
+            "EXTRACTOR_MODE": str(values.get("EXTRACTOR_MODE", os.environ.get("EXTRACTOR_MODE", "groq"))).strip().lower(),
+            "GEMINI_EXTRACT_MODEL": values.get("GEMINI_EXTRACT_MODEL", os.environ.get("GEMINI_EXTRACT_MODEL", "")),
+            "GEMINI_EXTRACT_TIMEOUT_SECONDS": float(values.get("GEMINI_EXTRACT_TIMEOUT_SECONDS", os.environ.get("GEMINI_EXTRACT_TIMEOUT_SECONDS", "15"))),
+            "GEMINI_VALIDATE_TIMEOUT_SECONDS": float(values.get("GEMINI_VALIDATE_TIMEOUT_SECONDS", os.environ.get("GEMINI_VALIDATE_TIMEOUT_SECONDS", "8"))),
             "GEMINI_TIMEOUT_SECONDS": float(values.get("GEMINI_TIMEOUT_SECONDS", os.environ.get("GEMINI_TIMEOUT_SECONDS", "20"))),
             "VISION_TIMEOUT_SECONDS": float(values.get("VISION_TIMEOUT_SECONDS", os.environ.get("VISION_TIMEOUT_SECONDS", "20"))),
             "GOOGLE_APPLICATION_CREDENTIALS": values.get("GOOGLE_APPLICATION_CREDENTIALS", os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")),
@@ -146,17 +159,22 @@ class Settings(BaseModel):
             "INNGEST_CONCURRENCY_LIMIT": int(values.get("INNGEST_CONCURRENCY_LIMIT", os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))),
             "CORS_ALLOWED_ORIGINS": values.get("CORS_ALLOWED_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")),
         }
-        event_key = values.get("INNGEST_EVENT_KEY", os.environ.get("INNGEST_EVENT_KEY"))
-        data["INNGEST_EVENT_KEY"] = event_key.strip() if event_key and not event_key.strip().startswith("#") else None
-        signing_key = values.get("INNGEST_SIGNING_KEY", os.environ.get("INNGEST_SIGNING_KEY"))
-        data["INNGEST_SIGNING_KEY"] = signing_key.strip() if signing_key and not signing_key.strip().startswith("#") else None
+        event_key = values.get("INNGEST_EVENT_KEY",
+                               os.environ.get("INNGEST_EVENT_KEY"))
+        data["INNGEST_EVENT_KEY"] = event_key.strip(
+        ) if event_key and not event_key.strip().startswith("#") else None
+        signing_key = values.get(
+            "INNGEST_SIGNING_KEY", os.environ.get("INNGEST_SIGNING_KEY"))
+        data["INNGEST_SIGNING_KEY"] = signing_key.strip(
+        ) if signing_key and not signing_key.strip().startswith("#") else None
         for bridge_key in (
             "COMMUNITY_BRIDGE_ISSUER",
             "COMMUNITY_BRIDGE_AUDIENCE",
             "COMMUNITY_BRIDGE_SECRET",
         ):
             raw_val = values.get(bridge_key, os.environ.get(bridge_key))
-            data[bridge_key] = raw_val.strip() if isinstance(raw_val, str) and raw_val.strip() else None
+            data[bridge_key] = raw_val.strip() if isinstance(
+                raw_val, str) and raw_val.strip() else None
 
         super().__init__(**data)
 
@@ -170,10 +188,20 @@ class Settings(BaseModel):
         os.environ.get("GROQ_TIMEOUT_SECONDS", "20"))
     MAX_OCR_CHARS: int = int(os.environ.get("MAX_OCR_CHARS", "12000"))
 
-    # Gemini (logo_extractor.py — logo bounding-box detection)
     GEMINI_API_KEY: Optional[str] = os.environ.get("GEMINI_API_KEY")
     GEMINI_LOGO_MODEL: str = os.environ.get(
         "GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")
+
+    # groq (default, current behaviour) or "gemini"
+    EXTRACTOR_MODE: str = os.environ.get(
+        "EXTRACTOR_MODE", "groq").strip().lower()
+
+    # Empty = resuse GEMINI_LOGO_MODEL
+    GEMINI_EXTRACT_MODEL: str = os.environ.get("GEMINI_EXTRACT_MODEL", "")
+    GEMINI_EXTRACT_TIMEOUT_SECONDS: float = float(
+        os.environ.get("GEMINI_EXTRACT_TIMEOUT_SECONDS", "15"))
+    GEMINI_VALIDATE_TIMEOUT_SECONDS: float = float(
+        os.environ.get("GEMINI_VALIDATE_TIMEOUT_SECONDS", "8"))
 
     # Bound model/RPC calls so a stalled provider cannot hold a scan indefinitely.
     GEMINI_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0)
@@ -187,10 +215,11 @@ class Settings(BaseModel):
     AWS_REGION: str = os.environ.get("AWS_REGION", "ap-south-1")
     LOGO_BUCKET_NAME: str = os.environ.get("LOGO_BUCKET_NAME", "")
     LOGO_CDN_DOMAIN: str = os.environ.get("LOGO_CDN_DOMAIN", "")
-    
+
     # Leave unset on EC2 if an IAM role is attached to the instance (recommended)
     AWS_ACCESS_KEY_ID: Optional[str] = os.environ.get("AWS_ACCESS_KEY_ID")
-    AWS_SECRET_ACCESS_KEY: Optional[str] = os.environ.get("AWS_SECRET_ACCESS_KEY")
+    AWS_SECRET_ACCESS_KEY: Optional[str] = os.environ.get(
+        "AWS_SECRET_ACCESS_KEY")
 
     # Inngest Background Job Orchestration
     INNGEST_APP_ID: str = os.environ.get("INNGEST_APP_ID", "bizscan")
@@ -204,8 +233,10 @@ class Settings(BaseModel):
         if os.environ.get("INNGEST_SIGNING_KEY") and not os.environ.get("INNGEST_SIGNING_KEY").strip().startswith("#")
         else None
     )
-    INNGEST_IS_PRODUCTION: bool = os.environ.get("INNGEST_IS_PRODUCTION", "false").lower() == "true"
-    INNGEST_CONCURRENCY_LIMIT: int = int(os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))
+    INNGEST_IS_PRODUCTION: bool = os.environ.get(
+        "INNGEST_IS_PRODUCTION", "false").lower() == "true"
+    INNGEST_CONCURRENCY_LIMIT: int = int(
+        os.environ.get("INNGEST_CONCURRENCY_LIMIT", "2"))
 
     # AI usage logging (app/services/ai_usage.py -> the `ai_usage` collection).
     # Answers "who is using the AI, on which model, and how much".
@@ -215,7 +246,8 @@ class Settings(BaseModel):
     # hiccup slows nothing down and never fails a scan.
     AI_USAGE_FLUSH_SECONDS: float = float(
         os.environ.get("AI_USAGE_FLUSH_SECONDS", "5"))
-    AI_USAGE_BUFFER_MAX: int = int(os.environ.get("AI_USAGE_BUFFER_MAX", "5000"))
+    AI_USAGE_BUFFER_MAX: int = int(
+        os.environ.get("AI_USAGE_BUFFER_MAX", "5000"))
     # TTL on the collection. 0 disables expiry (keep forever).
     AI_USAGE_RETENTION_DAYS: int = int(
         os.environ.get("AI_USAGE_RETENTION_DAYS", "90"))
@@ -233,9 +265,12 @@ class Settings(BaseModel):
     CORS_ALLOWED_ORIGINS: str = os.environ.get("CORS_ALLOWED_ORIGINS", "")
 
     # CommunityGenAI -> BizScan short-lived JWT assertion exchange
-    COMMUNITY_BRIDGE_ISSUER: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_ISSUER") or None
-    COMMUNITY_BRIDGE_AUDIENCE: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_AUDIENCE") or None
-    COMMUNITY_BRIDGE_SECRET: Optional[str] = os.environ.get("COMMUNITY_BRIDGE_SECRET") or None
+    COMMUNITY_BRIDGE_ISSUER: Optional[str] = os.environ.get(
+        "COMMUNITY_BRIDGE_ISSUER") or None
+    COMMUNITY_BRIDGE_AUDIENCE: Optional[str] = os.environ.get(
+        "COMMUNITY_BRIDGE_AUDIENCE") or None
+    COMMUNITY_BRIDGE_SECRET: Optional[str] = os.environ.get(
+        "COMMUNITY_BRIDGE_SECRET") or None
 
     # External cloud clock-skew compensation (for hosts without NTP where OS
     # time cannot be stepped backward). Adjusts google-auth & botocore UTC
@@ -282,7 +317,8 @@ def cors_allowed_origins() -> list[str]:
     127.0.0.1 is not part of the deployed product, and allowing it there means
     any locally-running process can reach production with a user's cookies.
     """
-    configured = [o.strip() for o in settings.CORS_ALLOWED_ORIGINS.split(",") if o.strip()]
+    configured = [o.strip()
+                  for o in settings.CORS_ALLOWED_ORIGINS.split(",") if o.strip()]
     if configured:
         return configured
 

@@ -58,6 +58,18 @@ _EMAIL_KEY_NAMES = {
     "contact_email",
 }
 
+_JOB_TITLE_KEY_NAMES = {
+    "role",
+    "job_title",
+    "person_job_title",
+    "person_role",
+    "job_role",
+    "designation",
+    "position",
+    "occupation",
+    "title",
+}
+
 
 def normalize_unicode_digits(text: str) -> str:
     """Convert non-ASCII Unicode decimal digits (e.g. Devanagari, Arabic-Indic) to ASCII digits."""
@@ -103,7 +115,8 @@ def _build_phone_lookup(
             if len(norm_digits) >= 10
             else (digits[-10:] if len(digits) >= 10 else digits)
         )
-        _record_phone(e164, digits, last10, seen_e164, seen_digits, seen_last10)
+        _record_phone(e164, digits, last10, seen_e164,
+                      seen_digits, seen_last10)
     return seen_e164, seen_digits, seen_last10
 
 
@@ -125,7 +138,8 @@ def _matches_known_phone(
         return False
 
     # Split slash/pipe/comma-separated segments, stripping per-segment labels like "Fax: ..."
-    raw_parts = [p.strip() for p in re.split(r"[/|;,]+", candidate) if p.strip()]
+    raw_parts = [p.strip() for p in re.split(
+        r"[/|;,]+", candidate) if p.strip()]
     parts = [_strip_label_prefixes(p) for p in raw_parts]
     parts = [p for p in parts if p]
     if not parts:
@@ -210,9 +224,11 @@ def merge_and_deduplicate_contact_fields(
     addresses, person, and organization.
     """
     person: Person = llm_fields.get("person") or Person(source="llm")
-    organization: Organization = llm_fields.get("organization") or Organization(source="llm")
+    organization: Organization = llm_fields.get(
+        "organization") or Organization(source="llm")
     addresses: list[Address] = list(llm_fields.get("addresses") or [])
-    raw_extras: dict[str, ExtraField] = dict(llm_fields.get("extra_fields") or {})
+    raw_extras: dict[str, ExtraField] = dict(
+        llm_fields.get("extra_fields") or {})
 
     # 1. Merge & deduplicate emails (deterministic first, then LLM, then email extra_fields)
     merged_emails: list[Email] = list(deterministic.get("emails") or [])
@@ -258,9 +274,11 @@ def merge_and_deduplicate_contact_fields(
         ):
             continue
         merged_websites.append(w)
-    websites = _deduplicate_websites_list(merged_websites, validate=False) or []
+    websites = _deduplicate_websites_list(
+        merged_websites, validate=False) or []
     website_keys = {
-        canonical_website_key(getattr(w, "normalized", None) or getattr(w, "raw", None))
+        canonical_website_key(getattr(w, "normalized", None)
+                              or getattr(w, "raw", None))
         for w in websites
     }
     website_keys.discard("")
@@ -274,14 +292,32 @@ def merge_and_deduplicate_contact_fields(
     phones = _deduplicate_phones_list(raw_phones, validate=False) or []
     phone_lookup = _build_phone_lookup(phones)
 
-    # 4. Scrub redundant emails / phones / websites out of extra_fields
+    # 4. Scrub redundant emails / phones / websites out of extra_fields,
+    #    and promote/deduplicate job-title aliases into organization.job_title.
     cleaned_extras: dict[str, ExtraField] = {}
     for key, ef in remaining_extras.items():
         val = (getattr(ef, "value", None) or "").strip()
-        scrubbed = _scrub_extra_value(val, email_keys, website_keys, phone_lookup)
-        if scrubbed:
-            ef.value = scrubbed
-            cleaned_extras[key] = ef
+        scrubbed = _scrub_extra_value(
+            val, email_keys, website_keys, phone_lookup)
+        if not scrubbed:
+            continue
+
+        norm_key = re.sub(r"[^a-z0-9_]+", "_", key.casefold()).strip("_")
+        if norm_key in _JOB_TITLE_KEY_NAMES:
+            existing_title = (
+                getattr(organization, "job_title", None) or "").strip()
+            if not existing_title:
+                organization.job_title = scrubbed
+                if not (getattr(organization, "confidence", 0.0) or 0.0):
+                    conf = float(getattr(ef, "confidence", 0.85) or 0.85)
+                    organization.confidence = conf
+                    organization.level = confidence_level(conf)
+                continue
+            if scrubbed.casefold() == existing_title.casefold():
+                continue
+
+        ef.value = scrubbed
+        cleaned_extras[key] = ef
 
     # 5. Scrub redundant standalone phone / email / website lines from addresses
     cleaned_addresses: list[Address] = []

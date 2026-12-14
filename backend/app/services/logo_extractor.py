@@ -145,6 +145,31 @@ def _crop_logo_from_coords(
     }
     return result, crop_bytes, bbox
 
+async def store_logo_from_bbox(image_bytes: bytes, bbox: dict, *, storage_uri: str) -> dict[str, Any]:
+    """Crop + store a logo from a ready-made 0-1000 bbox (no Gemini call)."""
+    result = _empty_result()
+    img = _decode_image(image_bytes)
+    if img is None or not bbox:
+        return result
+    result, crop_bytes, box = _crop_logo_from_coords(json.dumps(bbox), img)
+    if not crop_bytes or not box:
+        return result
+
+    upload = None
+    try:
+        upload = await asyncio.to_thread(upload_logo, crop_bytes, contact_id=storage_uri)
+    except RuntimeError as e:
+        logger.error("Logo upload failed: %s", e)
+
+    result["logo"] = {
+        "storage_uri": upload["logo_storage_key"] if upload else None,
+        "logo_url": upload["logo_url"] if upload else None,
+        "bounding_box": box,
+        "confidence": 0.95,
+        "user_approved": False,
+    }
+    result["logo_base64"] = None if upload else base64.b64encode(crop_bytes).decode("ascii")
+    return result
 
 async def extract_logo_from_image_async(
     image_bytes: bytes,

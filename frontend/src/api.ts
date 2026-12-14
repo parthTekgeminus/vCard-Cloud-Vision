@@ -282,7 +282,7 @@ export async function pollJobUntilReady(
 export async function pollJobWithSteps(
   jobId: string,
   onStep: (status: string) => void,
-  { initialIntervalMs = 600, maxIntervalMs = 3000, timeoutMs = 180_000 } = {},
+  { initialIntervalMs = 400, maxIntervalMs = 1500, timeoutMs = 180_000 } = {},
 ): Promise<CardJob> {
   const start = Date.now();
   let interval = initialIntervalMs;

@@ -54,7 +54,7 @@ CLASSIFICATION PRINCIPLES
    - Never place, copy, or split an organization, trade, brand, or family-surnamed enterprise name into person fields. When both an individual and a company appear, assign each cleanly to its own object.
    - organization.name: Primary business, enterprise, firm, store, practice, brand, or institution name printed on the card.
    - organization.department: Internal division, unit, practice area, or team name.
-   - organization.job_title: Functional role, designation, rank, or occupation ONLY. Place academic degrees, fellowships, or educational credentials into extra_fields.qualifications instead.
+   - organization.job_title: The contact person's functional role, designation, rank, title, or occupation printed on the card (always map ownership/executive roles and titles here, regardless of language). Place academic degrees, fellowships, or educational credentials into extra_fields.qualifications instead.
 2. Contact Channels & Cross-Field Deduplication:
    - emails: Email addresses printed on the card.
    - websites: Web domains, portals, or public web URLs printed on the card (omit bare domains that appear only inside an email address).
@@ -65,6 +65,7 @@ CLASSIFICATION PRINCIPLES
    - Strip phone/fax/email/URL headers and contact strings out of address lines. Create separate address objects when distinct office or branch addresses exist.
 4. Extra Printed Metadata (`extra_fields`):
    - Capture every remaining distinct printed detail verbatim under concise lowercase snake_case keys (`{"value": "...", "confidence": ...}`).
+   - NEVER place a person's name, company/organization name, department, or job title/role/designation inside `extra_fields` (do NOT create keys like `role`, `job_title`, `person_job_title`, `designation`, `position`, `title`, or `occupation`); those belong strictly in `person` or `organization`.
    - Prefer standard canonical keys when they fit naturally: `services` (offerings/products/specialties), `qualifications` (degrees/educational credentials), `tagline` (slogan/motto), `tax_id` (tax numbers), `registration_number` (company/trade/license/practice registration), `certifications` (accreditations/quality standards), `social_media` (social profiles/handles not already captured in websites), `working_hours` (operating schedule), `payment_info` (payment handles/VPA/bank details other than bare phone numbers), `alternate_contact` (helplines/secondary contact notes not already in KNOWN_PARSED_VALUES), `branch_locations` (other branch cities/locations).
    - For any other domain-specific metadata not covered above, create an accurate semantic snake_case key rather than dropping it or forcing it into an unrelated key.
 
@@ -114,7 +115,8 @@ class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-_ALLOWED_SUGGESTED_ACTIONS = {"swap_person_company", "move_to_extra", "replace_value"}
+_ALLOWED_SUGGESTED_ACTIONS = {
+    "swap_person_company", "move_to_extra", "replace_value"}
 
 
 def _opt_clean_str(val: Any) -> Optional[str]:
@@ -129,7 +131,8 @@ class _JudgeWarningPayload(BaseModel):
     field: str
     code: str = "SEMANTIC_WARNING"
     message: str
-    suggested_action: Optional[Literal["swap_person_company", "move_to_extra", "replace_value"]] = None
+    suggested_action: Optional[Literal["swap_person_company",
+                                       "move_to_extra", "replace_value"]] = None
     target_field: Optional[str] = None
     suggested_value: Optional[str] = None
     label: Optional[str] = None
@@ -166,7 +169,8 @@ class _ExtraValuePayload(_StrictModel):
 
 class _ExtractionPayload(_StrictModel):
     person: _PersonPayload = Field(default_factory=_PersonPayload)
-    organization: _OrganizationPayload = Field(default_factory=_OrganizationPayload)
+    organization: _OrganizationPayload = Field(
+        default_factory=_OrganizationPayload)
     addresses: list[_AddressPayload] = Field(default_factory=list)
     emails: list[str] = Field(default_factory=list)
     websites: list[str] = Field(default_factory=list)
@@ -185,8 +189,10 @@ class _ExtractionPayload(_StrictModel):
                 break
             if not isinstance(item, dict):
                 continue
-            field_str = _opt_clean_str(item.get("field") or item.get("field_path"))
-            msg_str = _opt_clean_str(item.get("message") or item.get("reason") or item.get("detail"))
+            field_str = _opt_clean_str(
+                item.get("field") or item.get("field_path"))
+            msg_str = _opt_clean_str(item.get("message") or item.get(
+                "reason") or item.get("detail"))
             if not field_str or not msg_str:
                 continue
             action_val = _opt_clean_str(item.get("suggested_action"))
@@ -244,11 +250,17 @@ def _json_for_prompt(value: Any) -> str:
 
 
 def _build_user_prompt(ocr_text: str, resolved: dict, region_hints: dict) -> str:
+    layout = region_hints.get("layout", "")
+    layout_block = (
+        f"\nLAYOUT_HINTS (line position and relative text size; size>1.5x is usually a "
+        f"brand/company headline, a smaller line near a title is usually the person):\n{layout}\n"
+        if layout else ""
+    )
     return f"""Extract structured business-card information from the OCR evidence below.
 
 KNOWN_PARSED_VALUES (already captured — do NOT duplicate these phones, emails, or websites inside extra_fields, addresses, person, or organization):
 {_json_for_prompt(resolved)}
-
+{layout_block}
 OCR_TEXT:
 {ocr_text}
 
@@ -266,7 +278,7 @@ def _extract_json_object(content: str) -> dict[str, Any]:
         start, end = text.find("{"), text.rfind("}")
         if start < 0 or end <= start:
             raise
-        value = json.loads(text[start : end + 1])
+        value = json.loads(text[start: end + 1])
     if not isinstance(value, dict):
         raise ValueError("LLM response must be a JSON object")
     return value
@@ -319,7 +331,8 @@ def _call_llm(ocr_text: str, known_values: dict) -> Optional[dict]:
                     # retry below is invisible otherwise, so a model that starts
                     # failing the schema looks like normal traffic at twice the
                     # cost.
-                    call.mark_invalid("response did not match the extraction schema")
+                    call.mark_invalid(
+                        "response did not match the extraction schema")
                     raise
             return payload.model_dump()
         except (
@@ -399,7 +412,7 @@ def _fuzzy_match_score(value: str, evidence: str) -> float:
     for size in range(lower, upper + 1):
         for start in range(0, max(1, len(source) - size + 1)):
             ratio = SequenceMatcher(
-                None, candidate, source[start : start + size]
+                None, candidate, source[start: start + size]
             ).ratio()
             if ratio > best:
                 best = ratio
@@ -424,24 +437,40 @@ def _ground_scalar(value: Any, evidence: str, threshold: float = 0.50) -> Option
     return text if _fuzzy_match_score(text, evidence) >= threshold else None
 
 
-def validate_against_ocr(parsed: dict, ocr_text: str, region_hints: Optional[dict] = None) -> dict:
+def validate_against_ocr(parsed: dict, ocr_text: str, region_hints: Optional[dict] = None, *, allow_visual_names: bool = False) -> dict:
     """Validate extracted fields against OCR evidence while preserving valid metadata."""
+    extra_hints = [
+        v for k, v in (region_hints or {}).items() if k != "layout" and v
+    ]
     evidence = "\n".join(
         part
-        for part in [
-            _sanitize_ocr_text(ocr_text),
-            *map(_sanitize_ocr_text, (region_hints or {}).values()),
-        ]
+        for part in [_sanitize_ocr_text(ocr_text), *map(_sanitize_ocr_text, extra_hints)]
         if part
     )
     result = _ExtractionPayload.model_validate(parsed).model_dump()
+    visual_warnings: list[dict] = []
+    visual_ok = {("person", "display_name"), ("organization", "name")}
 
     for group_name in ("person", "organization"):
         group = result[group_name]
         confidence = _nearest_confidence(group.get("confidence"))
         for key, value in list(group.items()):
-            if key != "confidence":
-                group[key] = _ground_scalar(value, evidence)
+            if key == "confidence":
+                continue
+            grounded = _ground_scalar(value, evidence)
+            if (allow_visual_names and value and grounded is None and (group_name, key) in visual_ok):
+                grounded = _safe_str(value)
+                # shows as low confidence in review
+                confidence = min(confidence, 0.5)
+                visual_warnings.append({
+                    "field": f"{group_name}.{key}",
+                    "code": "READ_FROM_IMAGE",
+                    "message": "Read from the card image but not found in the OCR text. Please verify.",
+                    "suggested_action": None, "target_field": None,
+                    "suggested_value": None, "label": None,
+                })
+            group[key] = grounded
+
         if not any(value for key, value in group.items() if key != "confidence"):
             confidence = 0.0
         group["confidence"] = confidence
@@ -504,7 +533,8 @@ def validate_against_ocr(parsed: dict, ocr_text: str, region_hints: Optional[dic
             continue
         suggested_val = item.get("suggested_value")
         if suggested_val:
-            suggested_val = _ground_scalar(suggested_val, evidence, threshold=0.50)
+            suggested_val = _ground_scalar(
+                suggested_val, evidence, threshold=0.50)
             if suggested_val is None and item.get("suggested_action") == "replace_value":
                 item["suggested_action"] = None
         valid_warnings.append(
@@ -518,7 +548,7 @@ def validate_against_ocr(parsed: dict, ocr_text: str, region_hints: Optional[dic
                 "label": _safe_str(item.get("label")),
             }
         )
-    result["warnings"] = valid_warnings
+    result["warnings"] = (valid_warnings + visual_warnings)[:5]
 
     return result
 
@@ -539,7 +569,7 @@ COMPANY_INDICATOR_WORDS = {
     "institute", "institution", "foundation", "trust", "center", "centre", "printing",
     "press", "opticals", "sweets", "bakery", "dairy", "creations", "creatives",
     "infotech", "softwares", "software", "graphics", "stationery", "mart", "bazar",
-    
+
     # Devanagari / Hindi / Marathi entity types & corporate terms
     "फर्निचर", "एंटरप्रायजेस", "एन्टरप्रायजेस", "एंटरप्राइजेस", "एन्टरप्राइजेस",
     "ट्रेडर्स", "इंडस्ट्रीज", "इण्डस्ट्रीज", "सर्व्हिसेस", "सर्व्हिस", "सर्विस", "सर्व्हिसेज",
@@ -562,6 +592,15 @@ _JOB_PREFIXES = re.compile(
 )
 
 
+_AMBIGUOUS_COMPANY_INDICATORS = {"co"}
+_DEFINITIVE_COMPANY_INDICATORS = (
+    COMPANY_INDICATOR_WORDS - _AMBIGUOUS_COMPANY_INDICATORS
+)
+_CO_EVIDENCE_RE = re.compile(
+    r"(?:(?:&|\band\b)\s*co\.?(?!\w)|\S(?:\s+|,\s*)co\.(?=[\s,)]*$))"
+)
+
+
 def _is_company_name(name: Optional[str]) -> bool:
     if not name:
         return False
@@ -570,9 +609,11 @@ def _is_company_name(name: Optional[str]) -> bool:
         ch if (_is_word_char(ch) or ch == "'") else " " for ch in normalized
     )
     tokens = set(word_text.split())
-    if bool(tokens & COMPANY_INDICATOR_WORDS):
+    if bool(tokens & _DEFINITIVE_COMPANY_INDICATORS):
         return True
-    for word in COMPANY_INDICATOR_WORDS:
+    if "co" in tokens and _CO_EVIDENCE_RE.search(normalized):
+        return True
+    for word in _DEFINITIVE_COMPANY_INDICATORS:
         if len(word) >= 3:
             if word.isascii():
                 if re.search(rf"\b{re.escape(word)}\b", normalized):
@@ -592,20 +633,23 @@ def _disambiguate_person_and_org(result: dict, ocr_text: str) -> None:
     is_p_company = _is_company_name(p_name)
     is_same = bool(p_name and o_name and p_name.lower() == o_name.lower())
 
-    if is_p_company or is_same:
-        # person.display_name was assigned a company name
-        if not o_name or is_same:
+    if is_same or is_p_company:
+        # Transfer company name to organization.name only when it is missing
+        if not o_name:
             org["name"] = p_name
-            org["confidence"] = max(org.get("confidence", 0.0), person.get("confidence", 0.85))
+            org["confidence"] = max(
+                org.get("confidence", 0.0), person.get("confidence", 0.85))
 
         # Clear person fields
         person["display_name"] = None
         person["given_name"] = None
         person["family_name"] = None
+        person["honorific"] = None
         person["confidence"] = 0.0
 
         # Try to extract the real person's name from OCR text
-        lines = [line.strip() for line in (ocr_text or "").split("\n") if line.strip()]
+        lines = [line.strip()
+                 for line in (ocr_text or "").split("\n") if line.strip()]
         for line in lines:
             if _PERSON_PREFIXES.search(line):
                 cand = line.strip(" ,;:-")
@@ -694,7 +738,8 @@ def parse_extraction_json(parsed: Optional[dict]) -> dict:
     # Convert LLM websites and emails to models
     llm_websites = []
     for url in data.get("websites", []):
-        normalized = url if url.lower().startswith("http") else f"https://{url}"
+        normalized = url if url.lower().startswith(
+            "http") else f"https://{url}"
         llm_websites.append(
             _make_model(
                 Website,

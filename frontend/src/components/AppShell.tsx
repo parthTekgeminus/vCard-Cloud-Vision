@@ -1,5 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   ScanLine,
@@ -52,6 +58,17 @@ const links = [
 export function AppShell({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  const startScan = () => {
+    if ("vibrate" in navigator) navigator.vibrate(10);
+    // The bottom nav (and its FAB) is shown below 1024px
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      navigate("/scan?mode=camera", { state: { mode: "camera" } });
+    } else {
+      setMenu(true);
+    }
+  };
 
   const isActive = (to: string) =>
     to === "/cards"
@@ -65,9 +82,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   useEffect(() => {
-    const handleOpen = () => setMenu(true);
+    const handleOpen = () => startScan();
     window.addEventListener("bizscan:open-scan-menu", handleOpen);
-    return () => window.removeEventListener("bizscan:open-scan-menu", handleOpen);
+    return () =>
+      window.removeEventListener("bizscan:open-scan-menu", handleOpen);
   }, []);
 
   useEffect(() => {
@@ -97,13 +115,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <MotionConfig reducedMotion="user">
-      <ScanMenuContext.Provider value={() => setMenu(true)}>
+      <ScanMenuContext.Provider value={startScan}>
         <div className="app-shell">
           <aside className="side-nav">
             <Link to="/" aria-label="BizScan dashboard" className="side-brand">
               <Brand />
             </Link>
-            <button type="button" className="side-scan" onClick={() => setMenu(true)}>
+            <button type="button" className="side-scan" onClick={startScan}>
               <ScanLine />
               New scan
             </button>
@@ -137,7 +155,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               type="button"
               className="scan-fab"
               size="icon"
-              onClick={() => setMenu(true)}
+              onClick={startScan}
               aria-label="New scan"
               title="New scan"
             >
@@ -181,7 +199,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <X />
                   </Button>
                 </div>
-                <p className="muted">1 photo (Single-sided) or 2 photos (Double-sided)</p>
+                <p className="muted">
+                  1 photo (Single-sided) or 2 photos (Double-sided)
+                </p>
                 <Link
                   to="/scan?mode=camera"
                   state={{ mode: "camera" }}
