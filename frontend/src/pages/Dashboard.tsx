@@ -102,7 +102,7 @@ export default function Dashboard() {
         )}
         <Link className="row-info" to={`/review/${j.job_id}`}>
           <h3>{title}</h3>
-          <p className="muted">{subtitle}</p>
+          <p className={`muted ${j.status === "failed" ? "clamp-2" : ""}`}>{subtitle}</p>
         </Link>
         {j.status === "failed" && (
           <Button

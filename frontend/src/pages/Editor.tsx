@@ -314,7 +314,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
         setDuplicate(null);
         queryClient.invalidateQueries();
         toast.success("Contact saved");
-        navigate(`/`, { replace: true });
+        navigate(`/contacts`, { replace: true });
       } else if (id) {
         const updated = await updateContact(id, {
           person: payload.person,
@@ -329,6 +329,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
         queryClient.invalidateQueries();
         setDraft(sanitizeContactFields(updated));
         toast.success("Contact saved");
+        navigate("/contacts", { replace: true });
       } else {
         const hasIdentity = Boolean(
           payload.person?.display_name?.trim() ||
