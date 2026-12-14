@@ -61,20 +61,6 @@ function NotFoundPage() {
   );
 }
 
-["gesturestart", "gesturechange", "gestureend"].forEach((type) =>
-  document.addEventListener(type, (e) => e.preventDefault(), {
-    passive: false,
-  }),
-);
-
-window.addEventListener(
-  "wheel",
-  (e) => {
-    if (e.ctrlKey) e.preventDefault();
-  },
-  { passive: false },
-);
-
 function ScrollToTop() {
   const { pathname } = useLocation();
   useLayoutEffect(() => {

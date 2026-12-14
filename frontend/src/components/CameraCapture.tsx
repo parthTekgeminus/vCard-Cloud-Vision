@@ -33,6 +33,8 @@ export default function CameraCapture({
   const streamRef = useRef<MediaStream | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
+  const torchBusyRef = useRef(false);
+  const sessionRef = useRef(0);
   const flashTimerRef = useRef<number | null>(null);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
@@ -49,7 +51,20 @@ export default function CameraCapture({
       dlg.showModal();
     }
 
+    sessionRef.current += 1;
     let active = true;
+
+    const preventZoom = (e: Event) => e.preventDefault();
+    const preventCtrlWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) e.preventDefault();
+    };
+    const gestureEvents = ["gesturestart", "gesturechange", "gestureend"] as const;
+    if (dlg) {
+      gestureEvents.forEach((type) =>
+        dlg.addEventListener(type, preventZoom, { passive: false }),
+      );
+      dlg.addEventListener("wheel", preventCtrlWheel, { passive: false });
+    }
 
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -113,6 +128,14 @@ export default function CameraCapture({
 
     return () => {
       active = false;
+      sessionRef.current += 1;
+      torchBusyRef.current = false;
+      if (dlg) {
+        gestureEvents.forEach((type) =>
+          dlg.removeEventListener(type, preventZoom),
+        );
+        dlg.removeEventListener("wheel", preventCtrlWheel);
+      }
       if (flashTimerRef.current !== null) {
         window.clearTimeout(flashTimerRef.current);
       }
@@ -239,10 +262,16 @@ export default function CameraCapture({
     );
   }
 
+  function closeSessionWith(cb: () => void) {
+    sessionRef.current += 1;
+    cb();
+  }
+
   async function shutter() {
     const v = videoRef.current;
     if (!v?.videoWidth || busyRef.current) return;
     busyRef.current = true;
+    const session = sessionRef.current;
     const box = getNormalizedFrameBox(v, frameRef.current);
     playShutterSound();
     setFlash(true);
@@ -253,7 +282,7 @@ export default function CameraCapture({
 
     try {
       const blob = await captureFrameBlob(v, box);
-      if (!blob) return;
+      if (!blob || session !== sessionRef.current) return;
       onCapture(
         new File([blob], `card_side_${side === "front" ? 1 : 2}.jpg`, {
           type: blob.type || "image/jpeg",
@@ -266,14 +295,21 @@ export default function CameraCapture({
 
   async function toggleTorch() {
     const track = streamRef.current?.getVideoTracks()[0];
-    if (!track) return;
+    if (!track || torchBusyRef.current) return;
+    torchBusyRef.current = true;
+    const session = sessionRef.current;
+    const nextTorch = !torchOn;
     try {
       await track.applyConstraints({
-        advanced: [{ torch: !torchOn } as unknown as MediaTrackConstraintSet],
+        advanced: [{ torch: nextTorch } as unknown as MediaTrackConstraintSet],
       });
-      setTorchOn((v) => !v);
+      if (session === sessionRef.current) {
+        setTorchOn(nextTorch);
+      }
     } catch {
       /* torch not actually available */
+    } finally {
+      torchBusyRef.current = false;
     }
   }
 
@@ -284,7 +320,7 @@ export default function CameraCapture({
       aria-label={`Scan ${side} of the card`}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        closeSessionWith(onClose);
       }}
     >
       <video
@@ -316,7 +352,7 @@ export default function CameraCapture({
         <button
           type="button"
           className="cam-btn"
-          onClick={onClose}
+          onClick={() => closeSessionWith(onClose)}
           aria-label="Close camera"
         >
           <X aria-hidden="true" />
@@ -367,7 +403,7 @@ export default function CameraCapture({
         <button
           type="button"
           className="cam-btn cam-gallery"
-          onClick={onGallery}
+          onClick={() => closeSessionWith(onGallery)}
           aria-label="Choose from gallery"
         >
           <Images aria-hidden="true" />

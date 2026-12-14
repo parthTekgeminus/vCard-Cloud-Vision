@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from io import BytesIO
-from typing import Optional
+from typing import Callable, Optional
 
 import PIL.Image
 from google.genai import types
@@ -13,9 +13,14 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.services.ai_usage import PROVIDER_GEMINI, read_token_usage, track_ai_call
 from app.services.extraction import (
-    _json_for_prompt, _sanitize_ocr_text, parse_extraction_json, validate_against_ocr,
+    _json_for_prompt,
+    _sanitize_ocr_text,
+    extract_ambiguous_fields,
+    parse_extraction_json,
+    validate_against_ocr,
 )
 from app.services.gemini_status import record_gemini_failure, record_gemini_success
+from app.services import logo_extractor
 from app.services.logo_extractor import _empty_result, store_logo_from_bbox
 from app.services.validation import get_genai_client
 
@@ -190,3 +195,46 @@ async def extract_with_gemini(
             "Gemini extraction failed for job %s, falling back: %s", job_id, exc)
         record_gemini_failure(f"card_extraction: {exc}")
         return None
+
+
+async def extract_with_fallback(
+    images: list[bytes],
+    layout_text: str,
+    ocr_text: str,
+    known_values: dict,
+    *,
+    job_id: str,
+    front_bboxes: Optional[list[dict]] = None,
+    groq_extract: Optional[Callable[[str, dict], dict]] = None,
+    logo_extract=None,
+) -> tuple[dict, dict, str]:
+    """Use Gemini when EXTRACTOR_MODE=='gemini', falling back to Groq + logo extraction."""
+    if settings.EXTRACTOR_MODE == "gemini":
+        gem_res = await extract_with_gemini(
+            images, layout_text, ocr_text, known_values, job_id=job_id
+        )
+        if gem_res is not None:
+            return gem_res[0], gem_res[1], "gemini"
+
+    groq_fn = groq_extract or extract_ambiguous_fields
+    logo_fn = logo_extract or logo_extractor.extract_logo_from_image_async
+
+    async def run_logo():
+        if not images:
+            return {}
+        try:
+            return await logo_fn(
+                images[0],
+                storage_uri=job_id,
+                text_boxes=front_bboxes or [],
+                company_name=None,
+            )
+        except Exception as exc:
+            logger.error("Error extracting logo for job %s: %s", job_id, exc)
+            return {}
+
+    llm_fields, logo_res = await asyncio.gather(
+        asyncio.to_thread(groq_fn, ocr_text, known_values),
+        run_logo(),
+    )
+    return llm_fields, logo_res, "groq"

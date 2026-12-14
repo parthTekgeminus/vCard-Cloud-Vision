@@ -592,6 +592,15 @@ _JOB_PREFIXES = re.compile(
 )
 
 
+_AMBIGUOUS_COMPANY_INDICATORS = {"co"}
+_DEFINITIVE_COMPANY_INDICATORS = (
+    COMPANY_INDICATOR_WORDS - _AMBIGUOUS_COMPANY_INDICATORS
+)
+_CO_EVIDENCE_RE = re.compile(
+    r"(?:(?:&|\band\b)\s*co\.?(?!\w)|\S(?:\s+|,\s*)co\.(?=[\s,)]*$))"
+)
+
+
 def _is_company_name(name: Optional[str]) -> bool:
     if not name:
         return False
@@ -600,9 +609,11 @@ def _is_company_name(name: Optional[str]) -> bool:
         ch if (_is_word_char(ch) or ch == "'") else " " for ch in normalized
     )
     tokens = set(word_text.split())
-    if bool(tokens & COMPANY_INDICATOR_WORDS):
+    if bool(tokens & _DEFINITIVE_COMPANY_INDICATORS):
         return True
-    for word in COMPANY_INDICATOR_WORDS:
+    if "co" in tokens and _CO_EVIDENCE_RE.search(normalized):
+        return True
+    for word in _DEFINITIVE_COMPANY_INDICATORS:
         if len(word) >= 3:
             if word.isascii():
                 if re.search(rf"\b{re.escape(word)}\b", normalized):
@@ -622,9 +633,9 @@ def _disambiguate_person_and_org(result: dict, ocr_text: str) -> None:
     is_p_company = _is_company_name(p_name)
     is_same = bool(p_name and o_name and p_name.lower() == o_name.lower())
 
-    if is_same or (is_p_company and not o_name):
-        # person.display_name was assigned a company name
-        if not o_name or is_same:
+    if is_same or is_p_company:
+        # Transfer company name to organization.name only when it is missing
+        if not o_name:
             org["name"] = p_name
             org["confidence"] = max(
                 org.get("confidence", 0.0), person.get("confidence", 0.85))
@@ -633,6 +644,7 @@ def _disambiguate_person_and_org(result: dict, ocr_text: str) -> None:
         person["display_name"] = None
         person["given_name"] = None
         person["family_name"] = None
+        person["honorific"] = None
         person["confidence"] = 0.0
 
         # Try to extract the real person's name from OCR text

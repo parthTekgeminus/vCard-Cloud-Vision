@@ -73,7 +73,6 @@
   body,
   #root {
     margin: 0;
-    touch-action: pan-x pan-y; /* scrolling yes, pinch and double-tap zoom no */
     overscroll-behavior-y: none; /* no rubber-band or pull-to-refresh */
     -webkit-text-size-adjust: 100%;
   }

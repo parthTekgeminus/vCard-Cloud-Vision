@@ -31,6 +31,43 @@ async function verifyImageResolution(file: Blob): Promise<void> {
   }
 }
 
+function hasTransparency(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+): boolean {
+  try {
+    const { data } = ctx.getImageData(0, 0, width, height);
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 255) return true;
+    }
+  } catch {
+    /* ignore canvas readback errors */
+  }
+  return false;
+}
+
+function canvasToReadableJpeg(
+  canvas: HTMLCanvasElement,
+  sourceType: string,
+  quality: number,
+): Promise<Blob | null> {
+  if (sourceType !== "image/jpeg") {
+    const ctx = canvas.getContext("2d");
+    if (ctx && hasTransparency(ctx, canvas.width, canvas.height)) {
+      ctx.save();
+      ctx.resetTransform();
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+  }
+  return new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", quality),
+  );
+}
+
 async function downscale(
   file: File,
   maxSide = 2000,
@@ -48,13 +85,14 @@ async function downscale(
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
-    canvas
-      .getContext("2d")!
-      .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
-    const blob = await new Promise<Blob | null>((r) =>
-      canvas.toBlob(r, "image/jpeg", quality),
-    );
+    const blob = await canvasToReadableJpeg(canvas, file.type, quality);
     return blob
       ? new File([blob], file.name.replace(/\.\w+$/, ".jpg"), {
           type: "image/jpeg",
@@ -152,19 +190,16 @@ export default function Capture() {
     ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
     bitmap.close();
 
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) return;
-        setFiles((prev) =>
-          prev.map((item, j) =>
-            j === index
-              ? new File([blob], item.name, { type: "image/jpeg" })
-              : item,
-          ),
-        );
-      },
-      "image/jpeg",
-      0.95,
+    const blob = await canvasToReadableJpeg(canvas, f.type, 0.95);
+    if (!blob) return;
+    setFiles((prev) =>
+      prev.map((item, j) =>
+        j === index
+          ? new File([blob], item.name.replace(/\.\w+$/, ".jpg"), {
+              type: "image/jpeg",
+            })
+          : item,
+      ),
     );
   }
 

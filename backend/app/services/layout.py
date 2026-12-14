@@ -47,3 +47,27 @@ def build_layout_text(fields_bboxes: List[dict], img_w: int, img_h: int, tag: st
         out.append(
             f"[{tag} y={y0/img_h:.2f} x={x0/img_w:.2f}-{x1/img_w:.2f} size={h_rel:.1f}x] {text}")
     return "\n".join(out)
+
+
+def build_card_layout_text(
+    images: list[bytes],
+    front_bboxes: list[dict],
+    back_bboxes: list[dict],
+) -> str:
+    """Build combined FRONT/BACK normalized layout summary for one or two card images."""
+    import io
+    import PIL.Image
+
+    parts = []
+    for b, bboxes, tag in zip(images, [front_bboxes, back_bboxes], ["FRONT", "BACK"]):
+        if not bboxes:
+            continue
+        try:
+            with PIL.Image.open(io.BytesIO(b)) as im:
+                w, h = im.size
+        except Exception:
+            continue
+        part = build_layout_text(bboxes, w, h, tag)
+        if part:
+            parts.append(part)
+    return "\n".join(parts)

@@ -13,15 +13,13 @@ from app.core.config import settings
 from app.core.context import set_usage_context
 from app.repositories import job_repo
 from app.services.vision_ocr import extract_text_from_image
-from app.services.layout import build_layout_text
+from app.services.layout import build_card_layout_text
 from app.services.normalization import normalize_ocr_text
 from app.services.parsers import run_deterministic_parsers
 from app.services.contact_dedup import merge_and_deduplicate_contact_fields
 from app.services.field_judge import judge_contact_fields
-from app.services.extraction import extract_ambiguous_fields
-from app.services.gemini_extractor import extract_with_gemini
+from app.services.gemini_extractor import extract_with_fallback
 from app.services.validation import validate_is_card, validate_card_image_async
-from app.services.logo_extractor import extract_logo_from_image_async
 from app.services.storage_service import get_card_image_bytes, upload_card_image
 from app.services.orientation import detect_text_orientation_from_vertices, rotate_image_to_upright, rotate_bboxes_to_upright
 from app.schemas.contact import DraftContact, Source, ProcessingMeta
@@ -157,11 +155,19 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         validate_card_image_async(b) for b in images
     ]))
 
+    ocr_error = None
+    ocr_results = []
     try:
         ocr_results = await asyncio.gather(*[
             asyncio.to_thread(extract_text_from_image, b) for b in images
         ])
+    except Exception as exc:
+        ocr_error = exc
+    except BaseException:
+        val_task.cancel()
+        raise
 
+    if ocr_error is None:
         # Early exit: no usable text means it's not a card. Don't wait for Gemini.
         raw_text = "\n".join(t or "" for t, _ in ocr_results)
         quick = validate_is_card(
@@ -179,7 +185,12 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
             )
             return {"status": "failed", "reason": "not_a_card", "job_id": job_id}
 
+    try:
         val_results = await val_task
+    except Exception:
+        if ocr_error is not None:
+            raise ocr_error
+        raise
     except BaseException:
         val_task.cancel()
         raise
@@ -201,6 +212,9 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
             )
             return {"status": "failed", "reason": val_res["validation_status"],
                     "error_code": val_res["error_code"], "job_id": job_id}
+
+    if ocr_error is not None:
+        raise ocr_error
 
     normalized_images = []
     ocr_texts = []
@@ -251,12 +265,8 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
 
     images = normalized_images
 
-    layout_parts = []
-    for b, bboxes, tag in zip(images, [front_fields_bboxes, back_fields_bboxes], ["FRONT", "BACK"]):
-        with PIL.Image.open(io.BytesIO(b)) as im:
-            w, h = im.size
-        layout_parts.append(build_layout_text(bboxes, w, h, tag))
-    layout_text = "\n".join(p for p in layout_parts if p)
+    layout_text = build_card_layout_text(
+        images, front_fields_bboxes, back_fields_bboxes)
 
     if len(ocr_texts) == 2:
         combined_text = f"[FRONT SIDE]\n{ocr_texts[0]}\n\n[BACK SIDE]\n{ocr_texts[1]}"
@@ -299,38 +309,14 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
     }
     known_values["layout_region_text"] = layout_text
 
-    async def run_llm_extraction():
-        return await asyncio.to_thread(extract_ambiguous_fields, combined_text, known_values)
-
-    async def run_logo_extraction():
-        if not images:
-            return {}
-        try:
-            return await extract_logo_from_image_async(
-                images[0],
-                storage_uri=job_id,
-                text_boxes=front_fields_bboxes,
-                company_name=None,
-            )
-        except Exception as e:
-            logger.error("Error extracting logo for job %s: %s", job_id, e)
-            return {}
-
-    extractor_used = "groq"
-    gem_res = None
-    if settings.EXTRACTOR_MODE == "gemini":
-        gem_res = await extract_with_gemini(
-            images, layout_text, combined_text, known_values, job_id=job_id
-        )
-
-    if gem_res is not None:
-        llm_fields, logo_extraction_res = gem_res
-        extractor_used = "gemini"
-    else:
-        llm_fields, logo_extraction_res = await asyncio.gather(
-            run_llm_extraction(),
-            run_logo_extraction(),
-        )
+    llm_fields, logo_extraction_res, extractor_used = await extract_with_fallback(
+        images,
+        layout_text,
+        combined_text,
+        known_values,
+        job_id=job_id,
+        front_bboxes=front_fields_bboxes,
+    )
 
     logo_result = logo_extraction_res.get("logo", {})
     logo_url = logo_result.get("logo_url")
