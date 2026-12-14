@@ -128,7 +128,8 @@ def _get_validation_config() -> types.GenerateContentConfig:
     return types.GenerateContentConfig(
         temperature=0.1,
         response_mime_type="application/json",
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(
+            disable=True),
     )
 
 
@@ -215,7 +216,8 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
                     contents=[img, _VALIDATION_PROMPT],
                     config=config,
                 ),
-                timeout=settings.GEMINI_TIMEOUT_SECONDS,
+                timeout=min(settings.GEMINI_TIMEOUT_SECONDS,
+                            settings.GEMINI_VALIDATE_TIMEOUT_SECONDS)
             )
             record_gemini_success()
             call.set_tokens(*read_token_usage(response))
@@ -229,8 +231,9 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
                 raise
 
     except Exception as exc:
-        logger.warning("Gemini async visual validation error (falling back to lenient pass): %s", exc)
-        record_gemini_failure(f"Validation async error: {exc}")
+        logger.warning(
+            "Gemini async visual validation error (falling back to lenient pass): %r", exc)
+        record_gemini_failure(f"Validation async error: {exc!r}")
         return {
             "valid": True,
             "is_card": True,
@@ -274,7 +277,8 @@ def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
                 raise
 
     except Exception as exc:
-        logger.warning("Gemini visual validation error (falling back to lenient pass): %s", exc)
+        logger.warning(
+            "Gemini visual validation error (falling back to lenient pass): %s", exc)
         record_gemini_failure(f"Validation sync error: {exc}")
         return {
             "valid": True,
@@ -300,7 +304,8 @@ def validate_is_card(
     """
     # Signal 1: YOLO says "no card here"
     if card_detector_active and not card_detected:
-        logger.info("Card detector active but found no card — flagging as not_a_card")
+        logger.info(
+            "Card detector active but found no card — flagging as not_a_card")
         return {
             "is_card": False,
             "reason": "Please upload a valid card image.",

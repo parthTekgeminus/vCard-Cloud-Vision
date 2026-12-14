@@ -245,29 +245,24 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             "websites": [w.raw for w in deterministic["websites"]],
         }
 
+        from app.services.layout import build_card_layout_text
+        from app.services.gemini_extractor import extract_with_fallback
         from app.services.logo_extractor import extract_logo_from_image_async
 
-        async def run_llm_extraction():
-            return await asyncio.to_thread(extract_ambiguous, combined_text, known_values)
+        layout_text = build_card_layout_text(
+            images, front_fields_bboxes, back_fields_bboxes)
+        if layout_text:
+            known_values["layout_region_text"] = layout_text
 
-        async def run_logo_extraction():
-            if not images:
-                return {}
-            try:
-                # company_name is not strictly needed by the current Gemini prompt, so we can run concurrently
-                return await extract_logo_from_image_async(
-                    images[0],
-                    storage_uri=job_dict["job_id"],
-                    text_boxes=front_fields_bboxes,
-                    company_name=None
-                )
-            except Exception as e:
-                logger.error(f"Error extracting logo: {e}")
-                return {}
-
-        llm_fields, logo_extraction_res = await asyncio.gather(
-            run_llm_extraction(),
-            run_logo_extraction()
+        llm_fields, logo_extraction_res, extractor_used = await extract_with_fallback(
+            images,
+            layout_text,
+            combined_text,
+            known_values,
+            job_id=job_dict["job_id"],
+            front_bboxes=front_fields_bboxes,
+            groq_extract=extract_ambiguous,
+            logo_extract=extract_logo_from_image_async,
         )
 
         logo_result = logo_extraction_res.get("logo", {})
@@ -353,7 +348,7 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
                 back_bounding_boxes=back_fields_bboxes,
             ),
             processing=ProcessingMeta(
-                ocr_provider="cloud_vision", extractor_provider="groq"),
+                ocr_provider="cloud_vision", extractor_provider=extractor_used),
         )
 
         field_warnings = judge_contact_fields(draft, llm_fields.get("warnings"))
