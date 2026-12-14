@@ -92,7 +92,12 @@ function AiSummary({ draft }: { draft: DraftContact }) {
         ? "medium"
         : "high";
 
-  const rows: { label: string; Icon: LucideIcon; value: string; level: string }[] = [
+  const rows: {
+    label: string;
+    Icon: LucideIcon;
+    value: string;
+    level: string;
+  }[] = [
     {
       label: "Name",
       Icon: UserRound,
@@ -108,13 +113,19 @@ function AiSummary({ draft }: { draft: DraftContact }) {
     {
       label: "Phone numbers",
       Icon: Phone,
-      value: (draft.phones || []).map((p) => p.raw).filter(Boolean).join(", "),
+      value: (draft.phones || [])
+        .map((p) => p.raw)
+        .filter(Boolean)
+        .join(", "),
       level: worst(draft.phones || []),
     },
     {
       label: "Emails",
       Icon: Mail,
-      value: (draft.emails || []).map((e) => e.value).filter(Boolean).join(", "),
+      value: (draft.emails || [])
+        .map((e) => e.value)
+        .filter(Boolean)
+        .join(", "),
       level: worst(draft.emails || []),
     },
   ];
@@ -142,12 +153,16 @@ function AiSummary({ draft }: { draft: DraftContact }) {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.3, delay: 0.08 * (i + 1) }}
           >
-            <span className={`icon-tile ${value ? "tone-primary" : "tone-muted"}`}>
+            <span
+              className={`icon-tile ${value ? "tone-primary" : "tone-muted"}`}
+            >
               <Icon />
             </span>
             <div>
               <dt>{label}</dt>
-              <dd className={value ? "" : "empty-value"}>{value || "Not found on the card"}</dd>
+              <dd className={value ? "" : "empty-value"}>
+                {value || "Not found on the card"}
+              </dd>
             </div>
             {value && (
               <span
@@ -161,7 +176,8 @@ function AiSummary({ draft }: { draft: DraftContact }) {
         ))}
       </dl>
       <p className="ai-note">
-        Read by AI from your card photo. Check and correct the fields below before saving.
+        Read by AI from your card photo. Check and correct the fields below
+        before saving.
       </p>
     </motion.section>
   );
@@ -184,7 +200,9 @@ export default function Editor({ review = false }: { review?: boolean }) {
   const [addingField, setAddingField] = useState(false);
   const [newFieldKey, setNewFieldKey] = useState("");
   const [serverWarnings, setServerWarnings] = useState<Warning[]>([]);
-  const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(() => new Set());
+  const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const {
     data,
@@ -205,7 +223,12 @@ export default function Editor({ review = false }: { review?: boolean }) {
       }
     } else {
       setServerWarnings([]);
-      setDraft(sanitizeContactFields({ ...data, extra_fields: data.extra_fields || {} }));
+      setDraft(
+        sanitizeContactFields({
+          ...data,
+          extra_fields: data.extra_fields || {},
+        }),
+      );
     }
   }, [data]);
 
@@ -238,9 +261,14 @@ export default function Editor({ review = false }: { review?: boolean }) {
         ? prev
         : prev.filter((sw) => {
             if (w.suggestion?.action === "swap_person_company") {
-              return sw.field !== "person.display_name" && sw.field !== "organization.name";
+              return (
+                sw.field !== "person.display_name" &&
+                sw.field !== "organization.name"
+              );
             }
-            return sw.field !== w.field && sw.field !== w.suggestion?.target_field;
+            return (
+              sw.field !== w.field && sw.field !== w.suggestion?.target_field
+            );
           }),
     );
     if (error) setError("");
@@ -286,7 +314,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
         setDuplicate(null);
         queryClient.invalidateQueries();
         toast.success("Contact saved");
-        navigate(`/contacts/${savedId}`, { replace: true });
+        navigate(`/`, { replace: true });
       } else if (id) {
         const updated = await updateContact(id, {
           person: payload.person,
@@ -304,19 +332,21 @@ export default function Editor({ review = false }: { review?: boolean }) {
       } else {
         const hasIdentity = Boolean(
           payload.person?.display_name?.trim() ||
-            payload.organization?.name?.trim() ||
-            payload.phones.length ||
-            payload.emails.length ||
-            payload.websites.length,
+          payload.organization?.name?.trim() ||
+          payload.phones.length ||
+          payload.emails.length ||
+          payload.websites.length,
         );
         if (!hasIdentity) {
-          setError("Enter at least a name, company, phone number, email address, or website.");
+          setError(
+            "Enter at least a name, company, phone number, email address, or website.",
+          );
           return;
         }
         const created = await createContact(payload);
         queryClient.invalidateQueries();
         toast.success("Contact saved");
-        navigate(`/contacts/${created.contact_id}`, { replace: true });
+        navigate(`/`, { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save card");
@@ -334,7 +364,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
       setConfirmDeleteOpen(false);
       queryClient.invalidateQueries();
       toast.success("Card deleted");
-      navigate(review ? "/" : "/cards", { replace: true });
+      navigate("/", { replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not delete card");
     } finally {
@@ -367,7 +397,9 @@ export default function Editor({ review = false }: { review?: boolean }) {
         queryClient.invalidateQueries();
       } catch (err) {
         setDraft((prev) => ({ ...prev, is_starred: !nextStarred }));
-        toast.error(err instanceof Error ? err.message : "Could not update star");
+        toast.error(
+          err instanceof Error ? err.message : "Could not update star",
+        );
       }
     }
   }
@@ -399,17 +431,28 @@ export default function Editor({ review = false }: { review?: boolean }) {
   };
 
   const setOrg = (key: "name" | "job_title" | "department", value: string) => {
-    setDraft((d) => ({ ...d, organization: { ...d.organization, [key]: value || null } }));
+    setDraft((d) => ({
+      ...d,
+      organization: { ...d.organization, [key]: value || null },
+    }));
     clearServerWarnings(`organization.${key}`);
   };
 
-  const photo = back ? draft.source?.back_image_url : draft.source?.front_image_url;
+  const photo = back
+    ? draft.source?.back_image_url
+    : draft.source?.front_image_url;
   const { errorsByField } = validateContactFields(draft);
   const warningsByField = groupWarningsByField(
-    mergeFieldWarnings(serverWarnings, judgeContactFields(draft), dismissedWarnings),
+    mergeFieldWarnings(
+      serverWarnings,
+      judgeContactFields(draft),
+      dismissedWarnings,
+    ),
   );
   const bannerWarnings = serverWarnings.filter((w) =>
-    ["OCR_UNAVAILABLE", "LOGO_PROVIDER", "VISUAL_VALIDATION_DEGRADED"].includes(w.code),
+    ["OCR_UNAVAILABLE", "LOGO_PROVIDER", "VISUAL_VALIDATION_DEGRADED"].includes(
+      w.code,
+    ),
   );
 
   return (
@@ -425,7 +468,13 @@ export default function Editor({ review = false }: { review?: boolean }) {
           >
             <ArrowLeft />
           </Button>
-          <h1>{review ? "Review Card" : id ? "Contact Details" : "Add Business Card"}</h1>
+          <h1>
+            {review
+              ? "Review Card"
+              : id
+                ? "Contact Details"
+                : "Add Business Card"}
+          </h1>
         </div>
         <Button
           type="button"
@@ -443,15 +492,27 @@ export default function Editor({ review = false }: { review?: boolean }) {
         <div className="spinner" />
       ) : loadError ? (
         <p role="alert" className="error-notice">
-          {loadError instanceof Error ? loadError.message : "Could not load record"}
+          {loadError instanceof Error
+            ? loadError.message
+            : "Could not load record"}
         </p>
       ) : (
         <>
           {(job?.status === "failed" || job?.error) && (
             <div className="error-notice">
-              <p>{job.warnings?.[0]?.message || job.error || "Scan processing failed."}</p>
+              <p>
+                {job.warnings?.[0]?.message ||
+                  job.error ||
+                  "Scan processing failed."}
+              </p>
               <div className="mt-3">
-                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleRetry}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={handleRetry}
+                >
                   <RefreshCw />
                   Retry Scan
                 </Button>
@@ -494,11 +555,18 @@ export default function Editor({ review = false }: { review?: boolean }) {
                   )}
                 </div>
               </div>
-              <a className="review-photo" href={photo} target="_blank" rel="noreferrer">
+              <a
+                className="review-photo"
+                href={photo}
+                target="_blank"
+                rel="noreferrer"
+              >
                 <img
                   className="review-image"
                   src={photo}
-                  alt={back ? "Back of business card" : "Front of business card"}
+                  alt={
+                    back ? "Back of business card" : "Front of business card"
+                  }
                 />
               </a>
             </>
@@ -535,7 +603,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                       warningsByField["person.display_name"],
                     )}
                   />
-                  {review && <p className="confidence">{draft.person?.level} confidence</p>}
+                  {review && (
+                    <p className="confidence">
+                      {draft.person?.level} confidence
+                    </p>
+                  )}
                   <FieldFeedback
                     error={errorsByField["person.display_name"]}
                     warnings={warningsByField["person.display_name"]}
@@ -629,7 +701,13 @@ export default function Editor({ review = false }: { review?: boolean }) {
                           setDraft((d) => ({
                             ...d,
                             phones: d.phones.map((item, j) =>
-                              j === i ? { ...item, raw: e.target.value, normalized: null } : item,
+                              j === i
+                                ? {
+                                    ...item,
+                                    raw: e.target.value,
+                                    normalized: null,
+                                  }
+                                : item,
                             ),
                           }))
                         }
@@ -677,7 +755,10 @@ export default function Editor({ review = false }: { review?: boolean }) {
                   onClick={() =>
                     setDraft((d) => ({
                       ...d,
-                      emails: [...(d.emails || []), { ...META, value: "", label: "work" }],
+                      emails: [
+                        ...(d.emails || []),
+                        { ...META, value: "", label: "work" },
+                      ],
                     }))
                   }
                 >
@@ -702,14 +783,19 @@ export default function Editor({ review = false }: { review?: boolean }) {
                           setDraft((d) => ({
                             ...d,
                             emails: d.emails.map((item, j) =>
-                              j === i ? { ...item, value: e.target.value } : item,
+                              j === i
+                                ? { ...item, value: e.target.value }
+                                : item,
                             ),
                           }))
                         }
                       />
                       {emailItem.value && (
                         <Button asChild variant="ghost" size="icon">
-                          <a href={`mailto:${emailItem.value}`} aria-label="Email contact">
+                          <a
+                            href={`mailto:${emailItem.value}`}
+                            aria-label="Email contact"
+                          >
                             <Mail />
                           </a>
                         </Button>
@@ -750,7 +836,10 @@ export default function Editor({ review = false }: { review?: boolean }) {
                   onClick={() =>
                     setDraft((d) => ({
                       ...d,
-                      websites: [...(d.websites || []), { ...META, raw: "", normalized: null }],
+                      websites: [
+                        ...(d.websites || []),
+                        { ...META, raw: "", normalized: null },
+                      ],
                     }))
                   }
                 >
@@ -774,7 +863,13 @@ export default function Editor({ review = false }: { review?: boolean }) {
                           setDraft((d) => ({
                             ...d,
                             websites: d.websites.map((item, j) =>
-                              j === i ? { ...item, raw: e.target.value, normalized: null } : item,
+                              j === i
+                                ? {
+                                    ...item,
+                                    raw: e.target.value,
+                                    normalized: null,
+                                  }
+                                : item,
                             ),
                           }))
                         }
@@ -782,7 +877,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                       {w.raw && (
                         <Button asChild variant="ghost" size="icon">
                           <a
-                            href={/^https?:\/\//i.test(w.raw) ? w.raw : `https://${w.raw}`}
+                            href={
+                              /^https?:\/\//i.test(w.raw)
+                                ? w.raw
+                                : `https://${w.raw}`
+                            }
                             target="_blank"
                             rel="noreferrer"
                             aria-label="Open website"
@@ -863,7 +962,12 @@ export default function Editor({ review = false }: { review?: boolean }) {
                           setDraft((d) => ({
                             ...d,
                             addresses: d.addresses.map((item, j) =>
-                              j === i ? { ...item, display_lines: e.target.value.split("\n") } : item,
+                              j === i
+                                ? {
+                                    ...item,
+                                    display_lines: e.target.value.split("\n"),
+                                  }
+                                : item,
                             ),
                           }));
                         }}
@@ -923,7 +1027,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                     }}
                     autoFocus
                   />
-                  <Button type="button" size="sm" onClick={handleAddCustomField}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleAddCustomField}
+                  >
                     Add
                   </Button>
                   <Button
@@ -944,7 +1052,9 @@ export default function Editor({ review = false }: { review?: boolean }) {
                 const fieldKey = `extra_fields.${key}`;
                 return (
                   <div className="field" key={key}>
-                    <label htmlFor={`extra-${key}`}>{key.replace(/_/g, " ")}</label>
+                    <label htmlFor={`extra-${key}`}>
+                      {key.replace(/_/g, " ")}
+                    </label>
                     <div className="field-row">
                       <Textarea
                         id={`extra-${key}`}
@@ -960,7 +1070,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                             ...d,
                             extra_fields: {
                               ...d.extra_fields,
-                              [key]: { ...item, value: e.target.value, source: "user" },
+                              [key]: {
+                                ...item,
+                                value: e.target.value,
+                                source: "user",
+                              },
                             },
                           }));
                         }}
@@ -1043,7 +1157,10 @@ export default function Editor({ review = false }: { review?: boolean }) {
         </>
       )}
 
-      <Dialog open={confirmDeleteOpen} onOpenChange={(open) => !busy && setConfirmDeleteOpen(open)}>
+      <Dialog
+        open={confirmDeleteOpen}
+        onOpenChange={(open) => !busy && setConfirmDeleteOpen(open)}
+      >
         <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Delete business card?</DialogTitle>
@@ -1061,14 +1178,22 @@ export default function Editor({ review = false }: { review?: boolean }) {
             >
               Cancel
             </Button>
-            <Button type="button" variant="destructive" disabled={busy} onClick={confirmDelete}>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={confirmDelete}
+            >
               {busy ? "Deleting…" : "Delete Card"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(duplicate)} onOpenChange={(open) => !open && !busy && setDuplicate(null)}>
+      <Dialog
+        open={Boolean(duplicate)}
+        onOpenChange={(open) => !open && !busy && setDuplicate(null)}
+      >
         <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Contact already exists</DialogTitle>
@@ -1080,7 +1205,12 @@ export default function Editor({ review = false }: { review?: boolean }) {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => setDuplicate(null)}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setDuplicate(null)}
+            >
               Cancel
             </Button>
             <Button
@@ -1091,7 +1221,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
             >
               Save New
             </Button>
-            <Button type="button" disabled={busy} onClick={() => void save("update_existing")}>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void save("update_existing")}
+            >
               Update Existing
             </Button>
           </DialogFooter>

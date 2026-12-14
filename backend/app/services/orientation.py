@@ -34,10 +34,14 @@ def detect_text_orientation_from_vertices(fields_bboxes: List[dict]) -> int:
         if len(vertices) >= 2:
             v0, v1 = vertices[0], vertices[1]
             # Handle both tuple/list (x, y) and dict {"x": ..., "y": ...}
-            x0 = v0[0] if isinstance(v0, (list, tuple)) else getattr(v0, "x", v0.get("x", 0))
-            y0 = v0[1] if isinstance(v0, (list, tuple)) else getattr(v0, "y", v0.get("y", 0))
-            x1 = v1[0] if isinstance(v1, (list, tuple)) else getattr(v1, "x", v1.get("x", 0))
-            y1 = v1[1] if isinstance(v1, (list, tuple)) else getattr(v1, "y", v1.get("y", 0))
+            x0 = v0[0] if isinstance(v0, (list, tuple)) else getattr(
+                v0, "x", v0.get("x", 0))
+            y0 = v0[1] if isinstance(v0, (list, tuple)) else getattr(
+                v0, "y", v0.get("y", 0))
+            x1 = v1[0] if isinstance(v1, (list, tuple)) else getattr(
+                v1, "x", v1.get("x", 0))
+            y1 = v1[1] if isinstance(v1, (list, tuple)) else getattr(
+                v1, "y", v1.get("y", 0))
 
             dx = x1 - x0
             dy = y1 - y0
@@ -93,7 +97,8 @@ def rotate_image_to_upright(image_bytes: bytes, orientation_angle: int) -> Tuple
             else:
                 rotated.save(out, format=format_to_use)
 
-            logger.info("🔄 Auto-rotated image by orientation %d° to make it 0° upright", orientation_angle)
+            logger.info(
+                "🔄 Auto-rotated image by orientation %d° to make it 0° upright", orientation_angle)
             return out.getvalue(), True
     except Exception as exc:
         logger.warning("Failed to auto-rotate image to upright: %s", exc)
@@ -129,3 +134,24 @@ def rotate_image_degrees_clockwise(image_bytes: bytes, degrees: int) -> bytes:
     except Exception as exc:
         logger.error("Failed to rotate image clockwise: %s", exc)
         return image_bytes
+
+
+def rotate_bboxes_to_upright(fields_bboxes: List[dict], angle: int, width: int, height: int) -> List[dict]:
+    """Map vertices from the original image into the upright image.
+    Mirrors rotate_image_to_upright: 90 -> ROTATE_90 (CCW), 270 -> ROTATE_270 (CW).
+    width/height are the ORIGINAL image dimensions."""
+    def tx(x, y):
+        if angle == 90:
+            return (y, width - x)
+        if angle == 180:
+            return (width - x, height - y)
+        if angle == 270:
+            return (height - y, x)
+        return (x, y)
+
+    out = []
+    for item in fields_bboxes:
+        item = dict(item)
+        item["vertices"] = [tx(x, y) for x, y in item.get("vertices", [])]
+        out.append(item)
+    return out

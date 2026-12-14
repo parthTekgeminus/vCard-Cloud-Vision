@@ -68,10 +68,7 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
 
         request = vision.AnnotateImageRequest(
             image=image,
-            features=[
-                vision.Feature(type_=vision.Feature.Type.DOCUMENT_TEXT_DETECTION),
-                vision.Feature(type_=vision.Feature.Type.LOGO_DETECTION),
-            ],
+            features=[vision.Feature(type_=vision.Feature.Type.DOCUMENT_TEXT_DETECTION)],
             image_context=image_context,
         )
         with track_ai_call(
