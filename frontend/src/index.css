@@ -299,7 +299,7 @@
   background: color-mix(in oklab, var(--card) 90%, transparent);
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--border);
-  height: calc(76px + env(safe-area-inset-bottom));
+  height: calc(80px + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   box-shadow: 0 -8px 24px -18px oklch(0.2 0.03 265 / 0.3);
   display: flex;
@@ -309,7 +309,7 @@
 .nav-inner {
   width: min(800px, 100%);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 82px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 88px minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
 }
 .nav-link {
@@ -318,7 +318,8 @@
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  padding: 10px 2px;
+  min-height: 48px;
+  padding: 10px 6px;
   color: var(--muted-foreground);
   font-size: 11px;
   font-weight: 650;
@@ -665,8 +666,17 @@
 .row-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
   flex-shrink: 0;
+}
+.row-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 40px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
 }
 
 .avatar {
@@ -728,15 +738,22 @@
   padding-left: 41px;
   height: 46px;
   border-radius: 12px;
-  padding-right: 42px;
+  padding-right: 46px;
   box-shadow: var(--shadow);
+}
+.search input::-webkit-search-cancel-button,
+.search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 .search-clear {
   position: absolute;
-  right: 8px;
-  top: 8px;
-  width: 30px;
-  height: 30px;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -796,8 +813,8 @@
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 22px;
+  gap: 12px;
+  margin-top: 24px;
   flex-wrap: wrap;
 }
 
@@ -939,15 +956,15 @@
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 20px;
+  gap: 12px;
+  margin-top: 22px;
 }
 .hero-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 18px;
+  gap: 10px;
+  min-height: 46px;
+  padding: 10px 22px;
   border-radius: 11px;
   border: 1px solid transparent;
   background: var(--card);
@@ -1064,8 +1081,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  margin-top: 24px;
+  gap: 16px;
+  margin-top: 28px;
   flex-wrap: wrap;
 }
 
@@ -1090,9 +1107,11 @@
 }
 .capture-actions {
   display: flex;
-  gap: 12px;
+  gap: 14px;
   justify-content: center;
   flex-wrap: wrap;
+  width: 100%;
+  margin-top: 8px;
 }
 .capture-zone video {
   max-height: 480px;
@@ -1104,7 +1123,7 @@
 .photo-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
   margin: 22px 0;
 }
 .photo {
@@ -1119,12 +1138,19 @@
 }
 .photo > button {
   position: absolute;
-  right: 8px;
-  top: 8px;
+  right: 10px;
+  top: 10px;
+  width: 38px;
+  height: 38px;
   background: var(--card);
+  box-shadow: var(--shadow);
+}
+.photo .toolbar {
+  margin: 10px 0 0;
+  gap: 10px;
 }
 .photo p {
-  margin-top: 8px;
+  margin-top: 0;
   font-size: 12px;
   color: var(--muted-foreground);
 }
@@ -1158,8 +1184,8 @@
 .field-row {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 14px;
   min-width: 0;
 }
 .field-row > input,
@@ -1169,28 +1195,28 @@
 }
 .field-row > button,
 .field-row > a {
-  margin-top: 4px;
+  margin-top: 2px;
   flex-shrink: 0;
 }
 .editor-actions {
   display: flex;
-  gap: 10px;
-  margin-top: 24px;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 28px;
   justify-content: flex-end;
   align-items: center;
 }
 .editor-actions > button {
-  min-height: 44px;
-  flex: none;
+  min-height: 46px;
+  flex: 0 0 auto;
 }
 .editor-actions > button[type="submit"] {
   margin-left: auto;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: 170px;
   white-space: normal;
   height: auto;
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding: 12px 24px;
 }
 .review-photo {
   display: block;
@@ -1549,8 +1575,12 @@
   transform: translateX(3px);
 }
 .auth-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   text-align: center;
-  margin-top: 16px;
+  margin-top: 20px;
   font-size: 12px;
   color: var(--muted-foreground);
 }
@@ -1814,9 +1844,9 @@ a.text-primary {
     font-size: 13px;
   }
   .hero-btn {
-    flex: 1;
+    flex: 1 1 140px;
     justify-content: center;
-    padding: 0 12px;
+    padding: 10px 16px;
   }
   .stat-grid {
     gap: 9px;
@@ -1853,12 +1883,19 @@ a.text-primary {
   .contact-card {
     flex-wrap: nowrap;
   }
+  .row-actions {
+    gap: 6px;
+  }
   .row-actions button {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
+  }
+  .thumb {
+    width: 60px;
+    height: 39px;
   }
   .nav-inner {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 65px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 76px minmax(0, 1fr) minmax(0, 1fr);
   }
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1866,18 +1903,19 @@ a.text-primary {
   }
   .photo-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 12px;
   }
   .capture-zone {
     padding: 24px 16px;
     min-height: 260px;
   }
   .capture-actions {
-    gap: 10px;
+    gap: 12px;
     width: 100%;
   }
   .capture-actions > button {
-    min-height: 44px;
+    min-height: 46px;
+    flex: 1 1 135px;
   }
   .review-image {
     height: 220px;
@@ -1930,7 +1968,7 @@ a.text-primary {
   .account-item > button:not([aria-label="Delete account"]) {
     grid-column: 2;
     justify-self: start;
-    margin-top: 4px;
+    margin-top: 6px;
   }
   .account-item > button[aria-label="Delete account"] {
     grid-column: 2;
@@ -1941,10 +1979,12 @@ a.text-primary {
     margin-top: 16px;
   }
   .editor-actions {
-    flex-wrap: wrap;
+    gap: 12px;
   }
-  .editor-actions > * {
-    flex: 1;
+  .editor-actions > button[type="submit"] {
+    flex: 1 1 160px;
+    margin-left: 0;
+    min-width: 0;
   }
   .dialog {
     padding: 22px 18px;
@@ -2028,8 +2068,8 @@ dialog.cam::backdrop {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 18px;
-  padding: calc(env(safe-area-inset-top, 0px) + 70px) 16px calc(env(safe-area-inset-bottom, 0px) + 122px);
+  gap: 14px;
+  padding: calc(env(safe-area-inset-top, 0px) + 84px) 20px calc(env(safe-area-inset-bottom, 0px) + 138px);
 }
 .cam-frame {
   position: relative;
@@ -2042,7 +2082,7 @@ dialog.cam::backdrop {
     aspect-ratio 0.2s var(--ease-out);
 }
 .cam-frame.portrait {
-  width: min(76dvw, 340px, calc((100dvh - 280px) / 1.75));
+  width: min(76dvw, 340px, calc((100dvh - 310px) / 1.75));
   aspect-ratio: 1 / 1.75;
 }
 .cam-frame i {
@@ -2079,6 +2119,33 @@ dialog.cam::backdrop {
   border-top: 0;
   border-bottom-right-radius: 14px;
 }
+.cam-captured-pill {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.65);
+  border: 1px solid rgb(255 255 255 / 0.25);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+}
+.cam-captured-pill img {
+  width: 30px;
+  height: 20px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+}
+.cam-captured-pill svg {
+  width: 15px;
+  height: 15px;
+  color: oklch(0.75 0.16 155);
+}
 .cam-hint {
   color: #fff;
   font-size: 13px;
@@ -2096,7 +2163,7 @@ dialog.cam::backdrop {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) 20px 14px;
   color: #fff;
 }
 .cam-top > :first-child {
@@ -2106,7 +2173,7 @@ dialog.cam::backdrop {
   justify-self: end;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 .cam-title {
   font-size: 15px;
@@ -2122,11 +2189,12 @@ dialog.cam::backdrop {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: 20px 28px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  gap: 16px;
+  padding: 24px 24px calc(env(safe-area-inset-bottom, 0px) + 28px);
 }
 .cam-btn {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: 50%;
   display: grid;
@@ -2145,6 +2213,24 @@ dialog.cam::backdrop {
 }
 .cam-gallery {
   justify-self: start;
+}
+.cam-skip {
+  justify-self: end;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.28);
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 650;
+  transition:
+    transform 0.12s var(--ease-out),
+    background 0.15s;
+}
+.cam-skip:active {
+  transform: scale(0.94);
 }
 .cam-shutter {
   width: 78px;

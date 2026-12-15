@@ -19,6 +19,7 @@ export default defineConfig({
     basicSsl(),
     VitePWA({
       registerType: "autoUpdate",
+      devOptions: { enabled: true },
       includeAssets: [
         "vcard-logo.svg",
         "Tekgeminus Logo.svg",

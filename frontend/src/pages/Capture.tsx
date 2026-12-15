@@ -331,16 +331,26 @@ export default function Capture() {
       {camera && (
         <CameraCapture
           side={files.length === 0 ? "front" : "back"}
+          frontPreviewUrl={urls[0]}
           onCapture={(file) => {
-            setFiles((prev) => [...prev, file]);
+            const nextCount = files.length + 1;
+            setFiles((prev) => (prev.length >= 2 ? prev : [...prev, file]));
             setError("");
-            setCamera(false);
+            if (nextCount >= 2) {
+              setCamera(false);
+            }
           }}
           onGallery={() => {
             setCamera(false);
             inputRef.current?.click();
           }}
-          onClose={() => setCamera(false)}
+          onSkip={() => setCamera(false)}
+          onClose={() => {
+            setCamera(false);
+            if (files.length === 0) {
+              navigate("/", { replace: true });
+            }
+          }}
           onError={(msg) => {
             setError(msg);
             setCamera(false);
