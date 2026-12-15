@@ -381,7 +381,6 @@ export function Login({ signup = false }: { signup?: boolean }) {
                   <RotateCw />
                   {wait > 0 ? `Resend code in ${wait}s` : "Resend code"}
                 </Button>
-                <br />
                 <Button
                   type="button"
                   variant="link"

@@ -52,7 +52,9 @@ export default function Account() {
       toast.success("Profile updated");
       setMessage("Profile updated successfully.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Unable to save profile");
+      toast.error(
+        err instanceof Error ? err.message : "Unable to save profile",
+      );
     } finally {
       setBusy(false);
     }
@@ -70,7 +72,9 @@ export default function Account() {
       setConfirmDeleteOpen(false);
       navigate("/login", { replace: true });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Unable to delete account");
+      toast.error(
+        err instanceof Error ? err.message : "Unable to delete account",
+      );
     } finally {
       setBusy(false);
     }
@@ -82,13 +86,26 @@ export default function Account() {
         <Rise>
           <section className="profile-hero">
             <div className="profile-band" aria-hidden="true">
+              <div className="flex justify-end items-start">
+                <Button
+                  className="mt-2 bg-transparent text-white hover:bg-transparent"
+                  type="button"
+                  onClick={handleLogout}
+                >
+                  <LogOut />
+                  Sign Out
+                </Button>
+              </div>
               <span className="accent-bars">
                 <span className="bar-blue" />
                 <span className="bar-red" />
               </span>
             </div>
+
             <div className="profile-body">
-              <div className="avatar avatar-xl">{(name || "U").slice(0, 2).toUpperCase()}</div>
+              <div className="avatar avatar-xl">
+                {(name || "U").slice(0, 2).toUpperCase()}
+              </div>
               <div className="profile-id">
                 <h1>{name || "Your Account"}</h1>
                 <p className="muted">Signed in with WhatsApp</p>
@@ -128,6 +145,7 @@ export default function Account() {
                     type="tel"
                     value={displayPhone}
                     readOnly
+                    disabled
                     aria-describedby="profile-phone-note"
                   />
                   <p id="profile-phone-note" className="field-note">
@@ -140,65 +158,43 @@ export default function Account() {
                     {message}
                   </p>
                 )}
-                <Button type="submit" disabled={busy}>
-                  <Save />
-                  {busy ? "Saving…" : "Save Changes"}
-                </Button>
+                <div className="flex justify-between">
+                  <Button 
+                    type="submit" 
+                    className="w-auto mt-1 [] hover:bg-red-600" 
+                    disabled={busy}
+                  >
+                    <Save />
+                    {busy ? "Saving..." : "Save Changes"}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    disabled={busy}
+                    aria-label="Delete account"
+                    className="w-auto mt-1 bg-red-500 hover:bg-red-600"
+                  >
+                    <Trash2 />
+                    {busy ? "Deleting..." : "Delete Account"}
+                  </Button>
+                </div>
               </form>
-            </section>
-          </Rise>
-
-          <Rise>
-            <section className="panel">
-              <div className="account-item">
-                <span className="icon-tile tone-muted">
-                  <LogOut />
-                </span>
-                <div className="account-item-text">
-                  <h3>Sign Out</h3>
-                  <p className="muted">Sign out of your BizScan account</p>
-                </div>
-                <Button type="button" variant="outline" onClick={handleLogout}>
-                  <LogOut />
-                  Sign Out
-                </Button>
-              </div>
-            </section>
-          </Rise>
-
-          <Rise>
-            <section className="panel danger">
-              <div className="account-item">
-                <span className="icon-tile tone-danger">
-                  <TriangleAlert />
-                </span>
-                <div className="account-item-text">
-                  <h3>Delete Account</h3>
-                  <p className="muted">Permanently remove your account and cards</p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setConfirmDeleteOpen(true)}
-                  disabled={busy}
-                  aria-label="Delete account"
-                >
-                  <Trash2 />
-                </Button>
-              </div>
             </section>
           </Rise>
         </div>
       </Stagger>
 
-      <Dialog open={confirmDeleteOpen} onOpenChange={(open) => !busy && setConfirmDeleteOpen(open)}>
+      <Dialog
+        open={confirmDeleteOpen}
+        onOpenChange={(open) => !busy && setConfirmDeleteOpen(open)}
+      >
         <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Delete account?</DialogTitle>
             <DialogDescription>
-              Permanently delete your BizScan account and all your business cards? This cannot be
-              undone.
+              Permanently delete your BizScan account and all your business
+              cards? This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

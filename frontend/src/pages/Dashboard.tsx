@@ -104,31 +104,33 @@ export default function Dashboard() {
           <h3>{title}</h3>
           <p className={`muted ${j.status === "failed" ? "clamp-2" : ""}`}>{subtitle}</p>
         </Link>
-        {j.status === "failed" && (
+        <div className="row-actions">
+          {j.status === "failed" && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              onClick={() => retryJob(j.job_id)}
+              title="Retry scan"
+              aria-label="Retry scan"
+            >
+              <RefreshCw />
+            </Button>
+          )}
           <Button
             type="button"
             size="icon"
             variant="ghost"
-            onClick={() => retryJob(j.job_id)}
-            title="Retry scan"
-            aria-label="Retry scan"
+            onClick={() => setConfirmDeleteJobId(j.job_id)}
+            title="Delete scan"
+            aria-label="Delete scan"
           >
-            <RefreshCw />
+            <Trash2 />
           </Button>
-        )}
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          onClick={() => setConfirmDeleteJobId(j.job_id)}
-          title="Delete scan"
-          aria-label="Delete scan"
-        >
-          <Trash2 />
-        </Button>
-        <Link to={`/review/${j.job_id}`} aria-label="Review card">
-          <ChevronRight className="size-4" />
-        </Link>
+          <Link className="row-chevron" to={`/review/${j.job_id}`} aria-label="Review card">
+            <ChevronRight className="size-4" />
+          </Link>
+        </div>
       </article>
     );
   }

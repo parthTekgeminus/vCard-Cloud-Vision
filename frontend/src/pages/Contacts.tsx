@@ -22,7 +22,11 @@ import type { Contact } from "@/types";
 
 const PAGE_SIZE = 30;
 
-export default function Contacts({ filter = "all" }: { filter?: "all" | "starred" }) {
+export default function Contacts({
+  filter = "all",
+}: {
+  filter?: "all" | "starred";
+}) {
   const starred = filter === "starred";
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -80,13 +84,17 @@ export default function Contacts({ filter = "all" }: { filter?: "all" | "starred
       <FadeIn>
         <div className="page-heading">
           <div className="heading-lead">
-            <span className={`icon-tile lg ${starred ? "tone-warning" : "tone-primary"}`}>
+            <span
+              className={`icon-tile lg ${starred ? "tone-warning" : "tone-primary"}`}
+            >
               <Lead />
             </span>
             <div>
               <h1>{starred ? "Starred" : "My Cards"}</h1>
               <p className="muted">
-                {starred ? "Your most important connections" : "Your saved business contacts"}
+                {starred
+                  ? "Your most important connections"
+                  : "Your saved business contacts"}
               </p>
             </div>
           </div>
@@ -104,7 +112,7 @@ export default function Contacts({ filter = "all" }: { filter?: "all" | "starred
             <input
               type="search"
               aria-label="Search contacts"
-              placeholder="Search name or company…"
+              placeholder="Search name or company"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
@@ -127,7 +135,13 @@ export default function Contacts({ filter = "all" }: { filter?: "all" | "starred
             <p className="count-badge">
               {total} {total === 1 ? "contact" : "contacts"}
             </p>
-            <Button type="button" variant="outline" size="sm" disabled={!total} onClick={exportAll}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!total}
+              onClick={exportAll}
+            >
               <Download />
               Export
             </Button>
@@ -136,7 +150,11 @@ export default function Contacts({ filter = "all" }: { filter?: "all" | "starred
       </FadeIn>
 
       {isPending ? (
-        <div className="contact-grid" aria-busy="true" aria-label="Loading contacts">
+        <div
+          className="contact-grid"
+          aria-busy="true"
+          aria-label="Loading contacts"
+        >
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <div className="row skeleton-row" key={i}>
               <span className="skeleton avatar" />
@@ -167,7 +185,9 @@ export default function Contacts({ filter = "all" }: { filter?: "all" | "starred
       ) : (
         <FadeIn>
           <div className="empty tall">
-            <span className={`icon-tile lg ${starred ? "tone-warning" : "tone-primary"}`}>
+            <span
+              className={`icon-tile lg ${starred ? "tone-warning" : "tone-primary"}`}
+            >
               <Lead />
             </span>
             <h3>
