@@ -19,7 +19,11 @@ from app.services.parsers import run_deterministic_parsers
 from app.services.contact_dedup import merge_and_deduplicate_contact_fields
 from app.services.field_judge import judge_contact_fields
 from app.services.gemini_extractor import extract_with_fallback
-from app.services.validation import validate_is_card, validate_card_image_async
+from app.services.validation import (
+    validate_is_card, 
+    validate_card_image_async,
+    validate_card_text_with_groq,
+)
 from app.services.storage_service import get_card_image_bytes, upload_card_image
 from app.services.orientation import detect_text_orientation_from_vertices, rotate_image_to_upright, rotate_bboxes_to_upright
 from app.schemas.contact import DraftContact, Source, ProcessingMeta
@@ -286,6 +290,10 @@ async def process_business_card(ctx: inngest.Context, step: inngest.Step) -> dic
         card_detected=True,
         card_detector_active=False,
     )
+    if card_check["is_card"] and any(v.get("degraded") for v in val_results):
+        card_check = await asyncio.to_thread(
+            validate_card_text_with_groq, combined_text, deterministic
+        )
     if not card_check["is_card"]:
         logger.warning("Job %s failed card validation: %s",
                        job_id, card_check["reason"])

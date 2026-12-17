@@ -140,7 +140,35 @@ systemctl daemon-reload
 systemctl enable --now pod-bizscan-pod.service
 ```
 
-## 6. Verify Health & Endpoints
+## 6. To check live logs in a Podman container,run 
+```bash
+podman logs -f <container_name_or_id>.
+```
+**The -f (or --follow) flag streams new log output in real time as it is generated.**
+
+Useful Variations
+
+- Show only recent lines before streaming:
+```bash
+podman logs -f --tail 50 <container_name_or_id>
+```
+
+- Include timestamps:
+```bash
+podman logs -f -t <container_name_or_id>
+```
+
+- Stream logs from a specific time window (e.g., last 10 minutes):
+```bash
+podman logs -f --since 10m <container_name_or_id>
+```
+
+- Stream logs for all containers in a pod:
+```bash
+podman pod logs -f <pod_name_or_id>
+```
+
+## 7. Verify Health & Endpoints
 ```bash
 podman pod ps
 podman ps --pod
