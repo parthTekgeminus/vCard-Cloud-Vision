@@ -18,7 +18,12 @@ from app.services.field_judge import judge_contact_fields
 from app.services.inngest_reconciler import IN_FLIGHT_STATUSES, reconcile_user_in_flight_jobs
 from app.core.context import set_usage_context
 from app.services.extraction import extract_ambiguous_fields
-from app.services.validation import validate_is_card, validate_card_image, validate_card_image_async
+from app.services.validation import (
+    validate_is_card, 
+    validate_card_image, 
+    validate_card_image_async,
+    validate_card_text_with_groq,
+)
 from app.repositories import job_repo, contact_repo
 from app.services.vision_ocr import extract_text_from_image
 from app.services.logo_extractor import extract_logo_base64
@@ -228,6 +233,10 @@ async def process_job(user_id: str, job_dict: dict, images: list[bytes], determi
             card_detected=True,
             card_detector_active=False,
         )
+        if card_check["is_card"] and any(v.get("degraded") for v in val_results):
+            card_check = await asyncio.to_thread(
+                validate_card_text_with_groq, combined_text, deterministic
+            )
         if not card_check["is_card"]:
             timer.step_fail(f"reason={card_check['reason']}")
             await job_repo.update_job_status(user_id, job_id, "failed", {"error": "not_a_card", "warnings": [{"code": "NOT_A_CARD", "field": "image", "message": card_check["reason"]}]})

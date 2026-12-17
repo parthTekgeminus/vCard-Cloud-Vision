@@ -11,7 +11,7 @@
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-v4-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![PWA Ready](https://img.shields.io/badge/PWA-Offline_First-5A0FC8?style=flat-square&logo=pwa&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps)
 
-**BizScan** is an enterprise-ready, AI-driven business card scanning, text extraction, contact management, and digital networking platform. It transforms physical business cards into clean, validated, searchable digital contacts using a hybrid extraction pipeline combining **Google Cloud Vision OCR**, **Groq / LLM entity parsing**, **Google Gemini multimodal vision**, and **OpenCV** image processing.
+**BizScan** is an AI-driven business card scanning, text extraction, and contact management platform. It turns physical business cards into clean, validated, searchable digital contacts using a hybrid pipeline: **Google Cloud Vision OCR** for text and geometry, deterministic parsers for phones/emails/URLs, an **LLM extractor** (Groq by default, or Google Gemini multimodal with automatic Groq fallback), and **OpenCV** for image processing and logo cropping.
 
 ---
 
@@ -19,6 +19,7 @@
 
 - [Key Features](#key-features)
 - [System Architecture & Processing Pipeline](#system-architecture--processing-pipeline)
+- [Extractor Modes](#extractor-modes)
 - [Technology Stack](#technology-stack)
 - [Project Directory Structure](#project-directory-structure)
 - [Prerequisites](#prerequisites)
@@ -27,46 +28,50 @@
   - [1. Backend Setup](#1-backend-setup)
   - [2. Frontend Setup](#2-frontend-setup)
   - [3. Inngest Background Worker](#3-inngest-background-worker)
+- [Testing](#testing)
 - [API Reference](#api-reference)
 - [Offline-First & PWA Capabilities](#offline-first--pwa-capabilities)
 - [Observability & AI Spend Tracking](#observability--ai-spend-tracking)
-- [Deployment Architecture](#deployment-architecture)
+- [Deployment](#deployment)
+- [Security Notes](#security-notes)
 
 ---
 
 ## Key Features
 
-### 📷 CamScanner-Grade Capture
-- **In-App Camera Viewfinder**: High-definition video stream capture with real-time card framing, laser sweep animations, audio shutter feedback, and flash simulation.
-- **Single & Double-Sided Scanning**: Seamlessly snaps front and back sides or ingests batch image uploads (`JPEG`, `PNG`, `HEIC`, `HEIF`).
-- **EXIF & Deskew Preprocessing**: Automatically detects EXIF orientation metadata, deskews tilted cards, and runs blur/contrast quality checks before OCR.
+### 📷 Camera Capture
+- **In-App Camera Viewfinder**: Live video capture with card framing, scan animation, shutter sound, and flash effect.
+- **Single & Double-Sided Scanning**: Capture front and back, or upload images in batch (`JPEG`, `PNG`, `HEIC`, `HEIF`).
+- **Preprocessing**: EXIF orientation correction, deskewing, and blur/contrast quality checks before OCR.
 
-### 🧠 Hybrid OCR & Intelligent Extraction
-- **Google Cloud Vision OCR**: Extracts dense text and geometric bounding box coordinates for exact visual spatial mapping.
-- **Hybrid Parsing Engine**:
-  - **Deterministic Fast-Path**: High-precision regex engines for E.164 phone normalization, RFC-compliant emails, and URL sanitization.
-  - **LLM Entity Extractor (Groq / GPT-OSS)**: Disambiguates complex business card layouts to extract names, job titles, companies, departments, physical addresses, tax IDs (GST/PAN), service offerings, and social profiles (LinkedIn, Twitter/X, Instagram, Facebook, WhatsApp).
-- **Per-Field Confidence Scoring**: Evaluates extraction reliability (`high`, `medium`, `low`) with evidence attribution.
-- **Deduplication Engine**: Flags existing duplicate contacts across phone numbers and email addresses with merge/replace options.
+### 🧠 Hybrid OCR & Extraction
+- **Google Cloud Vision OCR**: Dense text plus bounding boxes, used for layout analysis and highlight overlays.
+- **Deterministic Fast-Path**: Regex/library parsers for E.164 phone numbers, emails, and URLs.
+- **LLM Entity Extraction**: Resolves names, job titles, companies, departments, addresses, tax IDs (GST/PAN), services, and social profiles (LinkedIn, X, Instagram, Facebook, WhatsApp). See [Extractor Modes](#extractor-modes).
+- **OCR Grounding**: LLM output is fuzzy-matched back against the OCR text so hallucinated values are dropped; person vs. company names are disambiguated.
+- **Per-Field Confidence**: Each field is scored `high` / `medium` / `low` with evidence.
+- **Duplicate Detection**: Flags existing contacts that share a phone number or email.
 
-### 🎨 Multimodal Logo Detection & Isolation
-- **Gemini Multimodal Detection**: Uses `gemini-3.5-flash-lite` to identify and isolate the exact visual bounding box of the company logo on the card.
-- **OpenCV Crop & Alpha Transparency**: Automatically crops, pads, and optimizes logos with transparent alpha channels.
-- **Cloud Storage & CDN**: Logos and card crops are stored in private AWS S3 buckets and distributed via CloudFront CDN.
+### 🎨 Logo Detection & Isolation
+- **Gemini Logo Detection**: Uses `gemini-3.5-flash-lite` (configurable) to locate the company logo on the card.
+- **OpenCV Crop**: Crops, pads, and adds transparency to the logo.
+- **Storage**: Logos and card images go to AWS S3 (served via CloudFront); the local filesystem is used in development.
 
-### 🔐 Passwordless WhatsApp OTP Authentication
-- **Secure MSG91 Integration**: Instant WhatsApp OTP delivery with phone identity verification.
-- **Persistent Sessions**: 365-day persistent login with secure, HTTP-only cookies and signed JWT access tokens.
-- **Developer Bypass Modes**: Configurable `DEV_FIXED_OTP` and bypass flags for offline or automated testing environments without consuming SMS/WhatsApp credits.
+### 🔐 Passwordless WhatsApp OTP Login
+- **MSG91 Integration**: OTP delivered over WhatsApp.
+- **Persistent Sessions**: 365-day JWT in an HTTP-only cookie.
+- **Dev/Test Bypass**: `DEV_FIXED_OTP`, `SKIP_WHATSAPP_OTP`, and `DEV_AUTH_BYPASS` for local testing. These are **force-disabled when `ENVIRONMENT=production`**.
 
-### ⚡ Event-Driven Asynchronous Pipeline
-- **Inngest Workflow Engine**: Offloads image processing, OCR, LLM extraction, and S3 uploads to asynchronous background workers with step-level retries and idempotency.
-- **Real-Time Job Polling**: Visual feedback loop transitioning from image upload → processing → review required / auto-approved.
+### ⚡ Asynchronous Pipeline
+- **Inngest Workflows**: Card processing runs as a background function (`process_business_card`) with step-level retries.
+- **Job Polling**: The UI moves from upload → processing → review / auto-approved.
 
-### 📇 Comprehensive Contact Management
-- **Interactive Review & Editing**: Card visualizer with side-by-side photo inspection, bounding box highlight overlays, custom field additions, and live validation.
-- **Export Formats**: One-click vCard (`.vcf`) download for direct import into iOS Contacts, Google Contacts, Outlook, or CRM tools.
-- **Search & Filter**: Search contacts by name, company, email, phone, or tags.
+### 📇 Contact Management
+- **Review & Edit**: Side-by-side card image, bounding-box highlights, custom fields, and live validation.
+- **Starred Contacts**: Pin important contacts.
+- **vCard Export**: `.vcf` files are generated in the browser ([frontend/src/utils/vcard.ts](frontend/src/utils/vcard.ts)) for import into iOS/Google Contacts, Outlook, or a CRM.
+- **Search**: Find contacts by name, company, email, or phone.
+- **Multilingual UI**: `i18next` with browser language detection.
 
 ---
 
@@ -75,40 +80,58 @@
 ```
   ┌────────────────────────────────────────────────────────────────────────┐
   │                           Frontend (PWA)                               │
-  │   React 19 + Vite + TailwindCSS + Workbox Offline Outbox Queue         │
+  │   React 19 + Vite + TailwindCSS + IndexedDB Offline Outbox Queue       │
   └───────────────┬────────────────────────────────────────┬───────────────┘
-                  │ 1. Capture / Upload Photo(s)           │ Real-time Polling
+                  │ 1. Capture / Upload Photo(s)           │ Polling
                   ▼                                        ▼
   ┌────────────────────────────────────────┐     ┌─────────────────────────┐
-  │       FastAPI Backend (/api/v1)        │     │ /api/v1/card-jobs/{id}  │
+  │       FastAPI Backend (/api)           │     │ /api/v1/card-jobs/{id}  │
   │  - Auth & Cookie Validation            │     └─────────────────────────┘
   │  - Multipart Upload Ingestion          │
   │  - Enqueue Inngest Background Job      │
   └───────────────┬────────────────────────┘
-                  │ 2. Trigger Event: "card/process.requested"
+                  │ 2. Inngest event → process_business_card
                   ▼
   ┌────────────────────────────────────────────────────────────────────────┐
-  │                 Inngest Asynchronous Pipeline Steps                    │
+  │                 Inngest Asynchronous Pipeline                          │
   │                                                                        │
-  │  [Step 1: Preprocess] -> EXIF Orientation, Blur & Contrast Check       │
-  │  [Step 2: Storage]    -> Save card images to AWS S3                    │
-  │  [Step 3: OCR]        -> Google Cloud Vision Text & Bounding Boxes     │
-  │  [Step 4: Logo Crop]  -> Gemini Visual Logo Detection + OpenCV Crop    │
-  │  [Step 5: Extract]    -> Deterministic Regex + Groq LLM Parsing        │
-  │  [Step 6: Deduplicate]-> Phone & Email Conflict Check                  │
-  │  [Step 7: Persist]    -> Save Card Job & Auto-create Draft Contact     │
+  │  [Preprocess]   -> EXIF orientation, deskew, blur & contrast check     │
+  │  [Storage]      -> Save card images (S3 / local)                       │
+  │  [OCR]          -> Google Cloud Vision text + bounding boxes           │
+  │  [Deterministic]-> Phone / email / URL parsers + layout hints          │
+  │  [Extract+Logo] -> Run in parallel:                                    │
+  │                      • LLM fields (Gemini or Groq, see modes)          │
+  │                      • Logo detection + OpenCV crop                    │
+  │  [Ground]       -> Validate LLM output against OCR text                │
+  │  [Deduplicate]  -> Phone & email conflict check                        │
+  │  [Persist]      -> Save card job & draft contact                       │
   └───────────────┬────────────────────────────────────────────────────────┘
                   │ 3. Read/Write Data & Audit Logs
                   ▼
   ┌────────────────────────────────────────────────────────────────────────┐
-  │                   MongoDB Atlas Database Cluster                       │
+  │                   MongoDB Atlas                                        │
   │   - users          (Accounts & profiles)                               │
   │   - contacts       (Extracted and verified business contacts)          │
   │   - card_jobs      (Job statuses, OCR bounding boxes, extraction JSON) │
   │   - ai_usage       (Token usage, latencies, model costs per request)   │
   │   - otp_challenges (Active & expired verification challenges)          │
+  │                                                                        │
+  │   Deleted accounts are archived to a separate "deleted" database.      │
   └────────────────────────────────────────────────────────────────────────┘
 ```
+
+---
+
+## Extractor Modes
+
+Field extraction is selected by `EXTRACTOR_MODE` ([backend/app/services/gemini_extractor.py](backend/app/services/gemini_extractor.py)):
+
+| Mode | Behaviour |
+|---|---|
+| `groq` *(default)* | OCR text → Groq LLM (`GROQ_MODEL_ID`) for fields, while Gemini logo detection runs in parallel. |
+| `gemini` | Card images + OCR layout → Gemini multimodal (`GEMINI_EXTRACT_MODEL`, falls back to `GEMINI_LOGO_MODEL`) returns fields and logo in one call. **If Gemini fails or times out, the pipeline falls back to `groq` mode automatically.** |
+
+The job records which extractor produced the result.
 
 ---
 
@@ -117,26 +140,30 @@
 ### Frontend
 - **Framework**: [React 19](https://react.dev/) with [Vite 8](https://vitejs.dev/) & [TypeScript](https://www.typescriptlang.org/)
 - **Routing**: [React Router v7](https://reactrouter.com/)
-- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/) & Vanilla CSS custom design tokens
+- **Data Fetching**: [TanStack Query](https://tanstack.com/query)
+- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/), Radix UI primitives, custom design tokens
 - **Animations**: [Framer Motion](https://www.framer.com/motion/)
-- **PWA & Offline**: `vite-plugin-pwa`, Workbox, and IndexedDB local outbox queue
-- **Icons**: FontAwesome 7 & Lucide Icons
+- **Charts**: [Recharts](https://recharts.org/) (AI usage dashboard)
+- **i18n**: `i18next` + `react-i18next`
+- **PWA & Offline**: `vite-plugin-pwa`, Workbox, IndexedDB outbox queue
+- **Validation**: `libphonenumber-js`, `validator`
+- **Icons**: FontAwesome 7 & Lucide
 
 ### Backend
-- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) (Python 3.10+) with [Uvicorn](https://www.uvicorn.org/)
+- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) with [Uvicorn](https://www.uvicorn.org/)
 - **Validation**: [Pydantic v2](https://docs.pydantic.dev/latest/)
-- **Database Driver**: [Motor](https://motor.readthedocs.io/) (Async MongoDB driver)
+- **Database Driver**: [Motor](https://motor.readthedocs.io/) (async MongoDB)
 - **Background Jobs**: [Inngest Python SDK](https://www.inngest.com/docs/sdk/python)
 - **Computer Vision**: [OpenCV](https://opencv.org/) (`opencv-python-headless`), [Pillow](https://python-pillow.org/)
-- **Phone Validation**: Google's `phonenumbers` library
-- **Security & Tokens**: `PyJWT`, `passlib[bcrypt]`, HTTP-only SameSite cookies
+- **Phone Validation**: Google's `phonenumbers`
+- **Security**: `PyJWT`, `passlib[bcrypt]`, HTTP-only cookies
 
 ### AI & Cloud Services
 - **OCR**: [Google Cloud Vision API](https://cloud.google.com/vision)
-- **Logo Detection**: [Google Gemini 3.5 Flash Lite](https://ai.google.dev/) (`google-genai` SDK)
-- **LLM Extraction**: [Groq](https://groq.com/) (`openai/gpt-oss-120b` or custom models)
+- **Logo Detection / Multimodal Extraction**: [Google Gemini](https://ai.google.dev/) (`google-genai` SDK)
+- **LLM Extraction**: [Groq](https://groq.com/) (`openai/gpt-oss-120b` by default)
 - **Storage & CDN**: AWS S3 & CloudFront
-- **Messaging / OTP**: [MSG91 WhatsApp API](https://msg91.com/)
+- **OTP Messaging**: [MSG91 WhatsApp API](https://msg91.com/)
 
 ---
 
@@ -147,69 +174,82 @@ vCard-Cloud-Vision/
 ├── backend/
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── dependencies.py      # Auth dependency, JWT extraction, dev bypass
+│   │   │   ├── dependencies.py       # Auth dependency, JWT extraction, dev bypass
 │   │   │   └── routes/
-│   │   │       ├── ai_usage.py      # AI token & cost analytics endpoints
-│   │   │       ├── auth.py          # WhatsApp OTP request, verify, profile endpoints
-│   │   │       ├── contacts.py      # Contact CRUD, vCard export, search, stats
-│   │   │       └── jobs.py          # Card upload, status polling, rerun endpoints
+│   │   │       ├── ai_usage.py       # AI token & cost analytics (admin only)
+│   │   │       ├── auth.py           # OTP send/verify, profile, logout, delete account
+│   │   │       ├── contacts.py       # Contact CRUD, starred, dashboard stats
+│   │   │       └── jobs.py           # Card upload, batch, validate, retry, approve
 │   │   ├── core/
-│   │   │   ├── config.py            # Pydantic Settings & environment validation
-│   │   │   └── security.py          # JWT signing, verification, and cookie helpers
+│   │   │   ├── config.py             # Settings & environment validation
+│   │   │   ├── context.py            # Per-request/job user attribution (for AI usage)
+│   │   │   └── security.py           # JWT signing/verification, cookie helpers
 │   │   ├── db/
-│   │   │   ├── database.py          # Motor MongoDB connection lifecycle
-│   │   │   └── identity.py          # Mongo _id <-> API ID mapping layer
-│   │   ├── inngest_client.py        # Inngest client initialization
-│   │   ├── inngest_functions.py     # Background card processing orchestration
-│   │   ├── main.py                  # FastAPI application entrypoint & middleware
-│   │   ├── repositories/            # Database query layers (user, contact, job, otp)
-│   │   ├── schemas/                 # Pydantic request/response schemas
+│   │   │   ├── database.py           # Motor connection lifecycle
+│   │   │   └── identity.py           # Mongo _id <-> API ID mapping
+│   │   ├── eval/run_eval.py          # Offline extraction-quality evaluation script
+│   │   ├── inngest_client.py         # Inngest client initialization
+│   │   ├── inngest_functions.py      # process_business_card pipeline
+│   │   ├── main.py                   # FastAPI entrypoint, middleware, routers
+│   │   ├── repositories/             # DB access (user, contact, job, otp, ai_usage, bridge)
+│   │   ├── schemas/                  # Pydantic request/response models
 │   │   └── services/
-│   │       ├── ai_pricing.py        # Cost estimation per model
-│   │       ├── ai_usage.py          # Async buffered AI usage flusher
-│   │       ├── extraction.py        # Groq LLM parsing & JSON extraction
-│   │       ├── gemini_status.py     # Gemini health monitoring
-│   │       ├── logo_extractor.py    # Gemini logo bounding box + OpenCV crop
-│   │       ├── msg91.py             # MSG91 WhatsApp OTP client
-│   │       ├── normalization.py     # Phone, email, address sanitizers
-│   │       ├── orientation.py       # EXIF orientation and deskewing
-│   │       ├── otp_service.py       # OTP generation and challenge verification
-│   │       ├── quality.py           # Image blur & contrast assessment
-│   │       ├── storage_service.py   # S3 & local filesystem storage service
-│   │       ├── validation.py        # Extracted entity validation
-│   │       └── vision_ocr.py        # Google Cloud Vision client
-│   ├── .env.example                 # Comprehensive environment variable template
-│   ├── requirements.txt             # Python backend dependencies
-│   └── tests/                       # Unit and integration test suite
+│   │       ├── ai_pricing.py         # Cost estimation per model
+│   │       ├── ai_usage.py           # Buffered AI usage logger
+│   │       ├── cloud_clock.py        # Clock-skew fix for Vision / S3 auth
+│   │       ├── community_bridge.py   # Token exchange with the Community platform
+│   │       ├── contact_dedup.py      # Duplicate contact detection
+│   │       ├── extraction.py         # Groq LLM extraction + OCR grounding
+│   │       ├── field_judge.py        # Field-level confidence scoring
+│   │       ├── gemini_extractor.py   # Gemini multimodal extractor + Groq fallback
+│   │       ├── gemini_status.py      # Gemini health monitoring
+│   │       ├── inngest_reconciler.py # Recovers jobs stuck in Inngest
+│   │       ├── job_queue.py          # Job queue status helpers
+│   │       ├── layout.py             # OCR layout / region analysis
+│   │       ├── logo_extractor.py     # Gemini logo bbox + OpenCV crop
+│   │       ├── msg91.py              # MSG91 WhatsApp OTP client
+│   │       ├── normalization.py      # Phone, email, address sanitizers
+│   │       ├── orientation.py        # EXIF orientation & deskew
+│   │       ├── otp_service.py        # OTP generation & verification
+│   │       ├── parsers.py            # Deterministic regex parsers
+│   │       ├── quality.py            # Blur & contrast checks
+│   │       ├── storage_service.py    # S3 & local filesystem storage
+│   │       ├── validation.py         # Extracted entity validation
+│   │       └── vision_ocr.py         # Google Cloud Vision client
+│   ├── tests/                        # Self-test scripts (see Testing)
+│   ├── .env.example                  # Environment variable template
+│   └── requirements.txt              # Python dependencies
 │
 ├── frontend/
-│   ├── public/                      # Static assets, sound effects, PWA icons
+│   ├── public/                       # Static assets, PWA icons
 │   ├── src/
-│   │   ├── components/              # UI components (Scanner, Modals, Cards, etc.)
-│   │   ├── context/                 # AuthContext & global providers
-│   │   ├── hooks/                   # Custom React hooks
+│   │   ├── components/               # AppShell, CameraCapture, CardRow, FieldFeedback, ui/ ...
+│   │   ├── context/                  # AuthContext & providers
+│   │   ├── hooks/                    # Custom hooks
+│   │   ├── lib/                      # Shared utilities (cn, etc.)
 │   │   ├── pages/
-│   │   │   ├── Account.tsx          # User profile and account deletion
-│   │   │   ├── Capture.tsx          # Live camera viewfinder & file upload
-│   │   │   ├── ContactEdit.tsx      # View / Edit contact fields & photo inspection
-│   │   │   ├── Contacts.tsx         # My Cards list, search, filter, vCard export
-│   │   │   ├── Dashboard.tsx        # Card statistics, review queue, quick actions
-│   │   │   ├── ProcessingView.tsx   # Real-time scan animation & status polling
-│   │   │   ├── Review.tsx           # Full card review and field confirmation
-│   │   │   └── auth/Login.tsx       # WhatsApp phone + OTP login flow
+│   │   │   ├── Account.tsx           # Profile, settings, account deletion
+│   │   │   ├── Capture.tsx           # Camera viewfinder & upload (/scan)
+│   │   │   ├── Contacts.tsx          # Card list, search, starred
+│   │   │   ├── Dashboard.tsx         # Stats, review queue, quick actions (/)
+│   │   │   ├── Editor.tsx            # Review / edit a scanned card or contact
+│   │   │   └── auth/                 # Login.tsx, Signup.tsx (WhatsApp OTP)
 │   │   ├── services/
-│   │   │   ├── offlineQueue.ts      # IndexedDB offline outbox queue
-│   │   │   └── syncEngine.ts        # Auto-sync worker on network reconnect
-│   │   ├── App.tsx                  # App layout, bottom navigation, scan FAB
-│   │   ├── api.ts                   # Axios / fetch client with error handling
-│   │   └── main.tsx                 # React DOM mount point
-│   ├── package.json                 # Node dependencies and build scripts
-│   └── vite.config.ts               # Vite & PWA build configuration
+│   │   │   ├── offlineQueue.ts       # IndexedDB outbox queue
+│   │   │   └── syncEngine.ts         # Auto-sync on reconnect
+│   │   ├── utils/                    # vcard.ts, validators.ts, social.ts, ...
+│   │   ├── api.ts                    # API client
+│   │   └── main.tsx                  # Router & app mount
+│   ├── package.json
+│   └── vite.config.ts                # Vite & PWA config
 │
-├── deploy/                          # Production & Staging deployment configs
-│   ├── ENVIRONMENTS.md              # Infrastructure specification & environment matrix
-│   ├── nginx/                       # Nginx site configurations
-│   └── systemd/                     # Systemd service unit files
+├── deploy/
+│   ├── deploy_frontend_prod.sh       # Build frontend, sync to S3, invalidate CloudFront
+│   ├── bizscan.crontab               # Nightly MongoDB backup schedule
+│   ├── podman/                       # Containerfiles, nginx config, Podman deployment guide
+│   └── systemd/                      # vcard-backend.service unit
+├── docs/                             # Cost estimates & offline-sync design (PDF)
+├── scripts/                          # Ops scripts (e.g. Atlas migration)
 └── README.md
 ```
 
@@ -217,21 +257,17 @@ vCard-Cloud-Vision/
 
 ## Prerequisites
 
-- **Python**: `3.10` or higher
-- **Node.js**: `18.x` or `20.x` LTS (with `npm`)
-- **MongoDB**: MongoDB Atlas cluster or local MongoDB instance (v6.0+)
-- **Google Cloud Platform**: Service account with **Cloud Vision API** enabled
-- **AI Keys**:
-  - Google Gemini API Key (for logo detection)
-  - Groq API Key (for LLM field extraction)
-- **AWS**: S3 Bucket and CloudFront CDN (for production logo/card storage; local filesystem used in dev)
-- **Inngest CLI**: For running local background event handlers
+- **Python**: `3.10` or higher (the Podman image uses `3.14-slim`)
+- **Node.js**: `20.19+` or `22.12+` (required by Vite 8), with `npm`
+- **MongoDB**: Atlas cluster or local MongoDB (v6.0+)
+- **Google Cloud**: Service account with the **Cloud Vision API** enabled
+- **AI Keys**: Gemini API key (logo detection / Gemini mode) and Groq API key (LLM extraction)
+- **AWS** *(production)*: S3 bucket and CloudFront distribution
+- **Inngest CLI**: For running the background pipeline locally
 
 ---
 
 ## Environment Configuration
-
-Create a `.env` file in the `backend/` directory:
 
 ```bash
 cp backend/.env.example backend/.env
@@ -239,26 +275,58 @@ cp backend/.env.example backend/.env
 
 ### Key Environment Variables
 
+**Core**
+
 | Variable | Description | Example / Default |
 |---|---|---|
-| `ENVIRONMENT` | Target environment (`development`, `test`, `production`) | `development` |
-| `MONGODB_URI` | MongoDB connection URI | `mongodb+srv://user:pass@cluster.mongodb.net/?retryWrites=true` |
-| `MONGODB_DB_NAME` | Primary database name | `bizscan_dev` |
-| `MONGODB_DELETED_DB_NAME` | Secondary archive database for deleted accounts | `bizscan_dev_deleted` |
-| `SECRET_KEY` | Secret key for signing JWT tokens | `generate-a-strong-random-secret` |
-| `DEV_AUTH_BYPASS` | Bypasses auth in local dev (returns mock user) | `false` |
-| `SKIP_WHATSAPP_OTP` | Skips live MSG91 WhatsApp send (use `DEV_FIXED_OTP`) | `true` (in dev/test) |
-| `DEV_FIXED_OTP` | Fixed OTP for testing when MSG91 send is bypassed | `123456` |
-| `GROQ_API_KEY` | Groq API Key for LLM extraction | `gsk_...` |
-| `GROQ_MODEL_ID` | Model used for card extraction | `openai/gpt-oss-120b` |
-| `GEMINI_API_KEY` | Google Gemini API Key for logo detection | `AIzaSy...` |
-| `GEMINI_LOGO_MODEL` | Gemini vision model for logos | `gemini-3.5-flash-lite` |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Path to GCP Service Account JSON | `/path/to/gcp-vision.json` |
-| `AWS_REGION` | AWS Region for S3 storage | `ap-south-1` |
-| `LOGO_BUCKET_NAME` | S3 bucket for cropped logos | `vcard-logos-dev` |
-| `LOGO_CDN_DOMAIN` | CloudFront domain for logos | `https://logos.domain.com` |
-| `INNGEST_APP_ID` | Unique Inngest app identifier | `bizscan-dev` |
-| `INNGEST_IS_PRODUCTION` | Inngest production flag | `false` |
+| `ENVIRONMENT` | `development`, `test`, or `production` | `development` |
+| `MONGODB_URI` | MongoDB connection URI | `mongodb+srv://user:pass@cluster.mongodb.net/` |
+| `MONGODB_DB_NAME` | Primary database | `bizscan_dev` |
+| `MONGODB_DELETED_URI` | Optional separate cluster for archived accounts | *(defaults to `MONGODB_URI`)* |
+| `MONGODB_DELETED_DB_NAME` | Archive database for deleted accounts | `bizscan_dev_deleted` |
+| `SECRET_KEY` | JWT signing secret — **must be set in every shared environment** | `openssl rand -hex 32` |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173` |
+| `ADMIN_PHONES` | Comma-separated phones allowed to view AI usage | `+919800000000` |
+
+**Auth / OTP**
+
+| Variable | Description | Example / Default |
+|---|---|---|
+| `MSG91_AUTHKEY` | MSG91 API key | — |
+| `MSG91_INTEGRATED_NUMBER` | WhatsApp sender number | — |
+| `MSG91_OTP_NAMESPACE` / `MSG91_TEMPLATE_NAME` | WhatsApp template settings | `otp` |
+| `SKIP_WHATSAPP_OTP` | Skip live WhatsApp send (dev/test only) | `false` |
+| `DEV_FIXED_OTP` | Fixed OTP when send is skipped (dev/test only) | `123456` |
+| `DEV_AUTH_BYPASS` | Return a mock user without login (dev only) | `false` |
+
+> All bypass flags above are ignored when `ENVIRONMENT=production`.
+
+**AI**
+
+| Variable | Description | Example / Default |
+|---|---|---|
+| `EXTRACTOR_MODE` | `groq` or `gemini` (see [Extractor Modes](#extractor-modes)) | `groq` |
+| `GROQ_API_KEY` | Groq API key | `gsk_...` |
+| `GROQ_MODEL_ID` | Groq text model | `openai/gpt-oss-120b` |
+| `GROQ_VISION_MODEL` | Groq vision model | `qwen/qwen3.8-27b` |
+| `GEMINI_API_KEY` | Gemini API key | `AIzaSy...` |
+| `GEMINI_LOGO_MODEL` | Gemini model for logos | `gemini-3.5-flash-lite` |
+| `GEMINI_EXTRACT_MODEL` | Gemini model for field extraction | *(empty = use `GEMINI_LOGO_MODEL`)* |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Path to GCP service-account JSON | `/path/to/gcp-vision.json` |
+| `AI_USAGE_LOGGING_ENABLED` | Record AI calls to `ai_usage` | `true` |
+
+**Storage & Inngest**
+
+| Variable | Description | Example / Default |
+|---|---|---|
+| `AWS_REGION` | S3 region | `ap-south-1` |
+| `LOGO_BUCKET_NAME` | S3 bucket for logos | `vcard-logos-dev` |
+| `LOGO_CDN_DOMAIN` | CloudFront domain for logos | `https://logos.example.com` |
+| `INNGEST_APP_ID` | Inngest app ID | `bizscan` |
+| `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` | Inngest Cloud keys (production) | — |
+| `INNGEST_IS_PRODUCTION` | Use Inngest Cloud instead of the dev server | `false` |
+
+See [backend/.env.example](backend/.env.example) and [backend/app/core/config.py](backend/app/core/config.py) for the full list (timeouts, AI usage buffering, community bridge, clock sync).
 
 ---
 
@@ -266,119 +334,164 @@ cp backend/.env.example backend/.env
 
 ### 1. Backend Setup
 
-1. Open a terminal and navigate to `backend/`:
-   ```bash
-   cd backend
-   ```
+```bash
+cd backend
 
-2. Create and activate a Python virtual environment:
-   ```bash
-   # Windows (PowerShell)
-   python -m venv venv
-   .\venv\Scripts\Activate.ps1
+# Windows (PowerShell)
+python -m venv venv
+.\venv\Scripts\Activate.ps1
 
-   # macOS / Linux
-   python3 -m venv venv
-   source venv/bin/activate
-   ```
+# macOS / Linux
+python3 -m venv venv
+source venv/bin/activate
 
-3. Install backend dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+pip install -r requirements.txt
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
 
-4. Ensure your `backend/.env` is populated with your MongoDB URI and API keys.
-
-5. Start the FastAPI development server:
-   ```bash
-   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-   ```
-   The backend API will be live at `http://localhost:8000`.
-
----
+API: `http://localhost:8000` · Interactive docs: `http://localhost:8000/docs`
 
 ### 2. Frontend Setup
 
-1. Open a new terminal and navigate to `frontend/`:
-   ```bash
-   cd frontend
-   ```
+```bash
+cd frontend
+npm install
+npm run dev -- --host
+```
 
-2. Install Node dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Start the Vite development server:
-   ```bash
-   npm run dev -- --host
-   ```
-   The frontend application will be live at `http://localhost:5173`.
-
----
+App: `http://localhost:5173`. Camera access needs HTTPS or `localhost`; to test on a phone over LAN, serve over HTTPS (`@vitejs/plugin-basic-ssl` is included).
 
 ### 3. Inngest Background Worker
 
-BizScan uses Inngest to process business cards asynchronously. In development, run the Inngest Dev Server:
+Card processing will not run without this.
 
 ```bash
-# In project root or backend directory:
 npx inngest-cli@latest dev -u http://127.0.0.1:8000/api/inngest
 ```
 
-This launches the Inngest local dashboard at `http://localhost:8288`, where you can inspect triggered card processing events, step executions, logs, and retries.
+Dashboard: `http://localhost:8288` — inspect events, step executions, logs, and retries.
+
+---
+
+## Testing
+
+Tests are standalone self-test scripts (pytest is intentionally kept out of production requirements). Run them from `backend/`:
+
+```bash
+cd backend
+python tests/selftest_cors.py
+python tests/selftest_gemini_extractor.py
+python tests/selftest_field_judge.py
+# ...and the other tests/selftest_*.py files
+```
+
+`tests/integration_repositories.py` and `tests/populate_dev_and_verify.py` need a reachable **dev** MongoDB — never point them at production.
 
 ---
 
 ## API Reference
 
+Interactive OpenAPI docs are available at `/docs` when the backend is running.
+
+**Auth** — `/api/auth`
+
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/auth/send-otp` | Generate and dispatch WhatsApp OTP to phone number |
-| `POST` | `/api/auth/verify-otp` | Validate OTP challenge, issue JWT, and set cookies |
-| `GET` | `/api/auth/me` | Fetch authenticated user profile |
-| `PATCH` | `/api/auth/me` | Update full name or profile fields |
-| `DELETE` | `/api/auth/me` | Archive user data to deleted DB and wipe active records |
-| `POST` | `/api/v1/card-jobs` | Upload 1 or 2 card photos to trigger background OCR & extraction |
-| `GET` | `/api/v1/card-jobs/{job_id}` | Poll processing state, OCR text, and extracted fields |
-| `GET` | `/api/v1/contacts` | List contacts with pagination, text search, and filters |
-| `GET` | `/api/v1/contacts/{id}` | Get single contact details and card image URLs |
-| `PUT` | `/api/v1/contacts/{id}` | Update contact details |
-| `DELETE` | `/api/v1/contacts/{id}` | Delete a contact |
-| `GET` | `/api/v1/contacts/{id}/vcard` | Export contact as standard RFC vCard (`.vcf`) |
-| `GET` | `/api/v1/contacts/dashboard/stats` | Retrieve total, processed, pending, and failed card metrics |
-| `GET` | `/api/v1/ai-usage/summary` | Admin metrics: token counts, latencies, and spend by model |
-| `GET` | `/api/health` | Comprehensive system & database health check |
-| `ALL` | `/api/inngest` | Inngest event router and function execution endpoint |
+| `POST` | `/send-otp` | Send WhatsApp OTP |
+| `POST` | `/verify-otp` | Verify OTP, issue JWT cookie |
+| `POST` | `/community/exchange` | Exchange a Community platform token for a session |
+| `GET` | `/me` | Current user profile |
+| `PATCH` | `/me` | Update profile |
+| `POST` | `/logout` | Clear session cookie |
+| `DELETE` | `/delete-account` | Archive user data to the deleted DB and remove active records |
+
+**Card Jobs** — `/api/v1/card-jobs`
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `` | Upload 1–2 card photos and start processing |
+| `POST` | `/batch` | Upload multiple cards at once |
+| `POST` | `/validate` | Check 1–2 images before creating a job |
+| `POST` | `/draft` | Create a draft job from 1–2 images |
+| `POST` | `/snapshot` | Save a single captured photo |
+| `POST` | `/{job_id}/scan` | Start processing for a draft job |
+| `GET` | `` | List jobs |
+| `GET` | `/queue/status` | Processing queue status |
+| `GET` | `/{job_id}` | Job status, OCR text, extracted fields |
+| `POST` | `/{job_id}/retry` | Re-run processing |
+| `POST` | `/{job_id}/approve` | Approve fields and save as contact |
+| `DELETE` | `/{job_id}` | Delete a job |
+
+**Contacts** — `/api/v1/contacts` (also aliased at `/api/contacts`)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `` | List / search contacts |
+| `POST` | `` | Create a contact manually |
+| `GET` | `/starred` | Starred contacts |
+| `GET` | `/dashboard/stats` | Total, processed, pending, failed counts |
+| `GET` | `/{id}` | Contact details & card image URLs |
+| `PUT` | `/{id}` | Update a contact |
+| `DELETE` | `/{id}` | Delete a contact |
+
+**AI Usage (admin)** — `/api/v1/ai-usage`
+
+`GET /summary`, `/providers`, `/recent`, `/overview`, `/timeseries`, `/users/{user_id}`, `/dashboard` · `POST /flush`
+
+**System**
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | System & database health |
+| `GET` | `/api/health/gemini` | Gemini availability |
+| `ALL` | `/api/inngest` | Inngest function endpoint |
 
 ---
 
 ## Offline-First & PWA Capabilities
 
-BizScan includes a built-in offline synchronization engine:
-1. **Offline Detection**: Automatically detects network loss and displays a non-intrusive status banner.
-2. **Local Outbox Queue**: When photos are taken while offline, image blobs are persisted in **IndexedDB** with queued timestamps.
-3. **Background Synchronization**: Once network connectivity is restored, `syncEngine.ts` automatically uploads queued cards sequentially, triggers backend processing jobs, and updates the local state.
-4. **Service Worker Caching**: Core application shells and font assets are cached for near-instant offline load times.
+1. **Offline Detection**: Shows a status banner when the network drops.
+2. **Local Outbox Queue**: Photos taken offline are stored in **IndexedDB**.
+3. **Background Sync**: On reconnect, `syncEngine.ts` uploads queued cards one at a time and starts their jobs.
+4. **Service Worker Caching**: App shell and fonts are cached for fast/offline loads.
+
+See [docs/PWA_OFFLINE_SYNC_README.pdf](docs/PWA_OFFLINE_SYNC_README.pdf) for the design.
 
 ---
 
 ## Observability & AI Spend Tracking
 
-Every call to external AI services (Google Cloud Vision, Groq, and Gemini) is captured by the asynchronous `ai_usage` flusher:
-- **Metrics Collected**: User ID, endpoint, model identifier, prompt/completion token count, execution latency, HTTP status, and estimated financial cost.
-- **Cost Calculation**: Dynamic rate matrix mapping pricing per million tokens for exact usage accounting.
-- **Admin Dashboard**: Accessible by authorized administrator phone numbers via `/api/v1/ai-usage`.
+Every call to Google Cloud Vision, Groq, and Gemini is recorded by the buffered `ai_usage` logger:
+- **Metrics**: user, endpoint, model, prompt/completion tokens, latency, status, estimated cost.
+- **Pricing**: Per-model rates in `ai_pricing.py`, overridable with `AI_PRICING_JSON`.
+- **Access**: Only phones listed in `ADMIN_PHONES` can call `/api/v1/ai-usage/*`.
+
+Cost estimates: [docs/](docs/).
 
 ---
 
-## Deployment Architecture
+## Deployment
 
-The application is deployed across high-availability cloud infrastructure:
-- **Frontend**: Distributed globally via **AWS CloudFront** and private **AWS S3** buckets with SPA origin routing.
-- **Backend**: Hosted on **AWS EC2** behind an **Nginx** reverse proxy managed by **systemd** unit services (`vcard-backend.service`).
-- **Database**: **MongoDB Atlas** with automated backups and network isolation.
-- **Background Orchestration**: **Inngest Cloud** manages event dispatching, execution concurrency, and automated retries.
+Two supported setups:
+
+**A. AWS (primary)**
+- **Frontend**: Built and synced to S3, served via CloudFront — run `deploy/deploy_frontend_prod.sh`.
+- **Backend**: EC2 behind Nginx, run by systemd ([deploy/systemd/vcard-backend.service](deploy/systemd/vcard-backend.service), Uvicorn with 4 workers on `127.0.0.1:8000`).
+
+**B. Podman (single host)**
+- Self-contained pod with backend + Nginx/frontend containers, IP-based TLS, and safety rules for shared hosts. See [deploy/podman/README.md](deploy/podman/README.md).
+
+**Shared services**
+- **Database**: MongoDB Atlas (allowlist the server's outbound IP). A nightly backup runs from [deploy/bizscan.crontab](deploy/bizscan.crontab).
+- **Background jobs**: Inngest Cloud (`INNGEST_IS_PRODUCTION=true` plus event/signing keys).
+
+---
+
+## Security Notes
+
+- **Never commit** `backend/.env` or GCP service-account JSON files — both are git-ignored; keep it that way.
+- **`SECRET_KEY`**: `config.py` currently has a hard-coded fallback value. Always set a unique secret per environment; otherwise anyone who can read the repo can forge session tokens.
+- **CORS**: Origins come only from `CORS_ALLOWED_ORIGINS` and cookies are sent cross-site, so list only trusted frontends (see `tests/selftest_cors.py`).
 
 ---
 
