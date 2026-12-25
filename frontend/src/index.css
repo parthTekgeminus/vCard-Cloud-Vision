@@ -73,7 +73,6 @@
   body,
   #root {
     margin: 0;
-    overscroll-behavior-y: none; /* no rubber-band or pull-to-refresh */
     -webkit-text-size-adjust: 100%;
   }
   html {

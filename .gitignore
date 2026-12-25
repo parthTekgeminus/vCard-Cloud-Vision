@@ -129,6 +129,12 @@ models/
 *.h5
 *.pb
 
+# ML workspace
+ml/.venv/
+ml/data/
+ml/runs/
+*.onnx
+
 # Databases
 *.sqlite
 *.sqlite3

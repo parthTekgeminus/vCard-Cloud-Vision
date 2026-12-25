@@ -143,7 +143,7 @@ class Settings(BaseModel):
             "MAX_OCR_CHARS": int(values.get("MAX_OCR_CHARS", os.environ.get("MAX_OCR_CHARS", "12000"))),
             "GEMINI_API_KEY": values.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY")),
             "GEMINI_LOGO_MODEL": values.get("GEMINI_LOGO_MODEL", os.environ.get("GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")),
-            "EXTRACTOR_MODE": str(values.get("EXTRACTOR_MODE", os.environ.get("EXTRACTOR_MODE", "groq"))).strip().lower(),
+            "EXTRACTOR_MODE": str(values.get("EXTRACTOR_MODE", os.environ.get("EXTRACTOR_MODE", "gemini"))).strip().lower(),
             "GEMINI_EXTRACT_MODEL": values.get("GEMINI_EXTRACT_MODEL", os.environ.get("GEMINI_EXTRACT_MODEL", "")),
             "GEMINI_EXTRACT_TIMEOUT_SECONDS": float(values.get("GEMINI_EXTRACT_TIMEOUT_SECONDS", os.environ.get("GEMINI_EXTRACT_TIMEOUT_SECONDS", "15"))),
             "GEMINI_VALIDATE_TIMEOUT_SECONDS": float(values.get("GEMINI_VALIDATE_TIMEOUT_SECONDS", os.environ.get("GEMINI_VALIDATE_TIMEOUT_SECONDS", "8"))),
@@ -196,9 +196,9 @@ class Settings(BaseModel):
     GEMINI_LOGO_MODEL: str = os.environ.get(
         "GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")
 
-    # groq (default, current behaviour) or "gemini"
+    # gemini (default, single-call validate + extract + logo) or "groq"
     EXTRACTOR_MODE: str = os.environ.get(
-        "EXTRACTOR_MODE", "groq").strip().lower()
+        "EXTRACTOR_MODE", "gemini").strip().lower()
 
     # Empty = resuse GEMINI_LOGO_MODEL
     GEMINI_EXTRACT_MODEL: str = os.environ.get("GEMINI_EXTRACT_MODEL", "")

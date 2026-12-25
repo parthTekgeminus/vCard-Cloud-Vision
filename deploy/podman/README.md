@@ -30,7 +30,7 @@ cp /opt/bizscan/repo/deploy/podman/backend.env.example /opt/bizscan/secrets/back
 chmod 600 /opt/bizscan/secrets/backend.env
 
 # Copy your Google Cloud Vision service-account JSON and fill /opt/bizscan/secrets/backend.env
-chmod 600 /opt/bizscan/secrets/gcp-vision.json
+chmod 600 /opt/bizscan/secrets/luminous-span-462510-t3-9007fbb85038.json
 ```
 
 ## 3. Generate IP-SAN TLS Certificate (Required for HTTPS, Camera Capture & PWA)
@@ -110,20 +110,23 @@ podman pod create --name bizscan-pod -p 80:80 -p 443:443
 
 podman run -d --name bizscan-backend --pod bizscan-pod \
   --restart=always \
+  --replace \
   --memory=2g --cpus=2 \
   -v /opt/bizscan/secrets/backend.env:/app/.env:ro,Z \
-  -v /opt/bizscan/secrets/gcp-vision.json:/app/secrets/gcp-vision.json:ro,Z \
+  -v /opt/bizscan/secrets/luminous-span-462510-t3-9007fbb85038.json:/app/secrets/luminous-span-462510-t3-9007fbb85038.json:ro,Z \
   -v /opt/bizscan/data/uploads:/app/uploads:Z \
   bizscan-backend:latest
 
 podman run -d --name bizscan-inngest --pod bizscan-pod \
   --restart=always \
+  --replace \
   --memory=512m --cpus=1 \
   docker.io/inngest/inngest \
   inngest dev --no-discovery -u http://127.0.0.1:8000/api/inngest
 
 podman run -d --name bizscan-web --pod bizscan-pod \
   --restart=always \
+  --replace \
   --memory=256m --cpus=1 \
   -v /opt/bizscan/repo/deploy/podman/nginx.ip.conf:/etc/nginx/conf.d/default.conf:ro,Z \
   -v /opt/bizscan/certs:/etc/nginx/certs:ro,Z \
