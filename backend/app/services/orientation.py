@@ -105,37 +105,6 @@ def rotate_image_to_upright(image_bytes: bytes, orientation_angle: int) -> Tuple
         return image_bytes, False
 
 
-def rotate_image_degrees_clockwise(image_bytes: bytes, degrees: int) -> bytes:
-    """
-    Rotates an image clockwise by 90, 180, or 270 degrees.
-    """
-    norm_deg = degrees % 360
-    if norm_deg == 0 or not image_bytes:
-        return image_bytes
-
-    try:
-        with PIL.Image.open(io.BytesIO(image_bytes)) as img:
-            if norm_deg == 90:
-                rotated = img.transpose(PIL.Image.Transpose.ROTATE_270)
-            elif norm_deg == 180:
-                rotated = img.transpose(PIL.Image.Transpose.ROTATE_180)
-            elif norm_deg == 270:
-                rotated = img.transpose(PIL.Image.Transpose.ROTATE_90)
-            else:
-                rotated = img.rotate(-norm_deg, expand=True)
-
-            out = io.BytesIO()
-            format_to_use = "PNG" if img.format == "PNG" else "JPEG"
-            if format_to_use == "JPEG":
-                rotated.convert("RGB").save(out, format="JPEG", quality=95)
-            else:
-                rotated.save(out, format=format_to_use)
-            return out.getvalue()
-    except Exception as exc:
-        logger.error("Failed to rotate image clockwise: %s", exc)
-        return image_bytes
-
-
 def rotate_bboxes_to_upright(fields_bboxes: List[dict], angle: int, width: int, height: int) -> List[dict]:
     """Map vertices from the original image into the upright image.
     Mirrors rotate_image_to_upright: 90 -> ROTATE_90 (CCW), 270 -> ROTATE_270 (CW).

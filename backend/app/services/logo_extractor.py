@@ -10,6 +10,7 @@ from io import BytesIO
 import PIL.Image
 from google import genai
 from google.genai import types
+from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.services.ai_usage import PROVIDER_GEMINI, read_token_usage, track_ai_call
 from app.services.storage_service import upload_logo
@@ -17,7 +18,6 @@ from app.services.gemini_status import (
     record_gemini_success,
     record_gemini_failure,
     set_gemini_startup_status,
-    get_gemini_health_details,
 )
 
 logger = logging.getLogger(__name__)
@@ -70,21 +70,35 @@ def _prepare_discovery_image(img: PIL.Image.Image) -> PIL.Image.Image:
     return img
 
 
-_LOGO_PROMPT = """Analyze this business card image and find the logo.
-Return the bounding box coordinates of the logo in the following JSON format:
-{"ymin": <value>, "xmin": <value>, "ymax": <value>, "xmax": <value>}
+class _LogoBox(BaseModel):
+    ymin: int
+    xmin: int
+    ymax: int
+    xmax: int
 
-The values should be normalized coordinates between 0 and 1000.
-Only return the JSON object, nothing else. If there is absolutely no logo, return {}.
-"""
+
+class _LogoDetection(BaseModel):
+    logo_bbox: Optional[_LogoBox] = Field(
+        default=None,
+        description="0-1000 normalized bounding box (ymin, xmin, ymax, xmax) around the graphic logo mark, or null if plain typography only.",
+    )
+
+
+_LOGO_PROMPT = (
+    "Locate the company's graphic logo mark or emblem on this business card in 0-1000 normalized coordinates. "
+    "Set logo_bbox to null if the business name is plain typography without a distinct logo mark."
+)
 
 
 def _get_logo_config() -> types.GenerateContentConfig:
-    """Disables AFC and forces clean JSON output."""
+    """Disables AFC and enforces a typed bounding-box schema."""
     return types.GenerateContentConfig(
-        temperature=0.1,
+        temperature=0,
+        system_instruction=_LOGO_PROMPT,
         response_mime_type="application/json",
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        response_schema=_LogoDetection,
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(
+            disable=True),
     )
 
 
@@ -101,7 +115,8 @@ def _crop_logo_from_coords(
     try:
         coords = json.loads(response_text.strip())
     except Exception as e:
-        logger.warning("Failed to parse logo coordinates JSON: %s (raw text: %s)", e, response_text[:100])
+        logger.warning(
+            "Failed to parse logo coordinates JSON: %s (raw text: %s)", e, response_text[:100])
         return result, None, None
 
     if not coords or "ymin" not in coords:
@@ -145,6 +160,7 @@ def _crop_logo_from_coords(
     }
     return result, crop_bytes, bbox
 
+
 async def store_logo_from_bbox(image_bytes: bytes, bbox: dict, *, storage_uri: str) -> dict[str, Any]:
     """Crop + store a logo from a ready-made 0-1000 bbox (no Gemini call)."""
     result = _empty_result()
@@ -168,8 +184,10 @@ async def store_logo_from_bbox(image_bytes: bytes, bbox: dict, *, storage_uri: s
         "confidence": 0.95,
         "user_approved": False,
     }
-    result["logo_base64"] = None if upload else base64.b64encode(crop_bytes).decode("ascii")
+    result["logo_base64"] = None if upload else base64.b64encode(
+        crop_bytes).decode("ascii")
     return result
+
 
 async def extract_logo_from_image_async(
     image_bytes: bytes,
@@ -204,7 +222,7 @@ async def extract_logo_from_image_async(
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
                     model=settings.GEMINI_LOGO_MODEL,
-                    contents=[discovery_img, _LOGO_PROMPT],
+                    contents=[discovery_img, "Find the logo bounding box."],
                     config=config,
                 ),
                 timeout=settings.GEMINI_TIMEOUT_SECONDS,
@@ -212,7 +230,8 @@ async def extract_logo_from_image_async(
             record_gemini_success()
             call.set_tokens(*read_token_usage(response))
             response_text = response.text.strip()
-            result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
+            result, crop_bytes, bbox = _crop_logo_from_coords(
+                response_text, img)
             if not crop_bytes or not bbox:
                 # Billed, and produced nothing usable. Recorded as its own status
                 # so a key or model regression shows up as a rising rate here
@@ -235,101 +254,23 @@ async def extract_logo_from_image_async(
             "confidence": 0.95,
             "user_approved": False,
         }
-        result["logo_base64"] = None if upload_result else base64.b64encode(crop_bytes).decode("ascii")
+        result["logo_base64"] = None if upload_result else base64.b64encode(
+            crop_bytes).decode("ascii")
         return result
 
     except Exception as e:
         logger.error(f"Async logo extraction error: {e}")
         record_gemini_failure(f"Async logo extraction error: {e}")
-        result["logo_extraction_error"] = True   # new field, absent/False on the normal "no logo" path
-        return result
-
-
-def extract_logo_from_image(
-    image_bytes: bytes,
-    *,
-    storage_uri: Optional[str] = None,
-    use_cloud_vision: bool = True,
-    minimum_confidence: float = 0.48,
-    text_boxes: Optional[list[dict]] = None,
-    company_name: Optional[str] = None,
-) -> dict[str, Any]:
-    """Synchronous logo extraction wrapper with AFC disabled and optimized discovery image."""
-    result = _empty_result()
-    img = _decode_image(image_bytes)
-    if img is None:
-        return result
-
-    try:
-        client = get_genai_client()
-    except Exception as e:
-        logger.error(f"Failed to initialize Gemini client: {e}")
-        record_gemini_failure(f"Failed to initialize Gemini client: {e}")
+        # new field, absent/False on the normal "no logo" path
         result["logo_extraction_error"] = True
         return result
-
-    discovery_img = _prepare_discovery_image(img)
-    config = _get_logo_config()
-
-    try:
-        with track_ai_call(
-            PROVIDER_GEMINI, "logo_bbox", model=settings.GEMINI_LOGO_MODEL
-        ) as call:
-            response = client.models.generate_content(
-                model=settings.GEMINI_LOGO_MODEL,
-                contents=[discovery_img, _LOGO_PROMPT],
-                config=config,
-            )
-            record_gemini_success()
-            call.set_tokens(*read_token_usage(response))
-            response_text = response.text.strip()
-            result, crop_bytes, bbox = _crop_logo_from_coords(response_text, img)
-            if not crop_bytes or not bbox:
-                call.mark_invalid("no usable logo bounding box in response")
-        if not crop_bytes or not bbox:
-            return result
-
-        upload_result = None
-        if storage_uri:
-            try:
-                upload_result = upload_logo(crop_bytes, contact_id=storage_uri)
-            except RuntimeError as e:
-                logger.error(f"Logo S3 upload failed: {e}")
-
-        result["logo"] = {
-            "storage_uri": upload_result["logo_storage_key"] if upload_result else None,
-            "logo_url": upload_result["logo_url"] if upload_result else None,
-            "bounding_box": bbox,
-            "confidence": 0.95,
-            "user_approved": False,
-        }
-        result["logo_base64"] = None if upload_result else base64.b64encode(crop_bytes).decode("ascii")
-        return result
-
-    except Exception as e:
-        logger.error(f"Logo extraction error: {e}")
-        record_gemini_failure(f"Logo extraction error: {e}")
-        result["logo_extraction_error"] = True
-        return result
-
-
-def extract_logo_base64(
-    image_bytes: bytes,
-    text_boxes: Optional[list[dict]] = None,
-    company_name: Optional[str] = None
-) -> Optional[str]:
-    """Compatibility helper for callers that only need the Base64 crop."""
-    return extract_logo_from_image(
-        image_bytes,
-        text_boxes=text_boxes,
-        company_name=company_name
-    ).get("logo_base64")
 
 async def validate_gemini_key() -> bool:
     """Call once at app startup. Returns False (and logs CRITICAL) if the Gemini key is dead."""
     if not settings.GEMINI_API_KEY:
         msg = "GEMINI_API_KEY is not configured"
-        logger.critical(f"{msg} at startup — logo extraction and card validation are degraded.")
+        logger.critical(
+            f"{msg} at startup — logo extraction and card validation are degraded.")
         set_gemini_startup_status(False, msg)
         record_gemini_failure(msg)
         return False
@@ -347,12 +288,8 @@ async def validate_gemini_key() -> bool:
         return True
     except Exception as e:
         err_msg = f"Startup validation failed: {e}"
-        logger.critical(f"GEMINI_API_KEY validation FAILED at startup — logo extraction is degraded: {e}")
+        logger.critical(
+            f"GEMINI_API_KEY validation FAILED at startup — logo extraction is degraded: {e}")
         set_gemini_startup_status(False, err_msg)
         record_gemini_failure(err_msg)
         return False
-
-
-def get_gemini_failure_count() -> int:
-    details = get_gemini_health_details()
-    return details["consecutive_failures"]

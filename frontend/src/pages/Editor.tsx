@@ -314,7 +314,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
         setDuplicate(null);
         queryClient.invalidateQueries();
         toast.success("Contact saved");
-        navigate(`/`, { replace: true });
+        navigate(`/contacts`, { replace: true });
       } else if (id) {
         const updated = await updateContact(id, {
           person: payload.person,
@@ -329,6 +329,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
         queryClient.invalidateQueries();
         setDraft(sanitizeContactFields(updated));
         toast.success("Contact saved");
+        navigate("/contacts", { replace: true });
       } else {
         const hasIdentity = Boolean(
           payload.person?.display_name?.trim() ||
@@ -524,7 +525,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
             <>
               <div className="toolbar">
                 <h2>Card Image</h2>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   {draft.logo_url && !logoError && (
                     <img
                       src={draft.logo_url}
@@ -534,7 +535,7 @@ export default function Editor({ review = false }: { review?: boolean }) {
                     />
                   )}
                   {draft.source?.back_image_url && (
-                    <div>
+                    <div className="flex items-center gap-2.5">
                       <Button
                         type="button"
                         variant={!back ? "secondary" : "ghost"}
@@ -1029,15 +1030,15 @@ export default function Editor({ review = false }: { review?: boolean }) {
                   />
                   <Button
                     type="button"
-                    size="sm"
+                    className="px-4"
                     onClick={handleAddCustomField}
                   >
                     Add
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
                     variant="ghost"
+                    className="px-4"
                     onClick={() => {
                       setAddingField(false);
                       setNewFieldKey("");

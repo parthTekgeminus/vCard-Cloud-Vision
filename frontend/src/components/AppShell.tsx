@@ -62,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const startScan = () => {
     if ("vibrate" in navigator) navigator.vibrate(10);
-    // The bottom nav (and its FAB) is shown below 1024px
+    // Phones go straight to the camera; desktop shows the Camera/Upload chooser
     if (window.matchMedia("(max-width: 1023px)").matches) {
       navigate("/scan?mode=camera", { state: { mode: "camera" } });
     } else {
@@ -117,25 +117,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     <MotionConfig reducedMotion="user">
       <ScanMenuContext.Provider value={startScan}>
         <div className="app-shell">
-          <aside className="side-nav">
-            <Link to="/" aria-label="BizScan dashboard" className="side-brand">
-              <Brand />
-            </Link>
-            <button type="button" className="side-scan" onClick={startScan}>
-              <ScanLine />
-              New scan
-            </button>
-            <nav className="side-links" aria-label="Main navigation">
-              {links.map((l, i) => (
-                <span key={l.to}>{renderNavLink(i, "side-link")}</span>
-              ))}
-            </nav>
-            <div className="side-foot">
-              <span className="side-foot-label">In partnership with</span>
-              <Partners />
-            </div>
-          </aside>
-
           <div className="app-main">
             <header className="app-header">
               <Link to="/" aria-label="BizScan dashboard">

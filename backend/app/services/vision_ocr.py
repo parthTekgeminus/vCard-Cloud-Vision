@@ -51,19 +51,35 @@ GLOBAL_LANGUAGE_HINTS = [
     "ml",  # Malayalam
 ]
 
+def _collect_detected_languages(pages) -> list[str]:
+    """Read Vision's free detected_languages list sorted by highest confidence."""
+    scores: dict[str, float] = {}
+    for page in pages:
+        page_langs = getattr(getattr(page, "property", None), "detected_languages", None) or []
+        sources = page_langs
+        if not sources:
+            sources = [
+                lang
+                for block in getattr(page, "blocks", None) or []
+                for lang in (getattr(getattr(block, "property", None), "detected_languages", None) or [])
+            ]
+        for lang in sources:
+            code = getattr(lang, "language_code", None)
+            if not code:
+                continue
+            conf = float(getattr(lang, "confidence", 0.0) or 0.0)
+            if conf >= scores.get(code, -1.0):
+                scores[code] = conf
+    return sorted(scores, key=scores.get, reverse=True)
 
-def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
+def extract_ocr_with_languages(image_bytes: bytes) -> tuple[str, list[dict], list[str]]:
     """
-    Uses Google Cloud Vision API (DOCUMENT_TEXT_DETECTION and LOGO_DETECTION)
-    with multi-language hints to extract text in any script (Latin, Devanagari,
-    Arabic/Urdu, CJK, etc.) and logos with bounding boxes.
-    Returns a tuple of (full_text, fields_bboxes).
+    Uses Google Cloud Vision API (DOCUMENT_TEXT_DETECTION) with multi-language hints.
+    Returns (full_text, fields_bboxes, detected_languages).
     """
     try:
         client = _get_vision_client()
         image = vision.Image(content=image_bytes)
-
-        # Supply language hints so Cloud Vision activates multilingual OCR models
         image_context = vision.ImageContext(language_hints=GLOBAL_LANGUAGE_HINTS)
 
         request = vision.AnnotateImageRequest(
@@ -84,11 +100,13 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
 
         text = ""
         fields_bboxes = []
+        detected_languages: list[str] = []
 
-        # 1. Primary Text Extraction: Full Document Annotation
         if response.full_text_annotation and response.full_text_annotation.text:
             text = response.full_text_annotation.text
-            for page in response.full_text_annotation.pages:
+            pages = response.full_text_annotation.pages
+            detected_languages = _collect_detected_languages(pages)
+            for page in pages:
                 for block in page.blocks:
                     for paragraph in block.paragraphs:
                         for word in paragraph.words:
@@ -104,7 +122,6 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
                                     "text": word_text
                                 })
         elif response.text_annotations:
-            # Fallback to standard text annotations if full_text_annotation is empty
             text = response.text_annotations[0].description
             for ann in response.text_annotations[1:]:
                 box = [(vertex.x, vertex.y) for vertex in ann.bounding_poly.vertices]
@@ -116,22 +133,15 @@ def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
                         "text": ann.description
                     })
 
-        # Normalize unicode text to NFC (canonical composition) to preserve combined glyphs
         if text:
             text = unicodedata.normalize("NFC", text)
 
-        # 2. Logo Detection
-        for logo in response.logo_annotations:
-            box = [(vertex.x, vertex.y) for vertex in logo.bounding_poly.vertices]
-            if len(box) >= 3:
-                fields_bboxes.append({
-                    "vertices": box,
-                    "confidence": logo.score,
-                    "type": "logo",
-                    "description": logo.description
-                })
-
-        return text, fields_bboxes
+        return text, fields_bboxes, detected_languages
     except Exception as e:
         logger.error("Error during Cloud Vision OCR: %s", e)
         raise
+
+def extract_text_from_image(image_bytes: bytes) -> tuple[str, list[dict]]:
+    """Backwards-compatible wrapper returning (full_text, fields_bboxes)."""
+    text, fields_bboxes, _ = extract_ocr_with_languages(image_bytes)
+    return text, fields_bboxes

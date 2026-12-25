@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Check,
   Images,
   RectangleHorizontal,
   RectangleVertical,
@@ -11,20 +12,20 @@ import { playShutterSound } from "@/utils/audio";
 
 interface Props {
   side: "front" | "back";
+  frontPreviewUrl?: string;
   onCapture: (file: File) => void;
   onGallery: () => void;
+  onSkip?: () => void;
   onClose: () => void;
   onError: (message: string) => void;
 }
 
-type ImageCaptureCtor = new (track: MediaStreamTrack) => {
-  takePhoto: () => Promise<Blob>;
-};
-
 export default function CameraCapture({
   side,
+  frontPreviewUrl,
   onCapture,
   onGallery,
+  onSkip,
   onClose,
   onError,
 }: Props) {
@@ -144,6 +145,9 @@ export default function CameraCapture({
       }
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+      if (dlg?.open) {
+        dlg.close();
+      }
     };
   }, []);
 
@@ -191,75 +195,33 @@ export default function CameraCapture({
     };
   }
 
-  async function cropPhotoBlobToBox(blob: Blob, box: CropBox): Promise<Blob> {
-    try {
-      const bmp = await createImageBitmap(blob, {
-        imageOrientation: "from-image",
-      });
-      try {
-        // Map preview aspect ratio onto full sensor aspect ratio (center-crop)
-        const cover = Math.max(box.vidW / bmp.width, box.vidH / bmp.height);
-        const visW = box.vidW / cover;
-        const visH = box.vidH / cover;
-        const visX = (bmp.width - visW) / 2;
-        const visY = (bmp.height - visH) / 2;
-
-        const sx = Math.max(0, Math.round(visX + box.nx * visW));
-        const sy = Math.max(0, Math.round(visY + box.ny * visH));
-        const sw = Math.min(bmp.width - sx, Math.round(box.nw * visW));
-        const sh = Math.min(bmp.height - sy, Math.round(box.nh * visH));
-        if (sw < 150 || sh < 150) return blob;
-
-        const canvas = document.createElement("canvas");
-        canvas.width = sw;
-        canvas.height = sh;
-        canvas.getContext("2d")?.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh);
-        const cropped = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, "image/jpeg", 0.92),
-        );
-        return cropped || blob;
-      } finally {
-        bmp.close();
-      }
-    } catch {
-      return blob;
-    }
-  }
-
-  async function captureFrameBlob(
+  function drawVideoFrameToCanvas(
     v: HTMLVideoElement,
     box: CropBox | null,
-  ): Promise<Blob | null> {
-    const track = streamRef.current?.getVideoTracks()[0];
-    const ImageCaptureCls = (
-      window as unknown as { ImageCapture?: ImageCaptureCtor }
-    ).ImageCapture;
-
-    if (ImageCaptureCls && track && track.readyState === "live") {
-      try {
-        const raw = await new ImageCaptureCls(track).takePhoto();
-        return box ? await cropPhotoBlobToBox(raw, box) : raw;
-      } catch {
-        /* fall back to preview canvas capture */
-      }
-    }
-
-    const sx = box ? Math.max(0, Math.round(box.nx * v.videoWidth)) : 0;
-    const sy = box ? Math.max(0, Math.round(box.ny * v.videoHeight)) : 0;
-    const sw = box
-      ? Math.min(v.videoWidth - sx, Math.round(box.nw * v.videoWidth))
+  ): HTMLCanvasElement | null {
+    const rawSx = box ? Math.max(0, Math.round(box.nx * v.videoWidth)) : 0;
+    const rawSy = box ? Math.max(0, Math.round(box.ny * v.videoHeight)) : 0;
+    const rawSw = box
+      ? Math.min(v.videoWidth - rawSx, Math.round(box.nw * v.videoWidth))
       : v.videoWidth;
-    const sh = box
-      ? Math.min(v.videoHeight - sy, Math.round(box.nh * v.videoHeight))
+    const rawSh = box
+      ? Math.min(v.videoHeight - rawSy, Math.round(box.nh * v.videoHeight))
       : v.videoHeight;
+
+    const useBox = Boolean(box) && rawSw >= 150 && rawSh >= 150;
+    const sx = useBox ? rawSx : 0;
+    const sy = useBox ? rawSy : 0;
+    const sw = useBox ? rawSw : v.videoWidth;
+    const sh = useBox ? rawSh : v.videoHeight;
+    if (sw < 1 || sh < 1) return null;
 
     const canvas = document.createElement("canvas");
     canvas.width = sw;
     canvas.height = sh;
-    canvas.getContext("2d")?.drawImage(v, sx, sy, sw, sh, 0, 0, sw, sh);
-    return new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.92),
-    );
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(v, sx, sy, sw, sh, 0, 0, sw, sh);
+    return canvas;
   }
 
   function closeSessionWith(cb: () => void) {
@@ -273,6 +235,16 @@ export default function CameraCapture({
     busyRef.current = true;
     const session = sessionRef.current;
     const box = getNormalizedFrameBox(v, frameRef.current);
+
+    // Grab the rendered frame synchronously at tap time so delayed hardware
+    // takePhoto() pipelines cannot snap after the user moves the phone.
+    const canvas = drawVideoFrameToCanvas(v, box);
+    if (!canvas) {
+      busyRef.current = false;
+      return;
+    }
+
+    v.pause();
     playShutterSound();
     setFlash(true);
     if (flashTimerRef.current !== null) {
@@ -281,13 +253,23 @@ export default function CameraCapture({
     flashTimerRef.current = window.setTimeout(() => setFlash(false), 160);
 
     try {
-      const blob = await captureFrameBlob(v, box);
-      if (!blob || session !== sessionRef.current) return;
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.94),
+      );
+      if (!blob || session !== sessionRef.current) {
+        if (session === sessionRef.current) {
+          v.play().catch(() => {});
+        }
+        return;
+      }
       onCapture(
         new File([blob], `card_side_${side === "front" ? 1 : 2}.jpg`, {
           type: blob.type || "image/jpeg",
         }),
       );
+      if (side === "front" && session === sessionRef.current) {
+        v.play().catch(() => {});
+      }
     } finally {
       busyRef.current = false;
     }
@@ -343,8 +325,19 @@ export default function CameraCapture({
           <i />
           <i />
         </div>
+        {side === "back" && (
+          <div className="cam-captured-pill" role="status" aria-live="polite">
+            {frontPreviewUrl && (
+              <img src={frontPreviewUrl} alt="" aria-hidden="true" />
+            )}
+            <Check aria-hidden="true" />
+            <span>Front captured</span>
+          </div>
+        )}
         <p className="cam-hint">
-          Fit the card inside the frame. Keep it flat and well lit.
+          {side === "front"
+            ? "Fit the front of the card inside the frame."
+            : "Flip the card inside the frame for the back, or skip."}
         </p>
       </div>
 
@@ -358,7 +351,7 @@ export default function CameraCapture({
           <X aria-hidden="true" />
         </button>
         <span className="cam-title">
-          {side === "front" ? "Front side" : "Back side"}
+          {side === "front" ? "Front side (1/2)" : "Back side (2/2)"}
         </span>
         <div className="cam-top-actions">
           <button
@@ -413,11 +406,24 @@ export default function CameraCapture({
           className="cam-shutter"
           onClick={() => void shutter()}
           disabled={!ready}
-          aria-label="Capture photo"
+          aria-label={
+            side === "front" ? "Capture front photo" : "Capture back photo"
+          }
         >
           <span />
         </button>
-        <span />
+        {side === "back" ? (
+          <button
+            type="button"
+            className="cam-skip"
+            onClick={() => closeSessionWith(onSkip ?? onClose)}
+            aria-label="Skip back side and use front photo only"
+          >
+            Skip
+          </button>
+        ) : (
+          <span />
+        )}
       </footer>
 
       {flash && <div className="cam-flash" />}

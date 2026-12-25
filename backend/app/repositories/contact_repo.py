@@ -32,6 +32,27 @@ async def get_contact(user_id: str, contact_id: str) -> Optional[dict]:
     return from_mongo(doc, CONTACT_ID)
 
 
+def _build_contact_query(
+    user_id: str,
+    search: Optional[str] = None,
+    *,
+    starred: bool = False,
+) -> dict:
+    query: dict = {"user_id": user_id}
+    if starred:
+        query["is_starred"] = True
+    cleaned = (search or "").strip()
+    if cleaned:
+        escaped = re.escape(cleaned)
+        query["$or"] = [
+            {"person.display_name": {"$regex": escaped, "$options": "i"}},
+            {"organization.name": {"$regex": escaped, "$options": "i"}},
+            {"emails.value": {"$regex": escaped, "$options": "i"}},
+            {"phones.raw": {"$regex": escaped, "$options": "i"}},
+        ]
+    return query
+
+
 async def get_all_contacts(
     user_id: str,
     search: Optional[str] = None,
@@ -39,14 +60,7 @@ async def get_all_contacts(
     limit: int = 50,
 ) -> list[dict]:
     db = _get_db()
-    query: dict = {"user_id": user_id}
-    if search:
-        query["$or"] = [
-            {"person.display_name": {"$regex": search, "$options": "i"}},
-            {"organization.name": {"$regex": search, "$options": "i"}},
-            {"emails.value": {"$regex": search, "$options": "i"}},
-            {"phones.raw": {"$regex": search, "$options": "i"}},
-        ]
+    query = _build_contact_query(user_id, search)
     pipeline = [
         {"$match": query},
         {"$sort": {"created_at": -1}},
@@ -59,15 +73,7 @@ async def get_all_contacts(
 
 async def count_contacts(user_id: str, search: Optional[str] = None) -> int:
     db = _get_db()
-    query: dict = {"user_id": user_id}
-    if search:
-        query["$or"] = [
-            {"person.display_name": {"$regex": search, "$options": "i"}},
-            {"organization.name": {"$regex": search, "$options": "i"}},
-            {"emails.value": {"$regex": search, "$options": "i"}},
-            {"phones.raw": {"$regex": search, "$options": "i"}},
-        ]
-    return await db.contacts.count_documents(query)
+    return await db.contacts.count_documents(_build_contact_query(user_id, search))
 
 
 async def get_starred_contacts(
@@ -77,14 +83,7 @@ async def get_starred_contacts(
     limit: int = 50,
 ) -> list[dict]:
     db = _get_db()
-    query: dict = {"user_id": user_id, "is_starred": True}
-    if search:
-        query["$or"] = [
-            {"person.display_name": {"$regex": search, "$options": "i"}},
-            {"organization.name": {"$regex": search, "$options": "i"}},
-            {"emails.value": {"$regex": search, "$options": "i"}},
-            {"phones.raw": {"$regex": search, "$options": "i"}},
-        ]
+    query = _build_contact_query(user_id, search, starred=True)
     pipeline = [
         {"$match": query},
         {"$sort": {"starred_at": -1, "created_at": -1}},
@@ -97,29 +96,23 @@ async def get_starred_contacts(
 
 async def count_starred_contacts(user_id: str, search: Optional[str] = None) -> int:
     db = _get_db()
-    query: dict = {"user_id": user_id, "is_starred": True}
-    if search:
-        query["$or"] = [
-            {"person.display_name": {"$regex": search, "$options": "i"}},
-            {"organization.name": {"$regex": search, "$options": "i"}},
-            {"emails.value": {"$regex": search, "$options": "i"}},
-            {"phones.raw": {"$regex": search, "$options": "i"}},
-        ]
-    return await db.contacts.count_documents(query)
+    return await db.contacts.count_documents(
+        _build_contact_query(user_id, search, starred=True)
+    )
 
 
 async def update_contact(user_id: str, contact_id: str, updates: dict) -> Optional[dict]:
     db = _get_db()
     now = datetime.now(timezone.utc).isoformat()
     updates["updated_at"] = now
-    
+
     # Handle starred_at automatically
     if "is_starred" in updates:
         if updates["is_starred"]:
             updates["starred_at"] = now
         else:
             updates["starred_at"] = None
-            
+
     doc = await db.contacts.find_one_and_update(
         {"_id": contact_id, "user_id": user_id},
         {"$set": {k: v for k, v in updates.items() if k not in (CONTACT_ID, "_id")}},
@@ -143,7 +136,8 @@ async def find_duplicate(
 ) -> Optional[str]:
     db = _get_db()
     if emails:
-        escaped_emails = [re.escape(e.strip().lower()) for e in emails if e and e.strip()]
+        escaped_emails = [re.escape(e.strip().lower())
+                          for e in emails if e and e.strip()]
         if escaped_emails:
             doc = await db.contacts.find_one(
                 {"user_id": user_id, "emails.value": {

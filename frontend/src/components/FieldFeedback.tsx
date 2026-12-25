@@ -75,7 +75,7 @@ export default function FieldFeedback({
             <span>{w.message}</span>
           </span>
 
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
             {w.suggestion && onApplySuggestion && (
               <button
                 type="button"
@@ -85,7 +85,7 @@ export default function FieldFeedback({
                   border: "1px solid var(--warning)",
                   color: "var(--warning)",
                   borderRadius: "6px",
-                  padding: "3px 9px",
+                  padding: "6px 12px",
                   fontSize: "12px",
                   fontWeight: 700,
                 }}
@@ -102,12 +102,15 @@ export default function FieldFeedback({
                   background: "none",
                   border: "none",
                   color: "var(--muted-foreground)",
-                  padding: "2px 4px",
+                  width: "32px",
+                  height: "32px",
+                  borderRadius: "6px",
                   display: "inline-flex",
                   alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             )}
           </div>
