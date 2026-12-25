@@ -73,7 +73,7 @@ def _prepare_validation_image(image_bytes: bytes) -> tuple[Optional[PIL.Image.Im
         }
 
     width, height = img.size
-    if width < 150 or height < 150:
+    if width < 120 or height < 120:
         return None, {
             "valid": False,
             "is_card": False,
@@ -96,20 +96,29 @@ def _prepare_validation_image(image_bytes: bytes) -> tuple[Optional[PIL.Image.Im
 
 class _ValidationResult(BaseModel):
     is_card: bool = Field(
-        description="True only if the primary subject is a business, visiting, or corporate contact card in any language or script."
+        description="True if the image(s) show a business, visiting, or contact card in any language/script (horizontal, vertical, rotated, minimalist, or front+back pair)."
     )
     card_count: int = Field(
-        description="Count of distinct business/visiting cards visible in the image (0 if none, 1 if one card, 2+ if multiple)."
+        description="Count of distinct business cards visible inside a SINGLE photo. Set 1 for a single card (even when front and back are sent as 2 separate images). Set 2+ only if multiple different cards appear together inside the same photo; 0 if none."
     )
     quality_ok: bool = Field(
-        description="True if card text is sharp and legible; false if severely blurry, too dark, or obscured by glare."
+        description="True if card text is legible; false only if severely blurry, too dark, or glare-washed."
+    )
+    reason: Optional[str] = Field(
+        default=None,
+        description="One short, polite user-facing sentence in English (<= 12 words) explaining why it was rejected. Do not quote image text, include URLs, or mention field names; null when valid."
     )
 
 
 _VALIDATION_PROMPT = (
-    "You are a strict visual validator for a business/visiting card scanner supporting any language or script. "
-    "Return is_card=false for general documents, receipts, IDs/passports, screens, or non-card objects; "
-    "count distinct cards in card_count; set quality_ok=false only when text is too blurry, dark, or glare-washed to read."
+    "You are a visual validator for a business/visiting card scanner supporting any language or script. "
+    "Accept horizontal, vertical, rotated (90/180/270 deg), minimalist, dark, or stylized cards. "
+    "When 2 images are provided as a front+back pair, evaluate them together as ONE card "
+    "(a logo-only, QR-only, or tagline-only back side is valid). "
+    "Set card_count >= 2 ONLY when multiple distinct cards appear inside the SAME image. "
+    "Return is_card=false for general documents, receipts, invoices, IDs/passports, screens, or unrelated objects; "
+    "set quality_ok=false only when text is too blurry, dark, or glare-washed to read. "
+    "When rejecting, give a brief plain-English reason for the user without quoting text from the image."
 )
 
 
@@ -125,9 +134,28 @@ def _get_validation_config() -> types.GenerateContentConfig:
     )
 
 
+def format_rejection_message(
+    reason: Optional[str],
+    *,
+    fallback: str,
+    action: str,
+    max_len: int = 120,
+) -> str:
+    """Sanitize model reason text and pair it with a clear next action for UI display."""
+    raw = (reason or "").strip()
+    if not raw or re.search(r"(?:https?://|www\.)", raw, re.IGNORECASE):
+        return fallback
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", raw)
+    cleaned = " ".join(cleaned.split()).rstrip(".!")
+    if not cleaned:
+        return fallback
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
+    return f"{cleaned}. {action}"
+
+
 def _parse_validation_response(response_text: str) -> dict[str, Any]:
-    """Parses and enforces business rules from Gemini response."""
-    # Clean JSON block if wrapped in markdown
+    """Parses and enforces business rules from Gemini/Groq response."""
     json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
     if json_match:
         response_text = json_match.group(0)
@@ -138,8 +166,8 @@ def _parse_validation_response(response_text: str) -> dict[str, Any]:
     card_count = int(data.get("card_count", 0))
     quality_ok = bool(data.get("quality_ok", True))
     status = data.get("validation_status", "valid_single_card")
+    reason = (data.get("reason") or data.get("message") or "").strip() or None
 
-    # Normalize and enforce business rules
     if card_count >= 2 or status == "multiple_cards":
         return {
             "valid": False,
@@ -148,7 +176,12 @@ def _parse_validation_response(response_text: str) -> dict[str, Any]:
             "quality_ok": quality_ok,
             "validation_status": "multiple_cards",
             "error_code": "MULTIPLE_CARDS_DETECTED",
-            "message": "You cannot upload two cards in one image, please click image of one card at a time.",
+            "message": format_rejection_message(
+                reason,
+                fallback="Multiple cards were detected. Please scan one card at a time.",
+                action="Please scan one card at a time.",
+            ),
+            "reason": reason,
         }
 
     if not is_card or card_count == 0 or status == "not_a_card":
@@ -159,7 +192,12 @@ def _parse_validation_response(response_text: str) -> dict[str, Any]:
             "quality_ok": False,
             "validation_status": "not_a_card",
             "error_code": "NOT_A_CARD",
-            "message": "Please upload a valid card image.",
+            "message": format_rejection_message(
+                reason,
+                fallback="Please upload a valid business card image.",
+                action="Please upload a valid business card.",
+            ),
+            "reason": reason,
         }
 
     if not quality_ok or status == "poor_quality":
@@ -170,7 +208,12 @@ def _parse_validation_response(response_text: str) -> dict[str, Any]:
             "quality_ok": False,
             "validation_status": "poor_quality",
             "error_code": "POOR_QUALITY",
-            "message": data.get("message") or "The image is too blurry or poorly lit. Please hold steady and retake in good lighting.",
+            "message": format_rejection_message(
+                reason,
+                fallback="The image is too blurry or poorly lit. Please hold steady and retake in good lighting.",
+                action="Hold steady and retake in good lighting.",
+            ),
+            "reason": reason,
         }
 
     return {
@@ -181,6 +224,7 @@ def _parse_validation_response(response_text: str) -> dict[str, Any]:
         "validation_status": "valid_single_card",
         "error_code": None,
         "message": "Valid card detected.",
+        "reason": None,
     }
 
 
@@ -194,14 +238,22 @@ def _image_to_jpeg_data_url(img: PIL.Image.Image) -> Optional[str]:
     return f"data:image/jpeg;base64,{b64}"
 
 
-def _validate_image_with_groq_sync(img: PIL.Image.Image) -> dict[str, Any]:
+def _validate_images_with_groq_sync(imgs: list[PIL.Image.Image]) -> dict[str, Any]:
     """Fallback visual card validator using Groq's multimodal vision model."""
     if not settings.GROQ_API_KEY or not settings.GROQ_VISION_MODEL:
         raise RuntimeError("Groq vision fallback is not configured")
 
-    data_url = _image_to_jpeg_data_url(img)
-    if not data_url:
-        raise ValueError("Invalid image object for Groq vision validation")
+    content: list[dict[str, Any]] = [
+        {"type": "text", "text": (
+            "Validate these 2 images as front and back of the SAME card."
+            if len(imgs) == 2 else "Validate this card image."
+        )}
+    ]
+    for img in imgs:
+        data_url = _image_to_jpeg_data_url(img)
+        if not data_url:
+            raise ValueError("Invalid image object for Groq vision validation")
+        content.append({"type": "image_url", "image_url": {"url": data_url}})
 
     from app.services.extraction import _client
 
@@ -217,16 +269,10 @@ def _validate_image_with_groq_sync(img: PIL.Image.Image) -> dict[str, Any]:
                     "role": "system",
                     "content": (
                         f"{_VALIDATION_PROMPT} Return ONLY a JSON object with exact keys: "
-                        '{"is_card": bool, "card_count": int, "quality_ok": bool}.'
+                        '{"is_card": bool, "card_count": int, "quality_ok": bool, "reason": str|null}.'
                     ),
                 },
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": "Validate this card image."},
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                    ],
-                },
+                {"role": "user", "content": content},
             ],
         )
         call.set_tokens(*read_token_usage(response))
@@ -238,19 +284,36 @@ def _validate_image_with_groq_sync(img: PIL.Image.Image) -> dict[str, Any]:
             raise
 
 
-async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
-    """
-    Non-blocking async card image validation using client.aio.models.generate_content.
-    Ensures the Uvicorn asyncio event loop is never blocked, allowing concurrent HTTP requests
-    (dashboard stats, auth, jobs) to process with near-zero latency.
-    """
-    img, early_err = _prepare_validation_image(image_bytes)
-    if early_err is not None:
-        return early_err
+async def validate_card_images_async(images: list[bytes]) -> dict[str, Any]:
+    """Validate 1 image or a front+back pair in a single non-blocking Gemini call."""
+    prepared: list[PIL.Image.Image] = []
+    for image_bytes in images:
+        img, early_err = _prepare_validation_image(image_bytes)
+        if early_err is not None:
+            return early_err
+        prepared.append(img)
+
+    if not prepared:
+        return {
+            "valid": False,
+            "is_card": False,
+            "card_count": 0,
+            "quality_ok": False,
+            "validation_status": "not_a_card",
+            "error_code": "UNREADABLE_IMAGE",
+            "message": "We couldn't read that image. Please select a valid photo.",
+            "reason": "No images provided.",
+        }
+
+    prompt_text = (
+        "Validate these 2 images as front (image 1) and back (image 2) of the SAME business card."
+        if len(prepared) == 2
+        else "Validate this card image."
+    )
 
     try:
         client = get_genai_client()
-        model_name = settings.GEMINI_LOGO_MODEL if "flash" in settings.GEMINI_LOGO_MODEL else "gemini-2.5-flash"
+        model_name = settings.GEMINI_LOGO_MODEL
         config = _get_validation_config()
 
         with track_ai_call(
@@ -259,33 +322,46 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
                     model=model_name,
-                    contents=[img, "Validate this card image."],
+                    contents=[*prepared, prompt_text],
                     config=config,
                 ),
                 timeout=min(settings.GEMINI_TIMEOUT_SECONDS,
-                            settings.GEMINI_VALIDATE_TIMEOUT_SECONDS)
+                            settings.GEMINI_VALIDATE_TIMEOUT_SECONDS),
             )
             record_gemini_success()
             call.set_tokens(*read_token_usage(response))
             try:
-                return _parse_validation_response(response.text.strip())
+                result = _parse_validation_response(response.text.strip())
             except Exception:
-                # Billed, answered, and unusable. The handler below turns this
-                # into a lenient pass, so without recording it the card skips
-                # validation at full cost and nothing says so.
                 call.mark_invalid("validation response was not usable JSON")
                 raise
+
+        if not result["valid"]:
+            logger.warning(
+                "Gemini pre-OCR validation rejected image(s): code=%s status=%s is_card=%s card_count=%s quality_ok=%s reason=%r",
+                result["error_code"], result["validation_status"],
+                result["is_card"], result["card_count"], result["quality_ok"],
+                result.get("reason"),
+            )
+        return result
 
     except Exception as exc:
         logger.warning(
             "Gemini async visual validation error (trying Groq Vision fallback): %r", exc)
         record_gemini_failure(f"Validation async error: {exc!r}")
         try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(_validate_image_with_groq_sync, img),
+            result = await asyncio.wait_for(
+                asyncio.to_thread(_validate_images_with_groq_sync, prepared),
                 timeout=min(settings.GROQ_TIMEOUT_SECONDS,
                             settings.GEMINI_VALIDATE_TIMEOUT_SECONDS),
             )
+            if not result["valid"]:
+                logger.warning(
+                    "Groq Vision pre-OCR validation rejected image(s): code=%s status=%s reason=%r",
+                    result["error_code"], result["validation_status"], result.get(
+                        "reason"),
+                )
+            return result
         except Exception as groq_exc:
             logger.warning(
                 "Groq async visual validation fallback error (falling back to lenient pass): %r", groq_exc,
@@ -299,59 +375,13 @@ async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
             "degraded": True,
             "error_code": None,
             "message": "Valid card detected (visual validator operating in degraded mode).",
+            "reason": None,
         }
 
 
-def validate_card_image(image_bytes: bytes) -> dict[str, Any]:
-    """
-    Synchronous card image validation wrapper.
-    Passes AFC-disabled config and optimized image payload.
-    """
-    img, early_err = _prepare_validation_image(image_bytes)
-    if early_err is not None:
-        return early_err
-
-    try:
-        client = get_genai_client()
-        model_name = settings.GEMINI_LOGO_MODEL if "flash" in settings.GEMINI_LOGO_MODEL else "gemini-2.5-flash"
-        config = _get_validation_config()
-
-        with track_ai_call(
-            PROVIDER_GEMINI, "card_validation", model=model_name
-        ) as call:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=[img, "Validate this card image."],
-                config=config,
-            )
-            record_gemini_success()
-            call.set_tokens(*read_token_usage(response))
-            try:
-                return _parse_validation_response(response.text.strip())
-            except Exception:
-                call.mark_invalid("validation response was not usable JSON")
-                raise
-
-    except Exception as exc:
-        logger.warning(
-            "Gemini visual validation error (trying Groq Vision fallback): %s", exc)
-        record_gemini_failure(f"Validation sync error: {exc}")
-        try:
-            return _validate_image_with_groq_sync(img)
-        except Exception as groq_exc:
-            logger.warning(
-                "Groq visual validation fallback error (falling back to lenient pass): %s", groq_exc,
-            )
-        return {
-            "valid": True,
-            "is_card": True,
-            "card_count": 1,
-            "quality_ok": True,
-            "validation_status": "lenient_fallback",
-            "degraded": True,
-            "error_code": None,
-            "message": "Valid card detected (visual validator operating in degraded mode).",
-        }
+async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:
+    """Single-image wrapper kept for POST /validate and existing tests."""
+    return await validate_card_images_async([image_bytes])
 
 
 def validate_is_card(
@@ -415,7 +445,7 @@ def validate_card_text_with_groq(
             response = _client().chat.completions.create(
                 model=settings.GROQ_MODEL_ID,
                 temperature=0,
-                max_tokens=40,
+                max_tokens=200,
                 response_format={"type": "json_object"},
                 messages=[
                     {
@@ -435,6 +465,10 @@ def validate_card_text_with_groq(
             match = re.search(r"\{.*\}", raw, re.DOTALL)
             data = json.loads(match.group(0) if match else raw)
             if not bool(data.get("is_card", True)):
+                logger.warning(
+                    "Groq text card validation rejected image (chars=%d)", len(
+                        clean_ocr)
+                )
                 return {
                     "is_card": False,
                     "reason": "Please upload a valid card image.",

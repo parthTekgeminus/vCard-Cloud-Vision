@@ -28,6 +28,7 @@ logging.disable(logging.CRITICAL)
 with patch("dotenv.load_dotenv", return_value=False):
     from fastapi import BackgroundTasks, HTTPException
     from app.api.routes import jobs
+    from app import inngest_functions
     from app.core.config import settings
     from app.schemas.contact import Organization, Person
     from app.services import extraction, logo_extractor, storage_service, validation, vision_ocr
@@ -67,7 +68,8 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             started, [SOURCE["front_image_storage_key"], SOURCE["back_image_storage_key"]])
         self.assertEqual(result["status"], "quality_check")
-        self.assertEqual(tasks.tasks[0].args[2], [b"front", b"back"])
+        self.assertIs(tasks.tasks[0].func, jobs._run_scan_background)
+        self.assertEqual(tasks.tasks[0].args, ("user", job))
         self.assertEqual(update.await_count, 1)
 
     async def test_missing_front_or_unreadable_back_never_shifts_side_identity(self):
@@ -99,71 +101,98 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(load.await_count, 0)
                 self.assertEqual(update.await_count, 0)
 
-    async def _run_pipeline(self, source, **job_overrides):
+    async def test_single_call_pipeline_persists_ocr_before_llm(self):
         job = {"job_id": "job", "status": "quality_check",
-               "draft_contact": {"source": source}}
-        job.update(job_overrides)
-        parser = Mock(return_value={"emails": [],
-                      "phones": [], "websites": []})
-        uploads = []
-
-        def upload(image, job_id, side):
-            uploads.append((side, threading.current_thread().name))
-            return {side + "_image_url": "https://example.invalid/" + side,
-                    side + "_image_storage_key": "legacy/" + side}
-
-        with patch.object(jobs, "PipelineTimer", Mock()), \
-                patch.object(jobs, "validate_card_image_async", AsyncMock(return_value=VALID)), \
-                patch.object(jobs, "extract_text_from_image", Mock(return_value=("Sample Company", []))), \
-                patch.object(jobs.job_repo, "save_job", AsyncMock()), \
-                patch.object(jobs.job_repo, "update_job_status", AsyncMock()) as update, \
-                patch.object(jobs, "upload_card_image", upload), \
-                patch.object(logo_extractor, "extract_logo_from_image_async", AsyncMock(return_value={"logo": {}})) as logo:
-            await jobs.process_job("user", job, [b"front", b"back"], parser,
-                                   Mock(return_value=FIELDS), Mock(return_value={"is_card": True}))
-        terminal = update.await_args_list[-1]
-        self.assertEqual(terminal.args[2], "review_required")
-        self.assertEqual(logo.await_count, 1)
-        self.assertEqual(logo.await_args.args[0], b"front")
-        return uploads, terminal.args[3]["draft_contact"]["source"]
-
-    async def test_unchanged_draft_images_are_not_uploaded_a_second_time(self):
-        uploads, source = await self._run_pipeline(SOURCE)
-        self.assertEqual(uploads, [])
-        for key, value in SOURCE.items():
-            self.assertEqual(source[key], value)
-
-    async def test_legacy_images_are_persisted_off_the_event_loop(self):
-        uploads, source = await self._run_pipeline({})
-        self.assertEqual({side for side, _ in uploads}, {"front", "back"})
-        self.assertTrue(
-            all(thread != threading.current_thread().name for _, thread in uploads))
-        self.assertEqual(source["front_image_storage_key"], "legacy/front")
-        self.assertEqual(source["back_image_storage_key"], "legacy/back")
-
-    async def test_null_legacy_draft_or_source_still_persists_images_for_review(self):
-        for draft in [None, {"source": None}]:
-            with self.subTest(draft=draft):
-                uploads, source = await self._run_pipeline(None, draft_contact=draft)
-                self.assertEqual({side for side, _ in uploads}, {
-                                 "front", "back"})
-                self.assertEqual(
-                    source["front_image_storage_key"], "legacy/front")
-                self.assertEqual(
-                    source["back_image_storage_key"], "legacy/back")
-
-    async def test_rejected_images_still_stop_before_ocr_or_extraction(self):
-        rejected = {"valid": False, "validation_status": "multiple_cards",
-                    "error_code": "MULTIPLE_CARDS_DETECTED", "message": "One card per image"}
-        with patch.object(jobs, "PipelineTimer", Mock()), \
-                patch.object(jobs, "validate_card_image_async", AsyncMock(return_value=rejected)), \
-                patch.object(jobs, "extract_text_from_image", Mock()) as ocr, \
-                patch.object(jobs.job_repo, "update_job_status", AsyncMock()) as update:
-            await jobs.process_job("user", {"job_id": "job"}, [b"invalid"], Mock(), Mock(), Mock())
-        self.assertEqual(ocr.call_count, 0)
-        self.assertEqual(update.await_args.args[2], "failed")
+               "draft_contact": {"source": SOURCE}}
+        verdict = {"valid": True, "validation_status": "valid_single_card",
+                   "error_code": None, "message": "Valid", "reason": None, "degraded": False}
+        with patch.object(inngest_functions, "get_card_image_bytes", AsyncMock(side_effect=[b"front", b"back"])), \
+                patch.object(inngest_functions, "validate_card_images_async", AsyncMock(return_value=verdict)), \
+                patch.object(inngest_functions, "extract_ocr_with_languages", Mock(return_value=("Sample Company", [], ["en"]))) as ocr, \
+                patch.object(inngest_functions, "build_card_layout_text", return_value=""), \
+                patch.object(inngest_functions, "extract_with_fallback", AsyncMock(return_value=(FIELDS, {"logo": {}}, "gemini", verdict))) as extract, \
+                patch.object(inngest_functions.job_repo, "update_job_status", AsyncMock()) as update:
+            res = await inngest_functions.run_card_pipeline("user", job)
+        self.assertEqual(res["status"], "review_required")
+        self.assertEqual(ocr.call_count, 2)
+        self.assertEqual(extract.await_count, 1)
+        self.assertEqual(extract.await_args.args[0], [b"front", b"back"])
+        statuses = [c.args[2] for c in update.await_args_list]
+        self.assertEqual(statuses[-2:], ["extracting", "review_required"])
+        cached = update.await_args_list[-2].args[3]["intermediate_data"]
+        self.assertEqual(cached["detected_languages"], ["en"])
         self.assertEqual(
-            update.await_args.args[3]["warnings"][0]["code"], "MULTIPLE_CARDS_DETECTED")
+            cached["ocr_source_refs"],
+            [SOURCE["front_image_storage_key"], SOURCE["back_image_storage_key"]],
+        )
+
+    async def test_retry_reuses_cached_ocr_without_calling_vision(self):
+        job = {
+            "job_id": "job",
+            "status": "extracting",
+            "draft_contact": {"source": SOURCE},
+            "intermediate_data": {
+                "ocr_texts": ["Front", "Back"],
+                "front_fields_bboxes": [],
+                "back_fields_bboxes": [],
+                "front_image_url": SOURCE["front_image_url"],
+                "front_image_storage_key": SOURCE["front_image_storage_key"],
+                "back_image_url": SOURCE["back_image_url"],
+                "back_image_storage_key": SOURCE["back_image_storage_key"],
+                "ocr_source_refs": [SOURCE["front_image_storage_key"], SOURCE["back_image_storage_key"]],
+            },
+        }
+        verdict = {"valid": True, "validation_status": "valid_single_card",
+                   "error_code": None, "message": "Valid", "reason": None, "degraded": False}
+        with patch.object(inngest_functions, "get_card_image_bytes", AsyncMock(side_effect=[b"front", b"back"])), \
+                patch.object(inngest_functions, "validate_card_images_async", AsyncMock(return_value=verdict)) as validate, \
+                patch.object(inngest_functions, "extract_ocr_with_languages", Mock()) as ocr, \
+                patch.object(inngest_functions, "build_card_layout_text", return_value=""), \
+                patch.object(inngest_functions, "extract_with_fallback", AsyncMock(return_value=(FIELDS, {"logo": {}}, "gemini", verdict))), \
+                patch.object(inngest_functions.job_repo, "update_job_status", AsyncMock()) as update:
+            res = await inngest_functions.run_card_pipeline("user", job)
+        self.assertEqual(res["status"], "review_required")
+        self.assertEqual(ocr.call_count, 0)
+        self.assertEqual(validate.await_count, 0)
+        self.assertEqual(update.await_args_list[-1].args[2], "review_required")
+
+    async def test_local_unreadable_image_stops_before_ocr_or_llm(self):
+        early_err = {"valid": False, "validation_status": "not_a_card",
+                     "error_code": "UNREADABLE_IMAGE", "message": "Unreadable"}
+        job = {"job_id": "job", "status": "quality_check",
+               "draft_contact": {"source": SOURCE}}
+        with patch.object(inngest_functions, "get_card_image_bytes", AsyncMock(side_effect=[b"bad", b"back"])), \
+                patch.object(inngest_functions, "validate_card_images_async", AsyncMock(return_value=early_err)), \
+                patch.object(inngest_functions, "extract_ocr_with_languages", Mock()) as ocr, \
+                patch.object(inngest_functions, "extract_with_fallback", AsyncMock()) as extract, \
+                patch.object(inngest_functions.job_repo, "update_job_status", AsyncMock()) as update:
+            res = await inngest_functions.run_card_pipeline("user", job)
+        self.assertEqual(res["status"], "failed")
+        self.assertEqual(res["error_code"], "UNREADABLE_IMAGE")
+        self.assertEqual(ocr.call_count, 0)
+        self.assertEqual(extract.await_count, 0)
+        self.assertEqual(update.await_args_list[-1].args[2], "failed")
+
+    async def test_llm_rejection_marks_job_failed(self):
+        rejected = {"valid": False, "validation_status": "multiple_cards",
+                    "error_code": "MULTIPLE_CARDS_DETECTED",
+                    "message": "One card per image", "reason": "Two cards in front photo"}
+        job = {"job_id": "job", "status": "quality_check",
+               "draft_contact": {"source": {"front_image_storage_key": SOURCE["front_image_storage_key"]}}}
+        with patch.object(inngest_functions, "get_card_image_bytes", AsyncMock(return_value=b"front")), \
+                patch.object(inngest_functions, "validate_card_images_async", AsyncMock(return_value=VALID)), \
+                patch.object(inngest_functions, "extract_ocr_with_languages", Mock(return_value=("Sample", [], ["en"]))), \
+                patch.object(inngest_functions, "build_card_layout_text", return_value=""), \
+                patch.object(inngest_functions, "extract_with_fallback", AsyncMock(return_value=(FIELDS, {"logo": {}}, "gemini", rejected))), \
+                patch.object(inngest_functions.job_repo, "update_job_status", AsyncMock()) as update:
+            res = await inngest_functions.run_card_pipeline("user", job)
+        self.assertEqual(res["status"], "failed")
+        self.assertEqual(res["error_code"], "MULTIPLE_CARDS_DETECTED")
+        self.assertEqual(update.await_args_list[-1].args[2], "failed")
+        self.assertEqual(
+            update.await_args_list[-1].args[3]["warnings"][0]["code"],
+            "MULTIPLE_CARDS_DETECTED",
+        )
 
 
 class StorageTests(unittest.IsolatedAsyncioTestCase):
@@ -259,7 +288,7 @@ class ProviderTests(unittest.TestCase):
         with patch.object(vision_ocr, "_get_vision_client", return_value=client):
             text, boxes = vision_ocr.extract_text_from_image(b"image")
         self.assertEqual(text, "owner@example.invalid")
-        self.assertEqual([box["type"] for box in boxes], ["text", "logo"])
+        self.assertEqual([box["type"] for box in boxes], ["text"])
 
     def test_openai_client_reuses_connections_without_changing_model_retry_contract(self):
         client = Mock()
