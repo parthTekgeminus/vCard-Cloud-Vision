@@ -165,18 +165,7 @@ class DynamicValidationAndJudgeTests(unittest.TestCase):
         # Must NOT match "vat" substring inside "private_note"
         self.assertIsNone(_judge_extra_field("private_note", "Prefers WhatsApp after 6 PM"))
 
-    def test_cross_field_misplacement_and_swap_suggestion(self):
-        swapped = DraftContact(
-            person=Person(display_name="सागर फर्निचर"),
-            organization=Organization(name="आशीष यादव"),
-        )
-        warnings = judge_contact_fields(swapped)
-        swap_warnings = [w for w in warnings if w.code == "POSSIBLE_COMPANY_IN_NAME"]
-        self.assertEqual(len(swap_warnings), 1)
-        self.assertEqual(swap_warnings[0].field, "person.display_name")
-        self.assertIsNotNone(swap_warnings[0].suggestion)
-        self.assertEqual(swap_warnings[0].suggestion.action, "swap_person_company")
-
+    def test_cross_field_misplacement_without_word_lists(self):
         misplaced = DraftContact(
             person=Person(display_name="info@acme.com"),
             organization=Organization(name="+91 98765 43210", job_title="https://acme.com"),

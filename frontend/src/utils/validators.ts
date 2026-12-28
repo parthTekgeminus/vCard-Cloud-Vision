@@ -87,12 +87,12 @@ export function validatePhoneNumber(phone?: string | null): string | null {
       : "Phone number cannot contain letters.";
   }
 
-  const validPhoneFormat = /^\+?[0-9\s\-\(\)\.]+$/;
+  const validPhoneFormat = /^\+?[\p{Nd}\s\-\(\)\.]+$/u;
   if (!validPhoneFormat.test(trimmed)) {
     return "Phone number contains invalid characters. Use digits, spaces, hyphens, and optional '+'.";
   }
 
-  const digitsOnly = trimmed.replace(/\D/g, "");
+  const digitsOnly = trimmed.replace(/[^\p{Nd}]/gu, "");
   if (digitsOnly.length < 7) {
     return "Phone number must contain at least 7 digits.";
   }

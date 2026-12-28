@@ -27,7 +27,6 @@ from app.schemas.contact import (
     validate_phone_number,
     validate_website_url,
 )
-from app.services.extraction import _is_company_name
 
 _UPI_HANDLE_RE = re.compile(r"^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$")
 _GSTIN_SHAPE_RE = re.compile(r"^[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z0-9]{4}$")
@@ -117,9 +116,6 @@ def _check_scalar_misplacement(
     field_path: str,
     value: Optional[str],
     label: str,
-    *,
-    check_company: bool = False,
-    org_name: Optional[str] = None,
 ) -> Optional[Warning]:
     if not value or not value.strip():
         return None
@@ -161,30 +157,6 @@ def _check_scalar_misplacement(
                 action="move_to_extra",
                 label="Move to Websites",
                 target_field="websites",
-                value=trimmed,
-            ),
-        )
-    if check_company and _is_company_name(trimmed):
-        if org_name and org_name.strip():
-            return Warning(
-                code="POSSIBLE_COMPANY_IN_NAME",
-                field=field_path,
-                message="Name contains business keywords — did Name and Company get swapped?",
-                severity="warning",
-                suggestion=WarningSuggestion(
-                    action="swap_person_company",
-                    label="Swap Name & Company",
-                ),
-            )
-        return Warning(
-            code="POSSIBLE_COMPANY_IN_NAME",
-            field=field_path,
-            message="Name looks like a business/shop name.",
-            severity="warning",
-            suggestion=WarningSuggestion(
-                action="move_to_extra",
-                label="Move to Company",
-                target_field="organization.name",
                 value=trimmed,
             ),
         )
@@ -326,15 +298,12 @@ def judge_contact_fields(
 
     person = contact.person
     org = contact.organization
-    org_name = org.name if org else None
 
     if person and person.display_name:
         w = _check_scalar_misplacement(
             "person.display_name",
             person.display_name,
             "Name",
-            check_company=True,
-            org_name=org_name,
         ) or _text_noise_warning(
             "person.display_name", person.display_name, "Name", require_letter=True
         )

@@ -228,7 +228,13 @@ def validate_phone_number(phone_raw: Optional[str]) -> Optional[str]:
             raise ValueError("Phone number cannot contain letters or alphanumeric text.")
         raise ValueError("Phone number cannot contain letters.")
 
-    if not re.match(r"^\+?[0-9\s\-\(\)\.]+$", trimmed):
+    # Check a 0-9 copy so Arabic-Indic, Persian and Devanagari digits pass;
+    # the value is still returned exactly as printed on the card.
+    ascii_copy = "".join(
+        str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c
+        for c in trimmed
+    )
+    if not re.match(r"^\+?[0-9\s\-\(\)\.]+$", ascii_copy):
         raise ValueError("Phone number contains invalid characters. Use digits, spaces, hyphens, and optional '+'.")
 
     digits_only = re.sub(r"\D", "", trimmed)
