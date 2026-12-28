@@ -94,6 +94,13 @@ def _prepare_validation_image(image_bytes: bytes) -> tuple[Optional[PIL.Image.Im
     return img, None
 
 
+class _LogoBox(BaseModel):
+    ymin: int
+    xmin: int
+    ymax: int
+    xmax: int
+
+
 class _ValidationResult(BaseModel):
     is_card: bool = Field(
         description="True if the image(s) show a business, visiting, or contact card in any language/script (horizontal, vertical, rotated, minimalist, or front+back pair)."
@@ -108,6 +115,10 @@ class _ValidationResult(BaseModel):
         default=None,
         description="One short, polite user-facing sentence in English (<= 12 words) explaining why it was rejected. Do not quote image text, include URLs, or mention field names; null when valid."
     )
+    logo_bbox: Optional[_LogoBox] = Field(
+        default=None,
+        description="0-1000 normalized bounding box (ymin, xmin, ymax, xmax) around the graphic logo mark on the first (front) image when valid, or null if plain typography only or rejected."
+    )
 
 
 _VALIDATION_PROMPT = (
@@ -118,7 +129,9 @@ _VALIDATION_PROMPT = (
     "Set card_count >= 2 ONLY when multiple distinct cards appear inside the SAME image. "
     "Return is_card=false for general documents, receipts, invoices, IDs/passports, screens, or unrelated objects; "
     "set quality_ok=false only when text is too blurry, dark, or glare-washed to read. "
-    "When rejecting, give a brief plain-English reason for the user without quoting text from the image."
+    "When valid, return logo_bbox as a 0-1000 normalized box (ymin, xmin, ymax, xmax) around the graphic logo mark on image 1, "
+    "or null if there is no distinct graphic logo. "
+    "When rejecting, set logo_bbox to null and give a brief plain-English reason for the user without quoting text from the image."
 )
 
 
@@ -152,6 +165,18 @@ def format_rejection_message(
     if len(cleaned) > max_len:
         cleaned = cleaned[:max_len].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
     return f"{cleaned}. {action}"
+
+
+def _clean_logo_bbox(raw: Any) -> Optional[dict[str, int]]:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        box = {k: int(raw[k]) for k in ("ymin", "xmin", "ymax", "xmax")}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0 <= box["ymin"] < box["ymax"] <= 1000 and 0 <= box["xmin"] < box["xmax"] <= 1000):
+        return None
+    return box
 
 
 def _parse_validation_response(response_text: str) -> dict[str, Any]:
@@ -225,6 +250,7 @@ def _parse_validation_response(response_text: str) -> dict[str, Any]:
         "error_code": None,
         "message": "Valid card detected.",
         "reason": None,
+        "logo_bbox": _clean_logo_bbox(data.get("logo_bbox")),
     }
 
 
@@ -269,7 +295,8 @@ def _validate_images_with_groq_sync(imgs: list[PIL.Image.Image]) -> dict[str, An
                     "role": "system",
                     "content": (
                         f"{_VALIDATION_PROMPT} Return ONLY a JSON object with exact keys: "
-                        '{"is_card": bool, "card_count": int, "quality_ok": bool, "reason": str|null}.'
+                        '{"is_card": bool, "card_count": int, "quality_ok": bool, "reason": str|null, '
+                        '"logo_bbox": {"ymin": int, "xmin": int, "ymax": int, "xmax": int}|null}.'
                     ),
                 },
                 {"role": "user", "content": content},
@@ -376,7 +403,55 @@ async def validate_card_images_async(images: list[bytes]) -> dict[str, Any]:
             "error_code": None,
             "message": "Valid card detected (visual validator operating in degraded mode).",
             "reason": None,
+            "logo_bbox": None,
         }
+
+
+def check_images_locally(images: list[bytes]) -> tuple[list[PIL.Image.Image], Optional[dict[str, Any]]]:
+    """Free pre-OCR check (no API call): rejects unreadable or tiny images.
+
+    Returns (prepared_images, None) when every image is usable, otherwise ([], error_verdict)
+    using the same verdict contract as _parse_validation_response.
+    """
+    if not images:
+        return [], {
+            "valid": False,
+            "is_card": False,
+            "card_count": 0,
+            "quality_ok": False,
+            "validation_status": "not_a_card",
+            "error_code": "UNREADABLE_IMAGE",
+            "message": "We couldn't read that image. Please select a valid photo.",
+            "reason": "No images provided.",
+        }
+    prepared: list[PIL.Image.Image] = []
+    for image_bytes in images:
+        img, early_err = _prepare_validation_image(image_bytes)
+        if early_err is not None:
+            return [], early_err
+        prepared.append(img)
+    return prepared, None
+
+
+def parse_card_check(check: dict[str, Any]) -> dict[str, Any]:
+    """Apply the card-check business rules to the check fields of the extraction call."""
+    return _parse_validation_response(json.dumps(check))
+
+
+def lenient_verdict() -> dict[str, Any]:
+    """Verdict used when no visual check could run (all providers failed)."""
+    return {
+        "valid": True,
+        "is_card": True,
+        "card_count": 1,
+        "quality_ok": True,
+        "validation_status": "lenient_fallback",
+        "degraded": True,
+        "error_code": None,
+        "message": "Valid card detected (visual validator operating in degraded mode).",
+        "reason": None,
+        "logo_bbox": None,
+    }
 
 
 async def validate_card_image_async(image_bytes: bytes) -> dict[str, Any]:

@@ -11,6 +11,8 @@ import re
 import unicodedata
 from typing import Any, Iterable, Optional
 
+import phonenumbers
+
 from app.schemas.contact import (
     Address,
     Email,
@@ -20,14 +22,13 @@ from app.schemas.contact import (
     Phone,
     Website,
     _clean_email_str,
-    _deduplicate_emails_list,
-    _deduplicate_phones_list,
-    _deduplicate_websites_list,
     _is_duplicate_phone,
     _record_phone,
     _resolve_e164,
     canonical_website_key,
     confidence_level,
+    validate_email_address,
+    validate_website_url,
 )
 
 EMAIL_EXACT_RE = re.compile(
@@ -213,38 +214,137 @@ def _scrub_extra_value(
 
     return value
 
+_COUNTRY_NAME_TO_REGION = {
+    "india": "IN", "bharat": "IN",
+    "united states": "US", "united states of america": "US", "usa": "US", "u.s.a": "US", "u.s": "US",
+    "united kingdom": "GB", "uk": "GB", "u.k": "GB", "great britain": "GB", "england": "GB",
+    "canada": "CA", "australia": "AU", "new zealand": "NZ",
+    "singapore": "SG", "uae": "AE", "united arab emirates": "AE", "saudi arabia": "SA",
+    "germany": "DE", "france": "FR", "japan": "JP", "china": "CN",
+    "brazil": "BR", "mexico": "MX", "south africa": "ZA",
+}
+
+# Arabic country names as printed in addresses; matched as substrings so that
+# "المملكة العربية السعودية" and "السعودية" both work. Plain "عمان" is left out:
+# it is also Amman, the capital of Jordan.
+_ARABIC_COUNTRY_TO_REGION = [
+    ("السعودية", "SA"), ("الإمارات", "AE"), ("البحرين", "BH"), ("سلطنة عمان", "OM"), ("عُمان", "OM"),
+    ("مصر", "EG"), ("الأردن", "JO"), ("تونس", "TN"), ("التونسية", "TN"), ("الكويت", "KW"),
+    ("قطر", "QA"), ("العراق", "IQ"), ("المغرب", "MA"), ("لبنان", "LB"), ("اللبنانية", "LB"),
+    ("سوريا", "SY"), ("السورية", "SY"), ("الجزائر", "DZ"), ("الجزائرية", "DZ"), ("ليبيا", "LY"),
+    ("السودان", "SD"), ("اليمن", "YE"), ("اليمنية", "YE"), ("فلسطين", "PS"),
+]
+
+
+def _infer_region_from_addresses(addresses: list[Address]) -> Optional[str]:
+    """Return an ISO-2 region only when an explicit country is printed in addresses."""
+    for addr in addresses:
+        raw_country = (getattr(addr, "country", None) or "").strip()
+        if not raw_country:
+            continue
+        upper = raw_country.upper().rstrip(".")
+        if len(upper) == 2 and upper in phonenumbers.SUPPORTED_REGIONS:
+            return upper
+        key = raw_country.casefold().rstrip(".")
+        if key in _COUNTRY_NAME_TO_REGION:
+            return _COUNTRY_NAME_TO_REGION[key]
+        for name, region in _ARABIC_COUNTRY_TO_REGION:
+            if name in raw_country:
+                return region
+    return None
+
+
+def _address_dedup_key(addr: Address) -> str:
+    parts = [
+        *(getattr(addr, "display_lines", None) or []),
+        getattr(addr, "locality", None) or "",
+        getattr(addr, "region", None) or "",
+        getattr(addr, "postal_code", None) or "",
+        getattr(addr, "country", None) or "",
+    ]
+    return re.sub(r"\W+", " ", " ".join(parts).casefold()).strip()
+
+
+def _make_warning(field: str, code: str, message: str) -> dict[str, Any]:
+    return {
+        "field": field,
+        "code": code,
+        "message": message,
+        "suggested_action": None,
+        "target_field": None,
+        "suggested_value": None,
+        "label": None,
+    }
+
+
+def _normalize_phone_entry(
+    raw_val: str,
+    default_region: Optional[str],
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """
+    Validate and optionally normalize a phone string to E.164 without altering digits
+    or guessing a country code when evidence is insufficient.
+    Returns (normalized_e164, warning_code, warning_message).
+    """
+    ascii_val = normalize_unicode_digits(raw_val)
+    cleaned = re.sub(r"[()]", "", ascii_val.strip())
+    cleaned = re.sub(r"\+\s+", "+", cleaned)
+    digits = re.sub(r"\D", "", cleaned)
+    if len(digits) < 5:
+        return None, "INVALID_PHONE", "Phone number appears incomplete or invalid — please verify."
+
+    has_plus = cleaned.startswith("+")
+    if not has_plus and not default_region:
+        return (
+            None,
+            "AMBIGUOUS_PHONE_REGION",
+            "Missing country code and no country detected on card — please verify.",
+        )
+
+    parse_region = None if has_plus else default_region
+    try:
+        parsed = phonenumbers.parse(cleaned, parse_region)
+        if phonenumbers.is_valid_number(parsed):
+            return (
+                phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164),
+                None,
+                None,
+            )
+    except phonenumbers.NumberParseException:
+        pass
+    return None, "INVALID_PHONE", "Phone number format could not be validated — please verify."
+
 
 def merge_and_deduplicate_contact_fields(
-    deterministic: dict[str, Any],
     llm_fields: dict[str, Any],
+    *,
+    default_region: Optional[str] = None,
 ) -> dict[str, Any]:
     """
-    Merge deterministic parser outputs with LLM semantic fields and remove
-    duplicates within and across emails, phones, websites, extra_fields,
-    addresses, person, and organization.
+    Validate, normalize, and deduplicate LLM-extracted contact fields without
+    discarding uncertain values or inventing missing country codes.
     """
     person: Person = llm_fields.get("person") or Person(source="llm")
-    organization: Organization = llm_fields.get(
-        "organization") or Organization(source="llm")
+    organization: Organization = llm_fields.get("organization") or Organization(source="llm")
     addresses: list[Address] = list(llm_fields.get("addresses") or [])
-    raw_extras: dict[str, ExtraField] = dict(
-        llm_fields.get("extra_fields") or {})
+    raw_extras: dict[str, ExtraField] = dict(llm_fields.get("extra_fields") or {})
+    warnings: list[dict[str, Any]] = list(llm_fields.get("warnings") or [])
 
-    # 1. Merge & deduplicate emails (deterministic first, then LLM, then email extra_fields)
-    merged_emails: list[Email] = list(deterministic.get("emails") or [])
-    merged_emails.extend(llm_fields.get("emails") or [])
+    region = (default_region or "").upper() or _infer_region_from_addresses(addresses)
 
+    # 1. Emails: promote email-keyed extra_fields, validate, normalize whitespace/mailto, deduplicate
+    candidate_emails: list[Email] = list(llm_fields.get("emails") or [])
     remaining_extras: dict[str, ExtraField] = {}
     for key, ef in raw_extras.items():
         val = (getattr(ef, "value", None) or "").strip()
         if not val:
             continue
-        cleaned_email = _clean_email_str(_strip_label_prefixes(val))
-        if EMAIL_EXACT_RE.match(_strip_label_prefixes(val)) and key in _EMAIL_KEY_NAMES:
+        stripped = _strip_label_prefixes(val)
+        if EMAIL_EXACT_RE.match(stripped) and key in _EMAIL_KEY_NAMES:
             conf = float(getattr(ef, "confidence", 0.85) or 0.85)
-            merged_emails.append(
+            candidate_emails.append(
                 Email(
-                    value=cleaned_email,
+                    value=_clean_email_str(stripped),
                     confidence=conf,
                     level=confidence_level(conf),
                     source="llm",
@@ -253,7 +353,35 @@ def merge_and_deduplicate_contact_fields(
             continue
         remaining_extras[key] = ef
 
-    emails = _deduplicate_emails_list(merged_emails, validate=False) or []
+    emails: list[Email] = []
+    seen_emails: set[str] = set()
+    for e in candidate_emails:
+        raw_email = (getattr(e, "value", None) or "").strip()
+        if not raw_email:
+            continue
+        cleaned = _clean_email_str(raw_email)
+        try:
+            validated = validate_email_address(cleaned) or cleaned
+            e.value = validated
+        except ValueError:
+            # Keep raw value for human review instead of deleting
+            e.value = cleaned
+            conf = min(float(getattr(e, "confidence", 0.5) or 0.5), 0.5)
+            e.confidence = conf
+            e.level = confidence_level(conf)
+            warnings.append(
+                _make_warning(
+                    f"emails[{len(emails)}]",
+                    "INVALID_EMAIL",
+                    f"Email '{cleaned}' may be malformed — please verify.",
+                )
+            )
+        key = e.value.casefold()
+        if key in seen_emails:
+            continue
+        seen_emails.add(key)
+        emails.append(e)
+
     email_keys = {e.value.lower() for e in emails if getattr(e, "value", None)}
     email_domains = {
         e.value.split("@", 1)[1].lower()
@@ -261,51 +389,90 @@ def merge_and_deduplicate_contact_fields(
         if getattr(e, "value", None) and "@" in e.value
     }
 
-    # 2. Merge & deduplicate websites (skip email domains unless www/http/path)
-    merged_websites: list[Website] = list(deterministic.get("websites") or [])
+    # 2. Websites: skip email domains unless explicit www/http, validate, normalize scheme, deduplicate
+    websites: list[Website] = []
+    seen_sites: set[str] = set()
     for w in llm_fields.get("websites") or []:
         raw_url = (getattr(w, "raw", None) or "").strip()
         if not raw_url or "@" in raw_url:
             continue
         bare_key = canonical_website_key(raw_url)
-        if (
-            bare_key in email_domains
-            and not raw_url.lower().startswith(("www.", "http://", "https://"))
-        ):
+        if bare_key in email_domains and not raw_url.lower().startswith(("www.", "http://", "https://")):
             continue
-        merged_websites.append(w)
-    websites = _deduplicate_websites_list(
-        merged_websites, validate=False) or []
+        if not bare_key or bare_key in seen_sites:
+            continue
+        seen_sites.add(bare_key)
+        w.raw = raw_url
+        try:
+            validated_url = validate_website_url(raw_url) or raw_url
+            w.normalized = (
+                validated_url
+                if validated_url.lower().startswith(("http://", "https://"))
+                else f"https://{validated_url}"
+            )
+        except ValueError:
+            w.normalized = None
+            conf = min(float(getattr(w, "confidence", 0.5) or 0.5), 0.5)
+            w.confidence = conf
+            w.level = confidence_level(conf)
+            warnings.append(
+                _make_warning(
+                    f"websites[{len(websites)}]",
+                    "INVALID_WEBSITE",
+                    f"Website '{raw_url}' may be malformed — please verify.",
+                )
+            )
+        websites.append(w)
+
     website_keys = {
-        canonical_website_key(getattr(w, "normalized", None)
-                              or getattr(w, "raw", None))
+        canonical_website_key(getattr(w, "normalized", None) or getattr(w, "raw", None))
         for w in websites
     }
     website_keys.discard("")
 
-    # 3. Deduplicate phones
-    raw_phones: list[Phone] = []
-    for p in deterministic.get("phones") or []:
-        if p and getattr(p, "raw", None):
-            p.raw = normalize_unicode_digits(p.raw.strip())
-            raw_phones.append(p)
-    phones = _deduplicate_phones_list(raw_phones, validate=False) or []
+    # 3. Phones: preserve raw, normalize via libphonenumber only with country evidence, deduplicate
+    phones: list[Phone] = []
+    seen_e164: set[str] = set()
+    seen_digits: set[str] = set()
+    seen_last10: dict[str, set[Optional[str]]] = {}
+    for p in llm_fields.get("phones") or []:
+        raw_phone = (getattr(p, "raw", None) or "").strip()
+        if not raw_phone:
+            continue
+        p.raw = raw_phone
+        e164, warn_code, warn_msg = _normalize_phone_entry(raw_phone, region)
+        p.normalized = e164
+        ascii_digits = re.sub(r"\D", "", normalize_unicode_digits(raw_phone))
+        norm_digits = re.sub(r"\D", "", e164) if e164 else ascii_digits
+        last10 = (
+            norm_digits[-10:]
+            if len(norm_digits) >= 10
+            else (ascii_digits[-10:] if len(ascii_digits) >= 10 else ascii_digits)
+        )
+        if _is_duplicate_phone(e164, ascii_digits, last10, seen_e164, seen_digits, seen_last10):
+            continue
+        _record_phone(e164, ascii_digits, last10, seen_e164, seen_digits, seen_last10)
+        if warn_code and warn_msg:
+            conf = min(float(getattr(p, "confidence", 0.5) or 0.5), 0.5)
+            p.confidence = conf
+            p.level = confidence_level(conf)
+            warnings.append(_make_warning(f"phones[{len(phones)}]", warn_code, warn_msg))
+        phones.append(p)
+
     phone_lookup = _build_phone_lookup(phones)
 
     # 4. Scrub redundant emails / phones / websites out of extra_fields,
-    #    and promote/deduplicate job-title aliases into organization.job_title.
+    #    and promote job-title aliases into organization.job_title.
     cleaned_extras: dict[str, ExtraField] = {}
     for key, ef in remaining_extras.items():
         val = (getattr(ef, "value", None) or "").strip()
-        scrubbed = _scrub_extra_value(
-            val, email_keys, website_keys, phone_lookup)
+        scrubbed = _scrub_extra_value(val, email_keys, website_keys, phone_lookup)
         if not scrubbed:
             continue
 
         norm_key = re.sub(r"[^a-z0-9_]+", "_", key.casefold()).strip("_")
         if norm_key in _JOB_TITLE_KEY_NAMES:
-            existing_title = (
-                getattr(organization, "job_title", None) or "").strip()
+            existing_title = (getattr(organization, "job_title", None) or "").strip()
             if not existing_title:
                 organization.job_title = scrubbed
                 if not (getattr(organization, "confidence", 0.0) or 0.0):
@@ -319,8 +486,9 @@ def merge_and_deduplicate_contact_fields(
         ef.value = scrubbed
         cleaned_extras[key] = ef
 
-    # 5. Scrub redundant standalone phone / email / website lines from addresses
+    # 5. Scrub redundant standalone phone / email / website lines from addresses and deduplicate
     cleaned_addresses: list[Address] = []
+    seen_addresses: set[str] = set()
     for addr in addresses:
         kept_lines = [
             line.strip()
@@ -330,11 +498,19 @@ def merge_and_deduplicate_contact_fields(
             and not _is_redundant_segment(line, email_keys, website_keys, phone_lookup)
         ]
         addr.display_lines = kept_lines
-        if kept_lines or any(
-            getattr(addr, field, None)
-            for field in ("locality", "region", "postal_code", "country")
+        if not (
+            kept_lines
+            or any(
+                getattr(addr, field, None)
+                for field in ("locality", "region", "postal_code", "country")
+            )
         ):
-            cleaned_addresses.append(addr)
+            continue
+        addr_key = _address_dedup_key(addr)
+        if addr_key and addr_key in seen_addresses:
+            continue
+        seen_addresses.add(addr_key)
+        cleaned_addresses.append(addr)
 
     # 6. Guard against email/phone leaking into person or organization scalar fields
     for field_name in ("display_name", "given_name", "family_name"):
@@ -355,4 +531,5 @@ def merge_and_deduplicate_contact_fields(
         "emails": emails,
         "websites": websites,
         "extra_fields": cleaned_extras,
+        "warnings": warnings,
     }

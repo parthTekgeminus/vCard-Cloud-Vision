@@ -10,21 +10,6 @@ import {
 } from "./validators";
 import { findDuplicateEmailIndices, findDuplicatePhoneIndices } from "./contactCleanup";
 
-const COMPANY_INDICATOR_WORDS = new Set([
-  "ltd", "limited", "pvt", "private", "inc", "incorporated", "corp", "corporation",
-  "llp", "llc", "co", "company", "enterprises", "enterprise", "traders", "trading",
-  "solutions", "technologies", "technology", "services", "service", "agency",
-  "consultancy", "consulting", "industries", "industry", "works", "associates",
-  "firm", "jewellers", "jewelers", "furniture", "furnishers", "motors", "automobiles",
-  "stores", "store", "shop", "supermarket", "bazaar", "bazar", "mart", "group",
-  "फर्निचर", "एंटरप्रायजेस", "एन्टरप्रायजेस", "एंटरप्राइजेस", "ट्रेडर्स", "इंडस्ट्रीज",
-  "सर्व्हिसेस", "सर्विस", "सोल्युशन्स", "सोल्यूशन्स", "प्रायव्हेट", "प्राइवेट",
-  "लिमिटेड", "कंपनी", "असोसिएट्स", "ज्वेलर्स", "स्टुडिओ", "हॉटेल", "दुकान",
-  "हॉस्पिटल", "क्लिनिक", "एजन्सी", "एजंसी", "मोटर्स", "ट्रांसपोर्ट", "लॉजिस्टिक्स",
-  "गारमेंट्स", "कलेक्शन", "डेव्हलपर्स", "बिल्डर्स", "इलेक्ट्रिकल्स", "इलेक्ट्रॉनिक्स",
-  "हार्डवेअर", "हार्डवेयर", "मार्ट", "बाजार", "बाज़ार", "डेअरी", "डेयरी", "स्वीट्स", "ग्रुप",
-]);
-
 const UPI_RE = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/;
 const HANDLE_RE = /^@[A-Za-z0-9._-]{2,64}$/;
 const GSTIN_SHAPE_RE = /^[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z0-9]{4}$/;
@@ -37,20 +22,6 @@ const VAT_COUNTRY_CODES = new Set<validator.VATCountryCode>([
   "CL", "CO", "CR", "EC", "SV", "GT", "HN", "MX", "NI", "PA", "PY", "PE", "DO",
   "UY", "VE",
 ]);
-
-function looksLikeCompany(name: string): boolean {
-  const normalized = name.normalize("NFC").toLowerCase();
-  const tokens = normalized.split(/[^\p{L}\p{M}\p{N}\u200C\u200D']+/u).filter(Boolean);
-  if (tokens.some((t) => COMPANY_INDICATOR_WORDS.has(t))) {
-    return true;
-  }
-  for (const word of COMPANY_INDICATOR_WORDS) {
-    if (!/^[a-z]+$/.test(word) && normalized.includes(word)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 function checkTextNoise(
   fieldPath: string,
@@ -100,8 +71,7 @@ function checkTextNoise(
 function checkScalarMisplacement(
   fieldPath: string,
   value: string | null | undefined,
-  label: string,
-  options?: { checkCompany?: boolean; orgName?: string | null }
+  label: string
 ): Warning | null {
   if (!value?.trim()) return null;
   const trimmed = value.trim();
@@ -146,33 +116,6 @@ function checkScalarMisplacement(
         action: "move_to_extra",
         label: "Move to Websites",
         target_field: "websites",
-        value: trimmed,
-      },
-    };
-  }
-
-  if (options?.checkCompany && looksLikeCompany(trimmed)) {
-    if (options.orgName?.trim()) {
-      return {
-        code: "POSSIBLE_COMPANY_IN_NAME",
-        field: fieldPath,
-        message: "Name contains business keywords — did Name and Company get swapped?",
-        severity: "warning",
-        suggestion: {
-          action: "swap_person_company",
-          label: "Swap Name & Company",
-        },
-      };
-    }
-    return {
-      code: "POSSIBLE_COMPANY_IN_NAME",
-      field: fieldPath,
-      message: "Name looks like a business/shop name.",
-      severity: "warning",
-      suggestion: {
-        action: "move_to_extra",
-        label: "Move to Company",
-        target_field: "organization.name",
         value: trimmed,
       },
     };
@@ -303,14 +246,11 @@ function judgeExtraField(key: string, value: string): Warning | null {
 /** Runs instant (< 1 ms) local validation & semantic anomaly checks across all contact fields. */
 export function judgeContactFields(contact: DraftContact | Contact): Warning[] {
   const warnings: Warning[] = [];
-  const orgName = contact.organization?.name;
 
   if (contact.person?.display_name) {
     const w =
-      checkScalarMisplacement("person.display_name", contact.person.display_name, "Name", {
-        checkCompany: true,
-        orgName,
-      }) || checkTextNoise("person.display_name", contact.person.display_name, "Name", true);
+      checkScalarMisplacement("person.display_name", contact.person.display_name, "Name") ||
+      checkTextNoise("person.display_name", contact.person.display_name, "Name", true);
     if (w) warnings.push(w);
   }
 

@@ -56,9 +56,61 @@ import {
   mergeFieldWarnings,
   validateContactFields,
 } from "@/utils/fieldJudge";
-import type { CardJob, Contact, DraftContact, Warning } from "@/types";
+import type {
+  CardJob,
+  ConfidenceLevel,
+  Contact,
+  DraftContact,
+  FieldMeta,
+  Warning,
+} from "@/types";
 
 const META = { confidence: 1, level: "high" as const, source: "user" as const };
+
+function ConfidenceBadge({
+  meta,
+  hasValue,
+  review,
+}: {
+  meta?: Partial<FieldMeta>;
+  hasValue: boolean;
+  review: boolean;
+}) {
+  if (!hasValue || !meta) return null;
+  if (!review && (!meta.source || meta.source === "user")) return null;
+
+  if (meta.source === "user") {
+    return (
+      <p className="confidence user">
+        <span className="dot" aria-hidden="true" />
+        Edited by you
+      </p>
+    );
+  }
+
+  const score =
+    typeof meta.confidence === "number" && Number.isFinite(meta.confidence)
+      ? Math.min(1, Math.max(0, meta.confidence))
+      : undefined;
+  const level: ConfidenceLevel =
+    meta.level === "high" || meta.level === "medium" || meta.level === "low"
+      ? meta.level
+      : score !== undefined
+        ? score >= 0.85
+          ? "high"
+          : score >= 0.55
+            ? "medium"
+            : "low"
+        : "low";
+  const pct = score !== undefined ? ` (${Math.round(score * 100)}%)` : "";
+
+  return (
+    <p className={`confidence ${level}`}>
+      <span className="dot" aria-hidden="true" />
+      {level} confidence{pct}
+    </p>
+  );
+}
 
 function emptyContact(): DraftContact {
   return {
@@ -604,11 +656,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                       warningsByField["person.display_name"],
                     )}
                   />
-                  {review && (
-                    <p className="confidence">
-                      {draft.person?.level} confidence
-                    </p>
-                  )}
+                  <ConfidenceBadge
+                    meta={draft.person}
+                    hasValue={Boolean(draft.person?.display_name?.trim())}
+                    review={review}
+                  />
                   <FieldFeedback
                     error={errorsByField["person.display_name"]}
                     warnings={warningsByField["person.display_name"]}
@@ -623,6 +675,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                     value={draft.person?.honorific || ""}
                     onChange={(e) => setPerson("honorific", e.target.value)}
                     maxLength={40}
+                  />
+                  <ConfidenceBadge
+                    meta={draft.person}
+                    hasValue={Boolean(draft.person?.honorific?.trim())}
+                    review={review}
                   />
                 </div>
               </div>
@@ -651,6 +708,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                           errorsByField[fieldKey],
                           warningsByField[fieldKey],
                         )}
+                      />
+                      <ConfidenceBadge
+                        meta={draft.organization}
+                        hasValue={Boolean(draft.organization?.[f.key]?.trim())}
+                        review={review}
                       />
                       <FieldFeedback
                         error={errorsByField[fieldKey]}
@@ -735,6 +797,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                         <X />
                       </Button>
                     </div>
+                    <ConfidenceBadge
+                      meta={p}
+                      hasValue={Boolean(p.raw?.trim())}
+                      review={review}
+                    />
                     <FieldFeedback
                       error={errorsByField[fieldKey]}
                       warnings={warningsByField[fieldKey]}
@@ -816,6 +883,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                         <X />
                       </Button>
                     </div>
+                    <ConfidenceBadge
+                      meta={emailItem}
+                      hasValue={Boolean(emailItem.value?.trim())}
+                      review={review}
+                    />
                     <FieldFeedback
                       error={errorsByField[fieldKey]}
                       warnings={warningsByField[fieldKey]}
@@ -906,6 +978,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                         <X />
                       </Button>
                     </div>
+                    <ConfidenceBadge
+                      meta={w}
+                      hasValue={Boolean(w.raw?.trim())}
+                      review={review}
+                    />
                     <FieldFeedback
                       error={errorsByField[fieldKey]}
                       warnings={warningsByField[fieldKey]}
@@ -988,6 +1065,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                         <X />
                       </Button>
                     </div>
+                    <ConfidenceBadge
+                      meta={a}
+                      hasValue={Boolean((a.display_lines || []).join("").trim())}
+                      review={review}
+                    />
                     <FieldFeedback
                       error={errorsByField[fieldKey]}
                       warnings={warningsByField[fieldKey]}
@@ -1097,6 +1179,11 @@ export default function Editor({ review = false }: { review?: boolean }) {
                         <X />
                       </Button>
                     </div>
+                    <ConfidenceBadge
+                      meta={item}
+                      hasValue={Boolean(item.value?.trim())}
+                      review={review}
+                    />
                     <FieldFeedback
                       error={errorsByField[fieldKey]}
                       warnings={warningsByField[fieldKey]}

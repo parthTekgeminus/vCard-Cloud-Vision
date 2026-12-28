@@ -37,7 +37,7 @@ with patch("dotenv.load_dotenv", return_value=False):
         validate_phone_number,
     )
     from app.services.contact_dedup import merge_and_deduplicate_contact_fields
-    from app.services import extraction, parsers
+    from app.services import extraction
 
 
 class MultilingualValidationTests(unittest.TestCase):
@@ -81,11 +81,9 @@ class MultilingualValidationTests(unittest.TestCase):
             validate_phone_number("मोबाइल 7982864089")
         self.assertEqual(validate_phone_number("+91 79828 64089"), "+91 79828 64089")
 
-    def test_unicode_evidence_and_company_indicator_preserve_matras(self):
+    def test_unicode_evidence_preserves_matras(self):
         norm = extraction._normalize_for_evidence("सर्वोदय सुपर बाज़ार")
         self.assertEqual(norm, "सर्वोदय सुपर बाज़ार")
-        self.assertTrue(extraction._is_company_name("श्री गणेश फर्निचर"))
-        self.assertFalse(extraction._is_company_name("आशीष यादव"))
 
     def test_approve_and_update_models_accept_hindi_company(self):
         draft = DraftContact(
@@ -101,42 +99,40 @@ class MultilingualValidationTests(unittest.TestCase):
 
 
 class DeduplicationTests(unittest.TestCase):
-    def test_parsers_ignore_numeric_email_local_parts_and_urls(self):
-        text = (
-            "Mob: +91 79828 64089\n"
-            "Alt: 07982864089\n"
-            "Email: 9820123456@gmail.com\n"
-            "WhatsApp: https://wa.me/919820123456\n"
-            "Web: www.sarvodaya.in\n"
-            "https://sarvodaya.in/\n"
-        )
-        parsed = parsers.run_deterministic_parsers(text)
-        self.assertEqual(len(parsed["phones"]), 1)
-        self.assertEqual(parsed["phones"][0].normalized, "+917982864089")
-        self.assertEqual([e.value for e in parsed["emails"]], ["9820123456@gmail.com"])
-        # sarvodaya.in and www.sarvodaya.in collapse; wa.me stays as a distinct URL
-        urls = [w.raw for w in parsed["websites"]]
-        self.assertEqual(len(urls), 2)
-
-    def test_parsers_normalize_devanagari_digits_in_phones(self):
-        parsed = parsers.extract_phones("मो.: +९१ ७९८२८६४०८९")
-        self.assertEqual(len(parsed), 1)
-        self.assertEqual(parsed[0].normalized, "+917982864089")
-        self.assertEqual(validate_phone_number(parsed[0].raw), parsed[0].raw)
-
-    def test_cross_field_scrubber_removes_duplicate_phones_emails_and_websites(self):
-        deterministic = {
+    def test_post_llm_phone_email_website_validation_preserves_invalid_with_warnings(self):
+        llm_fields = {
+            "person": Person(display_name="Rahul Sharma", source="llm"),
+            "organization": Organization(name="Tech Solutions Pvt. Ltd.", source="llm"),
             "phones": [
-                Phone(raw="+91 79828 64089", normalized="+917982864089", source="deterministic"),
-                Phone(raw="7982864089", normalized=None, source="deterministic"),
+                Phone(raw="+91 98765 43210", confidence=0.95, source="llm"),
+                Phone(raw="9123456789", confidence=0.95, source="llm"),       # no + and no country
+                Phone(raw="1234", confidence=0.95, source="llm"),             # invalid/short
             ],
             "emails": [
-                Email(value="sales@sarvodaya.in", source="deterministic"),
+                Email(value="rahul@techsolutions.com", confidence=0.95, source="llm"),
+                Email(value="not-an-email", confidence=0.95, source="llm"),
             ],
             "websites": [
-                Website(raw="www.sarvodaya.in", normalized="https://www.sarvodaya.in", source="deterministic"),
+                Website(raw="www.techsolutions.com", confidence=0.95, source="llm"),
+                Website(raw="techsolutions.com", confidence=0.95, source="llm"),  # email domain skipped
+                Website(raw="bad url", confidence=0.95, source="llm"),
             ],
+            "addresses": [
+                Address(display_lines=["12 MG Road, Pune"], locality="Pune", source="llm"),
+                Address(display_lines=["12 MG Road, Pune"], locality="Pune", source="llm"),
+            ],
+            "extra_fields": {},
+            "warnings": [],
         }
+        merged = merge_and_deduplicate_contact_fields(llm_fields)
+        self.assertEqual(merged["phones"][0].normalized, "+919876543210")
+        self.assertIsNone(merged["phones"][1].normalized)                     # never guesses +91
+        self.assertEqual(merged["phones"][2].raw, "1234")                     # preserved for review
+        self.assertEqual(len(merged["addresses"]), 1)
+        codes = {w["code"] for w in merged["warnings"]}
+        self.assertTrue({"AMBIGUOUS_PHONE_REGION", "INVALID_PHONE", "INVALID_EMAIL", "INVALID_WEBSITE"} <= codes)
+
+    def test_cross_field_scrubber_removes_duplicate_phones_emails_and_websites(self):
         llm_fields = {
             "person": Person(display_name="आशीष यादव", source="llm"),
             "organization": Organization(
@@ -144,13 +140,19 @@ class DeduplicationTests(unittest.TestCase):
                 department="sales@sarvodaya.in",  # accidentally leaked email
                 source="llm",
             ),
+            "phones": [
+                Phone(raw="+91 79828 64089", source="llm"),
+                Phone(raw="7982864089", source="llm"),
+            ],
             "emails": [
+                Email(value="sales@sarvodaya.in", source="llm"),
                 Email(value="Sales@Sarvodaya.in", source="llm"),
                 Email(value="mailto:owner@sarvodaya.in", source="llm"),
             ],
             "websites": [
-                Website(raw="https://sarvodaya.in/", normalized="https://sarvodaya.in/", source="llm"),
-                Website(raw="sarvodaya.in", normalized="https://sarvodaya.in", source="llm"),
+                Website(raw="www.sarvodaya.in", source="llm"),
+                Website(raw="https://sarvodaya.in/", source="llm"),
+                Website(raw="sarvodaya.in", source="llm"),
             ],
             "addresses": [
                 Address(
@@ -164,22 +166,24 @@ class DeduplicationTests(unittest.TestCase):
                 )
             ],
             "extra_fields": {
-                "whatsapp": ExtraField(value="WhatsApp: +91 7982864089", source="llm"),
+                "whatsapp": ExtraField(value="WhatsApp: +91 79828 64089", source="llm"),
                 "alternate_contact": ExtraField(value="7982864089", source="llm"),
                 "email": ExtraField(value="sales@sarvodaya.in", source="llm"),
                 "alternate_email": ExtraField(value="support@sarvodaya.in", source="llm"),
+                "role": ExtraField(value="स्टोर प्रबंधक", source="llm"),
                 "payment_info": ExtraField(value="UPI: 7982864089@ybl | GPay: 7982864089", source="llm"),
                 "tagline": ExtraField(value="शुद्ध एवं ताज़ा सामान", source="llm"),
             },
         }
 
-        merged = merge_and_deduplicate_contact_fields(deterministic, llm_fields)
+        merged = merge_and_deduplicate_contact_fields(llm_fields)
         self.assertEqual([p.normalized for p in merged["phones"]], ["+917982864089"])
         self.assertEqual(
             [e.value for e in merged["emails"]],
             ["sales@sarvodaya.in", "owner@sarvodaya.in", "support@sarvodaya.in"],
         )
         self.assertEqual(len(merged["websites"]), 1)
+        self.assertEqual(merged["organization"].job_title, "स्टोर प्रबंधक")
         self.assertIsNone(merged["organization"].department)
         self.assertEqual(merged["addresses"][0].display_lines, ["12 MG Road, Pune 411001"])
         self.assertEqual(set(merged["extra_fields"].keys()), {"payment_info", "tagline"})

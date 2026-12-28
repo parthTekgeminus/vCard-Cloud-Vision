@@ -190,13 +190,18 @@ class Settings(BaseModel):
     ).strip()
     GROQ_TIMEOUT_SECONDS: float = float(
         os.environ.get("GROQ_TIMEOUT_SECONDS", "20"))
+    # gpt-oss reasoning budget sent to Groq: "low" | "medium" | "high".
+    # Empty = parameter not sent (Groq's default behaviour).
+    GROQ_REASONING_EFFORT: str = os.environ.get(
+        "GROQ_REASONING_EFFORT", "").strip().lower()
     MAX_OCR_CHARS: int = int(os.environ.get("MAX_OCR_CHARS", "12000"))
 
     GEMINI_API_KEY: Optional[str] = os.environ.get("GEMINI_API_KEY")
     GEMINI_LOGO_MODEL: str = os.environ.get(
         "GEMINI_LOGO_MODEL", "gemini-3.5-flash-lite")
 
-    # gemini (default, single-call validate + extract + logo) or "groq"
+    # "gemini" (default): one image + OCR text call does the card check, field extraction
+    # and logo box; Groq (text extraction + vision check) is the fallback. "groq": Groq only.
     EXTRACTOR_MODE: str = os.environ.get(
         "EXTRACTOR_MODE", "gemini").strip().lower()
 
@@ -206,6 +211,10 @@ class Settings(BaseModel):
         os.environ.get("GEMINI_EXTRACT_TIMEOUT_SECONDS", "15"))
     GEMINI_VALIDATE_TIMEOUT_SECONDS: float = float(
         os.environ.get("GEMINI_VALIDATE_TIMEOUT_SECONDS", "8"))
+    # Longest side of each card image sent to the image + OCR text extraction call.
+    # 1536 px keeps small print (phones, emails) legible to the model; larger adds tokens.
+    GEMINI_EXTRACT_IMAGE_MAX_SIDE: int = int(
+        os.environ.get("GEMINI_EXTRACT_IMAGE_MAX_SIDE", "1536"))
 
     # Bound model/RPC calls so a stalled provider cannot hold a scan indefinitely.
     GEMINI_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0)

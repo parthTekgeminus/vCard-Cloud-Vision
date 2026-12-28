@@ -1233,9 +1233,29 @@
   object-fit: contain;
 }
 .confidence {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
+  font-weight: 600;
   color: var(--success);
   margin-top: 5px;
+}
+.confidence .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.confidence.medium {
+  color: var(--warning);
+}
+.confidence.low {
+  color: var(--destructive);
+}
+.confidence.user {
+  color: var(--muted-foreground);
 }
 .ocr-text {
   font-size: 12px;
